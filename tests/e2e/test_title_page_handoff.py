@@ -102,36 +102,65 @@ def pin_poll(page):
     Only pin the poll on a device whose view is not what the test is
     checking. Call it once the cards the test needs are on screen; it
     waits out a tick already in flight before it takes hold.
+
+    Waiting out the tick means waiting out its settle as well as its
+    request. htmx drops ``htmx-request`` as soon as the swap is in, but
+    attaches its handlers to the swapped-in buttons only when the
+    settle delay (20 ms) has passed. A click inside that window lands
+    on a button with no ``hx-post`` wired to it and sends nothing.
     """
     page.route(
         "**/scan-title/poll/",
         lambda route: route.fulfill(status=204, body=""),
     )
     page.wait_for_function(
-        "() => !document.getElementById('title-page-results')"
-        ".classList.contains('htmx-request')"
+        "() => {"
+        " const classes = document.getElementById('title-page-results')"
+        ".classList;"
+        " return !['htmx-request', 'htmx-swapping', 'htmx-settling']"
+        ".some(c => classes.contains(c));"
+        " }"
     )
 
 
-def watch_ocr_posts(page):
-    """Record this page's run-OCR requests and what they answered.
+class OCRPosts:
+    """This page's run-OCR requests and what each was answered.
 
-    A click that issues no request at all and one whose request is
-    refused end in the same silence, and telling those apart is the
-    whole diagnosis. The returned list fills in as the page runs and
-    belongs in the message of whatever assertion the silence breaks.
+    A click that sends no request, a request the server has not
+    answered, and a request it refused all end in the same silence;
+    telling them apart is the whole diagnosis. Put the object in the
+    message of whatever assertion the silence breaks.
+
+    Playwright hands page events to Python only while a Playwright call
+    is running, and a test blocked on a ``threading.Event`` is not
+    making one. Formatting the object makes a call first, so the
+    message reflects what the page did up to that moment.
     """
-    seen = []
 
-    def note(response):
-        if response.url.endswith("/ocr/"):
-            seen.append(
-                f"{response.request.method} {response.url}"
-                f" -> {response.status}"
+    def __init__(self, page):
+        self._page = page
+        self._seen = {}
+        page.on("request", self._sent)
+        page.on("response", self._answered)
+
+    def _sent(self, request):
+        if request.url.endswith("/ocr/"):
+            self._seen[request] = (
+                f"{request.method} {request.url} -> no response yet"
             )
 
-    page.on("response", note)
-    return seen
+    def _answered(self, response):
+        if response.url.endswith("/ocr/"):
+            request = response.request
+            self._seen[request] = (
+                f"{request.method} {response.url} -> {response.status}"
+            )
+
+    def __str__(self):
+        self._page.evaluate("0")
+        if not self._seen:
+            return "no request was sent"
+        return "; ".join(self._seen.values())
 
 
 @contextmanager
@@ -875,7 +904,7 @@ class TestSharedOCRProgress:
         # subject and keeps running.
         pin_poll(phone_page)
 
-        phone_posts = watch_ocr_posts(phone_page)
+        phone_posts = OCRPosts(phone_page)
 
         with ocr_held_open(mock_ocr) as ocr_reached:
             # Phone starts the run and does not wait for it.
@@ -883,8 +912,8 @@ class TestSharedOCRProgress:
                 'button:has(.btn-idle:text-is("Run OCR"))', no_wait_after=True
             )
             assert ocr_reached.wait(timeout=15), (
-                "the phone's request never reached the vision call; the "
-                f"phone got back {phone_posts or 'nothing'}"
+                "the phone's request never reached the vision call: "
+                f"{phone_posts}"
             )
 
             # Desktop learns about it on its next poll. The run is held
@@ -1006,7 +1035,7 @@ class TestConcurrentDeviceFeedback:
         pin_poll(phone_page)
         pin_poll(desktop_page)
 
-        phone_posts = watch_ocr_posts(phone_page)
+        phone_posts = OCRPosts(phone_page)
 
         with ocr_held_open(mock_ocr) as ocr_reached:
             # Phone starts the run.
@@ -1016,8 +1045,8 @@ class TestConcurrentDeviceFeedback:
             # The lease has to be taken before the desktop clicks, or the
             # second click is not the second click.
             assert ocr_reached.wait(timeout=15), (
-                "the phone's request never reached the vision call; the "
-                f"phone got back {phone_posts or 'nothing'}"
+                "the phone's request never reached the vision call: "
+                f"{phone_posts}"
             )
 
             # Desktop clicks on its stale view. The request is refused,
