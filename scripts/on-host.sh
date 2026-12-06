@@ -25,4 +25,11 @@ shift
 if [[ $# -gt 0 ]]; then
     command+=$(printf ' %q' "$@")
 fi
+# A terminal on the instance when there is one here: createsuperuser
+# and `just env-set KEY` prompt, and Ctrl-C then stops the remote
+# command rather than only the local ssh. Never with standard input
+# piped, as `just deploy` pipes the deploy/ tree.
+if [[ -t 0 && -t 1 ]]; then
+    exec ssh -t "$host" "$command"
+fi
 exec ssh "$host" "$command"

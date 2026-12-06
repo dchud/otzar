@@ -104,6 +104,39 @@ docs-build:
 # scripts/on-host.sh. DEPLOY_HOST is the SSH destination, from the
 # environment or the local .env.
 
+# Deploy a commit on main to the instance; the head of main by default
+[positional-arguments]
+deploy *args:
+    scripts/deploy-commit.sh "$@"
+
+# Print the commit deployed on the instance, and how far main is ahead of it
+deployed:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(scripts/on-host.sh app.sh deployed)
+    git fetch --quiet https://github.com/dchud/otzar.git main
+    git log -1 --format='deployed: %h %s (%cr)' "$sha"
+    echo "main is $(git rev-list --count "$sha..FETCH_HEAD") commits ahead of it"
+
+# Run a management command in the app on the instance
+[positional-arguments]
+manage *args:
+    scripts/on-host.sh app.sh manage "$@"
+
+# Set KEY=value in the instance's .env and recreate the app; KEY alone asks for the value
+[positional-arguments]
+env-set *args:
+    scripts/on-host.sh app.sh env-set "$@"
+
+# Follow the app's logs on the instance
+[positional-arguments]
+deploy-logs *args:
+    scripts/on-host.sh app.sh logs "$@"
+
+# Print the age of the newest backups of the instance's database
+backup-status:
+    scripts/on-host.sh app.sh manage backup_status
+
 # rebuild takes exactly one of --latest, --at TIME or --snapshot DATE,
 # and optionally --from PATH.
 

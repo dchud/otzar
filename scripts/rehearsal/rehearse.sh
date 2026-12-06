@@ -10,7 +10,11 @@
 #                                   deploy` does on the instance
 #   rehearse.sh rebuild ARGS...     rebuild.sh, as `just rebuild` runs it
 #   rehearse.sh maintenance on|off  maintenance.sh
-#   rehearse.sh manage ARGS...      a management command in the app
+#   rehearse.sh app ARGS...         app.sh, as `just manage`, `just
+#                                   env-set`, `just deploy-logs` and
+#                                   `just deployed` run it
+#   rehearse.sh manage ARGS...      a management command in the app,
+#                                   through app.sh
 #   rehearse.sh compose ARGS...     docker compose in the rehearsal
 #   rehearse.sh down                remove the containers; moto's buckets
 #                                   go with them
@@ -79,7 +83,7 @@ on_host() {
 }
 
 usage() {
-    sed -n '7,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '7,22p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -151,9 +155,13 @@ case $action in
         in_home
         on_host "$home/maintenance.sh" "$@"
         ;;
+    app)
+        in_home
+        on_host "$home/app.sh" "$@"
+        ;;
     manage)
         in_home
-        on_host docker compose exec app python manage.py "$@"
+        on_host "$home/app.sh" manage "$@"
         ;;
     compose)
         in_home
