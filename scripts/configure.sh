@@ -50,7 +50,7 @@ CSRF_TRUSTED_ORIGINS=https://$site
 # Inside the container; compose.yml mounts ./data here.
 DATA_DIR=/data
 TIME_ZONE=America/New_York
-CLAUDE_MODEL=claude-sonnet-5
+CLAUDE_MODEL=claude-sonnet-5-5
 OCR_DAILY_CALL_CAP=500
 RECORD_ID_PREFIX=otzar-
 # The gateway of the fixed subnet in compose.yml, which is where Caddy's

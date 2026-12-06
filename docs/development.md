@@ -306,7 +306,7 @@ JSON with every key present and needs no repair before it is parsed. A reply
 with every field null is a reading of a page nothing could be taken from; the
 extraction returns nothing at all only when the call itself produced no reply.
 
-The model is configurable via `CLAUDE_MODEL` (default: `claude-sonnet-5`).
+The model is configurable via `CLAUDE_MODEL` (default: `claude-sonnet-5-5`).
 
 Requires `ANTHROPIC_API_KEY` in the environment.
 

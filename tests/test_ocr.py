@@ -45,7 +45,7 @@ SAMPLE_OCR_RESPONSE = {
 # ingest.views.extract_metadata_from_image wholesale stand this in for
 # the real function's second return value.
 SAMPLE_USAGE = {
-    "model": "claude-sonnet-5",
+    "model": "claude-sonnet-5-5",
     "input_tokens": 1200,
     "output_tokens": 150,
 }
@@ -56,7 +56,7 @@ def _mock_vision_client(
     text,
     stop_reason="end_turn",
     blocks=None,
-    model="claude-sonnet-5",
+    model="claude-sonnet-5-5",
     input_tokens=1200,
     output_tokens=150,
 ):

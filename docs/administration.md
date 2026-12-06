@@ -25,7 +25,7 @@ template.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | For title page scanning | (none) | Anthropic API key. Required only if using title page photograph/OCR ingest. Not needed for ISBN scan or manual entry. |
-| `CLAUDE_MODEL` | No | `claude-sonnet-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
+| `CLAUDE_MODEL` | No | `claude-sonnet-5-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
 
 ### Media storage on S3
 
