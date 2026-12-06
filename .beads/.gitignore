@@ -43,3 +43,9 @@ redirect
 .br_recovery/
 *-fsqlite-ns-gate
 *-fsqlite-ns-use
+
+# br 0.7 runtime state: WAL index and certificates, migration markers
+.br-wal-index-*/
+*.db-wal-cert
+*.db-wal-cert-head
+*.fsqlite-migration-state
