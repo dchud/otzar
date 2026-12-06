@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Rehearse the deployment on this machine: the real image, the real
 # deploy/ files and host scripts, Caddy at https://otzar.localhost and
-# moto standing in for S3. Everything but the EC2 instance itself, its
-# security group, its role and DNS runs as it will on the instance,
-# except the scheduled jobs: their timers are not installed, and
-# `rehearse.sh app task NAME` runs a job as its timer would.
+# moto standing in for S3. What runs differently: no EC2 instance, so
+# no security group, role or DNS; and the scheduled jobs' timers are
+# not installed, though `rehearse.sh app task NAME` runs a job as its
+# timer would. Everything else runs as it will on the instance.
 #
 #   rehearse.sh up [COMMIT]         set up the rehearsal if needed, then
 #                                   deploy COMMIT (default HEAD)
