@@ -10,7 +10,11 @@
 #                                   deploy` does on the instance
 #   rehearse.sh rebuild ARGS...     rebuild.sh, as `just rebuild` runs it
 #   rehearse.sh maintenance on|off  maintenance.sh
-#   rehearse.sh manage ARGS...      a management command in the app
+#   rehearse.sh app ARGS...         app.sh, as `just manage`, `just
+#                                   env-set`, `just deploy-logs` and
+#                                   `just deployed` run it
+#   rehearse.sh manage ARGS...      a management command in the app,
+#                                   through app.sh
 #   rehearse.sh compose ARGS...     docker compose in the rehearsal
 #   rehearse.sh down                remove the containers; moto's buckets
 #                                   go with them
@@ -52,10 +56,20 @@ home=$repo/tmp/rehearsal/home
 root_cert=$home/caddy/caddy/pki/authorities/local/root.crt
 
 # The host scripts' assumptions, for this machine.
+#
+# CADDY_RELOAD does what systemctl reload-or-restart does on the
+# instance: `up` starts Caddy if it is not running, and recreates it when
+# caddy.env has changed, which a reload alone would not see; the reload
+# then re-reads the Caddyfile. Both name only the caddy service, but
+# docker compose interpolates the whole project, and before the first
+# deploy succeeds .env has no OTZAR_IMAGE, so they are given a stand-in.
+# `down` below gets the same, so a rehearsal whose first deploy failed
+# can still be taken down.
+caddy_compose="OTZAR_IMAGE=none docker compose"
 host_env=(
     OTZAR_HOME="$home"
     IMAGE_REPO=otzar
-    CADDY_RELOAD="docker compose exec -T caddy caddy reload --config /opt/otzar/Caddyfile --adapter caddyfile"
+    CADDY_RELOAD="$caddy_compose up -d --no-deps caddy && $caddy_compose exec -T caddy caddy reload --config /opt/otzar/Caddyfile --adapter caddyfile"
     CURL_CA_BUNDLE="$root_cert"
 )
 
@@ -79,7 +93,7 @@ on_host() {
 }
 
 usage() {
-    sed -n '7,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '7,22p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -151,9 +165,13 @@ case $action in
         in_home
         on_host "$home/maintenance.sh" "$@"
         ;;
+    app)
+        in_home
+        on_host "$home/app.sh" "$@"
+        ;;
     manage)
         in_home
-        on_host docker compose exec app python manage.py "$@"
+        on_host "$home/app.sh" manage "$@"
         ;;
     compose)
         in_home
@@ -161,12 +179,12 @@ case $action in
         ;;
     down)
         in_home
-        on_host docker compose down
+        on_host env OTZAR_IMAGE=none docker compose down
         ;;
     clean)
         if [[ -f $home/.env ]]; then
             in_home
-            on_host docker compose down
+            on_host env OTZAR_IMAGE=none docker compose down
         fi
         rm -rf "$home"
         echo "rehearse: removed $home"

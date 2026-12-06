@@ -1,8 +1,9 @@
 FROM python:3.13-slim
 
 # Set by BuildKit to the architecture being built for: arm64 on Apple
-# silicon, amd64 in CI and on the server. The legacy builder leaves it
-# unset, and the build then asks dpkg, which answers in the same terms.
+# silicon and for the instance, which CI builds on an ARM runner. The
+# legacy builder leaves it unset, and the build then asks dpkg, which
+# answers in the same terms.
 ARG TARGETARCH
 
 ENV PYTHONDONTWRITEBYTECODE=1

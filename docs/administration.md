@@ -82,13 +82,25 @@ ways:
 Users, and add a new user. Staff status is not required for cataloging; any
 authenticated user can access ingest features.
 
-**Via command line** (initial setup):
+**Via command line** (initial setup). On the deployed site, from the
+owner's machine:
+
+```bash
+just manage createsuperuser
+```
+
+which runs the command in the app container on the instance and asks for the
+username and password there. On a local checkout:
 
 ```bash
 uv run python manage.py createsuperuser
 # or with just:
 just createsuperuser
 ```
+
+On the deployed site, create the first administrator this way and every
+cataloger in the admin. Send each cataloger the site address, the site
+password and their own login.
 
 ### Password resets and lockouts
 
@@ -152,18 +164,21 @@ uv run python manage.py shell -c \
 
 ### Applying code updates
 
+The deployed site is updated with `just deploy`, which puts a commit's image on
+the instance; see [Deployment](deployment.md). The image's entrypoint runs
+`manage.py migrate --noinput` before starting gunicorn, so a deploy applies
+pending migrations.
+
+A local checkout is updated with:
+
 ```bash
 git pull
 uv sync
 uv run python manage.py migrate
 ```
 
-Restart the app afterwards so it picks up the new code and any changed
-environment variables.
-
-The container image built from `Dockerfile` handles the migration step on its
-own: `entrypoint.sh` runs `manage.py migrate --noinput` before starting
-gunicorn, so restarting the container applies pending migrations.
+Restart the development server afterwards so it picks up the new code and any
+changed environment variables.
 
 Migrations are written to be non-destructive. Review each migration before
 merging it.

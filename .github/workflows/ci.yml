@@ -6,9 +6,9 @@ on:
   pull_request:
     branches: [main]
 
-# Every job here only reads the repository and runs tests; none of them
-# pushes, comments, or uploads a release. contents: read covers all
-# three, so nothing narrower is granted per job.
+# The test jobs only read the repository. publish-image, which runs
+# after them on main alone, also writes the image to GHCR and grants
+# itself packages: write; nothing else is granted beyond contents: read.
 permissions:
   contents: read
 
@@ -57,6 +57,12 @@ jobs:
 
       - name: Lint the workflows
         run: uv run zizmor .github/workflows/
+
+      # shellcheck is on the runner image.
+      - name: Lint the shell scripts
+        run: >-
+          shellcheck -x deploy/*.sh scripts/*.sh scripts/pre-commit
+          scripts/rehearsal/*.sh entrypoint.sh litestream-config.sh
 
   test:
     runs-on: ubuntu-latest
@@ -243,3 +249,46 @@ jobs:
       - name: Run e2e tests
         if: steps.relevant.outputs.run == 'true'
         run: uv run pytest tests/e2e/
+
+  # The image the instance runs: built from a commit on main once every
+  # required check has passed on it, never for a pull request. A test
+  # job that skipped its suite because only Markdown or the tracker
+  # changed still reports success, so those commits publish an image
+  # too; the image is a function of the commit, and `just deploy`
+  # chooses which one runs.
+  #
+  # Built natively on an ARM runner for linux/arm64, the instance's
+  # architecture. Tagged with the full commit SHA, which `just deploy`
+  # names, and with main, a convenience that nothing deploys from: two
+  # merges in quick succession can finish out of order. GHCR creates the
+  # package private on its first push; it is set public once, so the
+  # instance pulls without credentials.
+  publish-image:
+    needs: [lint, test, test-e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read  # check out the commit
+      packages: write  # push the image to GHCR
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: >-
+          docker build --platform linux/arm64
+          --build-arg GIT_COMMIT="$GITHUB_SHA"
+          --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:main" .
+
+      - name: Push the image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" |
+            docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+          docker logout ghcr.io

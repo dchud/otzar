@@ -28,6 +28,16 @@ uv run python scripts/lint_process_labels.py
 step "workflow lint"
 uv run zizmor .github/workflows/
 
+# The deploy and host scripts run as root on the instance, where no test
+# reaches them. -x follows the files they source.
+step "shell scripts"
+if ! command -v shellcheck > /dev/null; then
+    echo "shellcheck is not installed: brew install shellcheck" >&2
+    exit 1
+fi
+shellcheck -x deploy/*.sh scripts/*.sh scripts/pre-commit \
+    scripts/rehearsal/*.sh entrypoint.sh litestream-config.sh
+
 # `--strict` turns MkDocs warnings into failures, which is what CI does.
 # It catches a link to a file that is not in the built site: a page that
 # was renamed, or one whose target is present on disk but excluded from
