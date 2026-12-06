@@ -1,3 +1,4 @@
+{% load bidi %}
 {% if cascade_info %}
 {% comment %}Which cascade step matched for each catalog, so a broad
 title-only fallback doesn't look like a precise publisher/place/date
@@ -10,7 +11,7 @@ match. Shown whether or not the search found any candidates.{% endcomment %}
     search failed
     {% elif info.step %}
     matched on <strong>{{ info.step }}</strong> &mdash;
-    <code class="break-all">{{ info.query_used }}</code>
+    <code class="break-all">{{ info.query_used|bdi }}</code>
     {% else %}
     no step matched
     {% endif %}

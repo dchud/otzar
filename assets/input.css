@@ -29,19 +29,13 @@
     display: inline-flex;
   }
 
-  .text-rtl {
-    font-size: 1.1em;
-    line-height: 1.6;
-  }
-
-  [dir="rtl"] {
-    text-align: right;
-  }
-
-  [dir="ltr"] {
-    text-align: left;
-  }
-
+  /* Text that runs to several lines, such as a note, carries
+     dir="auto"; plaintext gives each of its lines the direction of its
+     own first letter, so a Hebrew line and an English line in one note
+     each read and align as they should. A single value's direction is
+     set on the server instead (catalog/templatetags/bidi.py), and a
+     block with a dir attribute aligns to the start of that direction
+     without a rule here. */
   [dir="auto"] {
     unicode-bidi: plaintext;
   }

@@ -1,12 +1,13 @@
+{% load bidi %}
 <div id="title-page-card-{{ scan.id }}"
      class="border border-gray-200 dark:border-gray-700 rounded p-4 space-y-3">
   {% if scan.status == "pending" and scan.ocr_output %}
   <div class="space-y-1">
-    <p class="text-sm font-medium" dir="auto">
+    <p class="text-sm font-medium"{{ scan.ocr_output.title|dir_attr }}>
       {{ scan.ocr_output.title|default:"[OCR result]"|truncatewords:12 }}
     </p>
     {% if scan.ocr_output.title_romanized %}
-    <p class="text-xs text-gray-500 dark:text-gray-400">{{ scan.ocr_output.title_romanized }}</p>
+    <p class="text-xs text-gray-500 dark:text-gray-400"{{ scan.ocr_output.title_romanized|dir_attr }}>{{ scan.ocr_output.title_romanized }}</p>
     {% endif %}
     <p class="text-xs text-gray-500 dark:text-gray-400">OCR done — pending review</p>
   </div>
