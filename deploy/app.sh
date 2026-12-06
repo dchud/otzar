@@ -56,27 +56,37 @@ case $action in
         ;;
     env-set)
         [[ $# -ge 1 ]] || usage
-        # Every argument checked before any is written, so a mistake in
-        # the third leaves the first two unchanged too.
+        # Every setting is named, valued and checked before any is
+        # written, so a mistake in the third leaves the first two
+        # unchanged too.
+        keys=()
+        values=()
         for arg in "$@"; do
             key=${arg%%=*}
             [[ $key =~ ^[A-Z][A-Z0-9_]*$ ]] || die "not a setting name: $key"
             [[ $key != OTZAR_IMAGE ]] ||
                 die "deploy.sh sets OTZAR_IMAGE; deploy the commit instead"
-        done
-        for arg in "$@"; do
-            key=${arg%%=*}
             if [[ $arg == *=* ]]; then
                 value=${arg#*=}
             else
                 # Asked for rather than passed, so a secret stays out of
                 # shell history and the process list.
-                [[ -t 0 ]] || die "$key has no value and there is no terminal to ask for one"
+                [[ -t 0 ]] ||
+                    die "$key has no value and there is no terminal to ask for one"
                 read -rsp "$key: " value
                 echo
             fi
-            set_env_value "$key" "$value"
-            echo "app: set $key"
+            case $value in
+                *\'* | *$'\n'*)
+                    die "$key: a value cannot hold a single quote or a newline"
+                    ;;
+            esac
+            keys+=("$key")
+            values+=("$value")
+        done
+        for i in "${!keys[@]}"; do
+            set_env_value "${keys[$i]}" "${values[$i]}"
+            echo "app: set ${keys[$i]}"
         done
         # up recreates the container when its environment has changed.
         docker compose up -d "$APP_SERVICE"
