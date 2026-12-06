@@ -7,6 +7,7 @@ from django.core.files.base import ContentFile
 from django.db import models
 from django.utils.text import slugify
 
+from catalog.fields import NFCCharField, NFCTextField
 from catalog.id_generation import generate_record_id
 
 
@@ -17,10 +18,10 @@ class Record(models.Model):
         max_length=50, unique=True, editable=False, db_index=True
     )
     slug = models.SlugField(max_length=255, allow_unicode=True, blank=True)
-    title = models.CharField(max_length=500)
-    title_romanized = models.CharField(max_length=500, blank=True)
-    subtitle = models.CharField(max_length=500, blank=True)
-    volume_part_number = models.CharField(
+    title = NFCCharField(max_length=500)
+    title_romanized = NFCCharField(max_length=500, blank=True)
+    subtitle = NFCCharField(max_length=500, blank=True)
+    volume_part_number = NFCCharField(
         max_length=255,
         blank=True,
         help_text=(
@@ -28,7 +29,7 @@ class Record(models.Model):
             'describes, from MARC 245 $n: "Volume 2", "Bd. 4, T. 2".'
         ),
     )
-    volume_part_title = models.CharField(
+    volume_part_title = NFCCharField(
         max_length=500,
         blank=True,
         help_text=(
@@ -36,7 +37,7 @@ class Record(models.Model):
             "A part title, so it is as long as any other title."
         ),
     )
-    statement_of_responsibility = models.TextField(
+    statement_of_responsibility = NFCTextField(
         blank=True,
         help_text=(
             "Responsibility for the work as transcribed from the item, "
@@ -48,8 +49,8 @@ class Record(models.Model):
     date_of_publication = models.IntegerField(
         null=True, blank=True, db_index=True
     )
-    date_of_publication_display = models.CharField(max_length=100, blank=True)
-    place_of_publication = models.CharField(max_length=255, blank=True)
+    date_of_publication_display = NFCCharField(max_length=100, blank=True)
+    place_of_publication = NFCCharField(max_length=255, blank=True)
     language = models.CharField(max_length=50, blank=True)
     source_marc = models.JSONField(null=True, blank=True)
     source_catalog = models.CharField(
@@ -57,8 +58,8 @@ class Record(models.Model):
         choices=[("NLI", "NLI"), ("LC", "LC"), ("DNB", "DNB")],
         blank=True,
     )
-    notes = models.TextField(blank=True)
-    provenance = models.TextField(
+    notes = NFCTextField(blank=True)
+    provenance = NFCTextField(
         blank=True,
         help_text=(
             "Ownership history of this copy in prose: former owners, how "
@@ -72,14 +73,14 @@ class Record(models.Model):
     # a transcription has no width worth picking: a bookplate can carry
     # a motto and a donor line, a dedication runs to a paragraph, and a
     # copy can bear several stamps, each on its own line.
-    bookplate_text = models.TextField(
+    bookplate_text = NFCTextField(
         blank=True,
         help_text=(
             "Text of any bookplate pasted into this copy, including the "
             "owner's name and any motto."
         ),
     )
-    dedication_text = models.TextField(
+    dedication_text = NFCTextField(
         blank=True,
         help_text=(
             "Text of any handwritten dedication or presentation "
@@ -87,7 +88,7 @@ class Record(models.Model):
             "inscription says."
         ),
     )
-    stamp_text = models.TextField(
+    stamp_text = NFCTextField(
         blank=True,
         help_text=(
             "Text of any stamp on this copy — a library, a "
@@ -154,8 +155,8 @@ class Record(models.Model):
 
 
 class Author(models.Model):
-    name = models.CharField(max_length=500)
-    name_romanized = models.CharField(max_length=500, blank=True)
+    name = NFCCharField(max_length=500)
+    name_romanized = NFCCharField(max_length=500, blank=True)
     viaf_id = models.CharField(max_length=50, blank=True, db_index=True)
     variant_names = models.JSONField(default=list, blank=True)
 
@@ -169,8 +170,8 @@ class Author(models.Model):
 
 
 class Subject(models.Model):
-    heading = models.CharField(max_length=500)
-    heading_romanized = models.CharField(max_length=500, blank=True)
+    heading = NFCCharField(max_length=500)
+    heading_romanized = NFCCharField(max_length=500, blank=True)
     source = models.CharField(
         max_length=10,
         choices=[("LC", "LC"), ("NLI", "NLI"), ("local", "Local")],
@@ -185,9 +186,9 @@ class Subject(models.Model):
 
 
 class Publisher(models.Model):
-    name = models.CharField(max_length=500)
-    name_romanized = models.CharField(max_length=500, blank=True)
-    place = models.CharField(max_length=255, blank=True)
+    name = NFCCharField(max_length=500)
+    name_romanized = NFCCharField(max_length=500, blank=True)
+    place = NFCCharField(max_length=255, blank=True)
 
     class Meta:
         ordering: ClassVar[list[str]] = ["name"]
@@ -240,8 +241,8 @@ class Series(models.Model):
         (SOURCE_ASSERTED, "Set by hand"),
     ]
 
-    title = models.CharField(max_length=500)
-    title_romanized = models.CharField(max_length=500, blank=True)
+    title = NFCCharField(max_length=500)
+    title_romanized = NFCCharField(max_length=500, blank=True)
     total_volumes = models.IntegerField(null=True, blank=True)
     kind = models.CharField(
         max_length=10,
@@ -302,7 +303,7 @@ class SeriesVolume(models.Model):
         blank=True,
         related_name="series_volumes",
     )
-    volume_number = models.CharField(max_length=50)
+    volume_number = NFCCharField(max_length=50)
     held = models.BooleanField(default=True)
 
     class Meta:
@@ -319,7 +320,7 @@ class SeriesVolume(models.Model):
 
 
 class Location(models.Model):
-    label = models.CharField(max_length=255, unique=True)
+    label = NFCCharField(max_length=255, unique=True)
 
     class Meta:
         ordering: ClassVar[list[str]] = ["label"]
@@ -461,14 +462,14 @@ class SeriesClaim(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
-    volume_spec = models.CharField(max_length=200)
+    volume_spec = NFCCharField(max_length=200)
     originating_scan = models.ForeignKey(
         "ingest.ScanResult",
         on_delete=models.SET_NULL,
         null=True,
         related_name="series_claims",
     )
-    originating_volume_number = models.CharField(max_length=50, blank=True)
+    originating_volume_number = NFCCharField(max_length=50, blank=True)
     status = models.CharField(
         max_length=20, choices=STATUS_CHOICES, default="pending"
     )
@@ -502,7 +503,7 @@ class SeriesClaimRow(models.Model):
     claim = models.ForeignKey(
         SeriesClaim, on_delete=models.CASCADE, related_name="rows"
     )
-    volume_number = models.CharField(max_length=50)
+    volume_number = NFCCharField(max_length=50)
     search_status = models.CharField(
         max_length=20, choices=SEARCH_STATUS_CHOICES, default="pending"
     )
