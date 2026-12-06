@@ -25,13 +25,15 @@ template.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | For title page scanning | (none) | Anthropic API key. Required only if using title page photograph/OCR ingest. Not needed for ISBN scan or manual entry. |
-| `CLAUDE_MODEL` | No | `claude-sonnet-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
+| `CLAUDE_MODEL` | No | `claude-sonnet-5-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
 
 ### Media storage on S3
 
 Uploaded images are stored in `DATA_DIR/media` unless `AWS_S3_MEDIA_BUCKET` is
 set, in which case they go to that bucket. The bucket is private: every image
-link the app renders is a presigned URL, valid for six hours.
+link the app renders is a presigned URL, valid for six hours. A URL signed with
+an instance role's temporary credentials stops working when those credentials
+expire, which can be sooner; reloading the page signs new ones.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -53,6 +55,16 @@ endpoint and credentials of the media bucket above.
 | `LITESTREAM_REPLICA_PATH` | No | `litestream/db` | Key prefix of the replica in the backup bucket. Read by `entrypoint.sh` and `snapshot_db`. Changed only by `just rebuild`, which writes a new path. |
 | `LITESTREAM_MODE` | No | `replicate` | `replicate` restores a missing database and replicates every change. `restore-only` restores a missing database and serves without replicating, for an instance that must not write into production's replica, such as a restore drill. `off` does neither. `snapshot_db` tests the replica only under `replicate`. |
 | `BACKUP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service such as healthchecks.io. `snapshot_db` requests it after a good run and requests it with `/fail` appended after a failed one. Unset, nothing is pinged. Anyone holding the URL can send the success ping and silence the alert, so treat it as a secret. |
+
+### Staging sweep
+
+`cleanup_staging` deletes discarded scans and orphaned staging images; see
+[`cleanup_staging`](#cleanup_staging).
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `STAGING_RETENTION_DAYS` | No | `30` | Days a discarded scan, and a staged image nothing references, are kept before `cleanup_staging` deletes them. The review queue states the same period beside Discard. A whole number, 1 or more; anything else stops the app at startup. |
+| `STAGING_SWEEP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service. `cleanup_staging --apply` requests it after a clean sweep and requests it with `/fail` appended after a failed one; a run without `--apply` pings nothing. Treat it as a secret, as `BACKUP_PING_URL`. |
 
 ### SRU catalog endpoints
 
@@ -233,7 +245,9 @@ when search returns nothing for queries that should match.
 
 Deletes old discarded scan results and orphaned staging images. It
 reports what it would delete and removes nothing unless `--apply` is
-passed, because none of these deletions can be undone.
+passed, because none of these deletions can be undone. On the deployed
+site a daily timer runs it with `--apply`; see
+[Scheduled jobs](deployment.md#scheduled-jobs).
 
 ```bash
 uv run python manage.py cleanup_staging [--days N] [--apply]
@@ -241,21 +255,24 @@ uv run python manage.py cleanup_staging [--days N] [--apply]
 
 | Option | Default | Description |
 |---|---|---|
-| `--days` | 30 | Retention period in days. Discarded `ScanResult` records and orphaned staging images older than this are removed. |
-| `--apply` | off | Delete. Without it the command writes nothing. |
+| `--days` | `STAGING_RETENTION_DAYS` | Retention period in days, for this run in place of the setting. Discarded `ScanResult` records and orphaned staging images older than this are removed. |
+| `--apply` | off | Delete. Without it the command writes nothing and pings nothing. |
 
 This removes:
 1. `ScanResult` objects with status `discarded` where `updated_at` is older
    than the cutoff, and the image file each one holds.
-2. Files under `MEDIA_ROOT/staging/` that no `ScanResult` references, whose
-   filesystem modification time is older than the cutoff.
+2. Files under `staging/` in the media storage (`MEDIA_ROOT/staging/`, or
+   the media bucket's `staging/`) that no `ScanResult` references, whose
+   modification time is older than the cutoff.
 
 Scans awaiting OCR are left alone at any age. They are unfinished work
 rather than rejected work, and nothing else in the application removes
 them.
 
-Run periodically (e.g. weekly via cron or an equivalent scheduler) to reclaim
-storage.
+A file that cannot be deleted, or a sweep that cannot run at all, makes the
+command exit non-zero. With `--apply` and `STAGING_SWEEP_PING_URL` set, it
+requests that URL after a clean sweep and the URL with `/fail` appended,
+carrying the errors, after a failed one.
 
 ### `snapshot_db`
 
@@ -338,7 +355,7 @@ wrong data without any check failing:
   to restore it from, while the bucket holds a replica elsewhere. Starting
   would serve an empty catalog.
 - The database on disk is behind its replica, as after starting from an older
-  copy of the disk, such as a Lightsail snapshot. Litestream would replicate
+  copy of the disk, such as an EBS snapshot. Litestream would replicate
   the older state over the newer one. Run `just rebuild --latest`.
 
 When the database is on disk but the check cannot tell (the bucket or

@@ -18,7 +18,9 @@
 #      SITE_ADDRESS, from the first name in ALLOWED_HOSTS. When either
 #      changed, Caddy is reloaded, or started if it is not running; if
 #      Caddy refuses the result, the previous files are put back and the
-#      deploy stops with the old image still running.
+#      deploy stops with the old image still running. Then links the
+#      scheduled jobs' units in systemd/ into systemd, enables their
+#      timers and restarts them, so a changed schedule applies.
 #   4. Pulls the image unless it is already on the host.
 #   5. Sets OTZAR_IMAGE in .env to the image and starts it, so every
 #      later docker compose command, and a reboot, uses the image
@@ -48,12 +50,15 @@
 #   CADDY_RELOAD   systemctl reload-or-restart caddy. The command that
 #                  makes Caddy re-read its configuration, starting it if
 #                  it is not running.
+#   SYSTEMCTL      systemctl. The command, split into words, that the
+#                  scheduled jobs' units are installed with.
 set -euo pipefail
 
 OTZAR_HOME=${OTZAR_HOME:-/opt/otzar}
 APP_SERVICE=${APP_SERVICE:-app}
 IMAGE_REPO=${IMAGE_REPO:-ghcr.io/dchud/otzar}
 CADDY_RELOAD=${CADDY_RELOAD:-systemctl reload-or-restart caddy}
+read -ra systemctl <<< "${SYSTEMCTL:-systemctl}"
 
 # shellcheck source=SCRIPTDIR/env-file.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env-file.sh"
@@ -157,6 +162,25 @@ if [[ $caddy_changed -eq 1 ]]; then
         die "Caddy refused the new configuration; the previous Caddyfile and caddy.env are back in place and ${previous:-no image} is still running"
     fi
 fi
+
+# The scheduled jobs. The units are linked from systemd/ rather than
+# copied, so systemd reads the files just installed; daemon-reload
+# picks up a changed unit, and restarting a timer applies a changed
+# schedule without running its job. Every step is safe to repeat, so
+# it runs on every deploy rather than tracking what changed.
+timers=()
+for unit in systemd/*.timer; do
+    timers+=("${unit#systemd/}")
+done
+if ! {
+    "${systemctl[@]}" link "$PWD/systemd/otzar-task@.service" &&
+        "${systemctl[@]}" enable "${timers[@]/#/$PWD/systemd/}" &&
+        "${systemctl[@]}" daemon-reload &&
+        "${systemctl[@]}" restart "${timers[@]}"
+}; then
+    die "systemd refused the scheduled jobs' units; ${previous:-no image} is still running"
+fi
+echo "deploy: scheduled jobs installed: ${timers[*]}"
 
 # 4. The image.
 image=$IMAGE_REPO:$sha

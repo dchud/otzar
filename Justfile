@@ -84,13 +84,15 @@ lan: tailwind
     CSRF_TRUSTED_ORIGINS="https://$IP:8000" \
     uv run python manage.py runserver_plus 0.0.0.0:8000 --cert-file "$CERT" --key-file "$KEY"
 
-# Report what cleaning up old discarded scans would remove
-cleanup-staging days="30":
-    uv run python manage.py cleanup_staging --days {{days}}
+# Report what cleaning up old discarded scans would remove; --days N for another period
+[positional-arguments]
+cleanup-staging *args:
+    uv run python manage.py cleanup_staging "$@"
 
 # Delete what `cleanup-staging` reports. Not reversible.
-cleanup-staging-apply days="30":
-    uv run python manage.py cleanup_staging --days {{days}} --apply
+[positional-arguments]
+cleanup-staging-apply *args:
+    uv run python manage.py cleanup_staging --apply "$@"
 
 # Serve the documentation locally with live reload
 docs:
@@ -103,6 +105,14 @@ docs-build:
 # The instance's host scripts run over SSH as root, through
 # scripts/on-host.sh. DEPLOY_HOST is the SSH destination, from the
 # environment or the local .env.
+
+# Prepare a new instance with deploy/setup.sh from the head of main
+setup-host:
+    scripts/setup-host.sh
+
+# Write the instance's .env, asking for its secrets; once, before the first deploy
+configure:
+    scripts/on-host.sh configure.sh
 
 # Deploy a commit on main to the instance; the head of main by default
 [positional-arguments]
@@ -149,11 +159,6 @@ rebuild *args:
 [positional-arguments]
 maintenance state:
     scripts/on-host.sh maintenance.sh "$@"
-
-# Write a .env from the deployment's template: --local DIR
-[positional-arguments]
-configure *args:
-    scripts/configure.sh "$@"
 
 # Rehearse the deployment on this machine; `just rehearse` lists actions
 [positional-arguments]

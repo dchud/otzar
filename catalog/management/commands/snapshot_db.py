@@ -26,8 +26,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from catalog import backups
-
-PING_TIMEOUT_SECONDS = 10
+from otzar.pings import ping
 
 
 class Command(BaseCommand):
@@ -115,17 +114,7 @@ class Command(BaseCommand):
         if not url:
             return
         try:
-            if errors:
-                response = httpx.post(
-                    url.rstrip("/") + "/fail",
-                    content="\n".join(errors).encode(),
-                    timeout=PING_TIMEOUT_SECONDS,
-                )
-            else:
-                response = httpx.get(url, timeout=PING_TIMEOUT_SECONDS)
-            # A mistyped check URL answers 404; that ping was not
-            # counted, so it is a failure like an unreachable host.
-            response.raise_for_status()
+            ping(url, errors)
         except httpx.HTTPError as exc:
             # The check behind the URL alerts on a missing success ping
             # by itself, so this is reported rather than retried.

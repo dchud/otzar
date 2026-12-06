@@ -207,9 +207,12 @@ MEDIA_ROOT = DATA_DIR / "media"
 # buckets created with the default object ownership setting reject
 # ACLs, and privacy comes from the bucket's public access block.
 #
-# Credentials are AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, which
-# boto3 reads from the environment itself. AWS_S3_ENDPOINT_URL points
-# the backend at another S3-compatible service.
+# boto3 finds the credentials itself: AWS_ACCESS_KEY_ID and
+# AWS_SECRET_ACCESS_KEY where they are set, as in the local rehearsal,
+# and otherwise the instance role on EC2. A URL signed with the role's
+# temporary credentials stops working when they expire, which can be
+# before its six hours are up. AWS_S3_ENDPOINT_URL points the backend
+# at another S3-compatible service.
 AWS_S3_MEDIA_BUCKET = os.environ.get("AWS_S3_MEDIA_BUCKET", "").strip()
 AWS_S3_REGION = os.environ.get("AWS_S3_REGION", "").strip() or "us-east-1"
 # The name django-storages itself reads, so it has to be None, not an
@@ -261,6 +264,27 @@ if LITESTREAM_MODE not in LITESTREAM_MODES:
 # and the URL with /fail appended after a bad one. Anyone holding it
 # can send the success ping, so it is kept with the secrets.
 BACKUP_PING_URL = os.environ.get("BACKUP_PING_URL", "").strip()
+
+# How long a discarded scan, and a staged image nothing references,
+# are kept before cleanup_staging deletes them. The scheduled sweep and
+# the review queue's note beside Discard both read this, so what a
+# cataloger is told is what the sweep does.
+_staging_retention = (
+    os.environ.get("STAGING_RETENTION_DAYS", "").strip() or "30"
+)
+STAGING_RETENTION_DAYS = (
+    int(_staging_retention) if _staging_retention.isdecimal() else 0
+)
+if STAGING_RETENTION_DAYS < 1:
+    raise ImproperlyConfigured(
+        f"STAGING_RETENTION_DAYS is {_staging_retention!r}; expected a "
+        "whole number of days, 1 or more"
+    )
+# The staging sweep's dead-man's switch, as BACKUP_PING_URL is the
+# snapshot's. cleanup_staging requests it only after a run with
+# --apply: a report changes nothing, so it says nothing about whether
+# the schedule is working.
+STAGING_SWEEP_PING_URL = os.environ.get("STAGING_SWEEP_PING_URL", "").strip()
 
 TAILWIND_CLI_SRC_CSS = "assets/input.css"
 TAILWIND_CLI_DIST_CSS = "css/tailwind.css"

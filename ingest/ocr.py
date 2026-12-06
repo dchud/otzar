@@ -103,7 +103,7 @@ def extract_metadata_from_image(image_bytes):
         logger.error("ANTHROPIC_API_KEY not set")
         return None, None
 
-    model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5")
+    model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
     image_data = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     try:

@@ -49,7 +49,7 @@ def _message(content, stop_reason="end_turn", **extra):
         "id": "msg_contract",
         "type": "message",
         "role": "assistant",
-        "model": "claude-sonnet-5",
+        "model": "claude-sonnet-5-5",
         "content": content,
         "stop_reason": stop_reason,
         "stop_sequence": None,
@@ -86,7 +86,7 @@ def test_schema_reaches_the_wire_under_output_config(vision):
 
     assert metadata == SAMPLE
     assert usage == {
-        "model": "claude-sonnet-5",
+        "model": "claude-sonnet-5-5",
         "input_tokens": 1,
         "output_tokens": 1,
     }

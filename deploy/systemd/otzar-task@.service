@@ -1,0 +1,16 @@
+# One scheduled job of the application, named by the instance:
+# otzar-task@snapshot.service runs `app.sh task snapshot`, which runs
+# the job's management command in the app's container. Each job has a
+# timer, otzar-<name>.timer, beside this file. deploy.sh links both
+# into systemd from /opt/otzar/systemd on every deploy.
+#
+# The job's output goes to the journal: journalctl -u otzar-task@<name>.
+# A failed run leaves the unit failed, which systemctl --failed lists.
+[Unit]
+Description=otzar scheduled job: %i
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/otzar/app.sh task %i

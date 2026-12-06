@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Rehearse the deployment on this machine: the real image, the real
 # deploy/ files and host scripts, Caddy at https://otzar.localhost and
-# moto standing in for S3. Everything but Lightsail, its firewall and
-# DNS runs as it will on the instance.
+# moto standing in for S3. What runs differently: no EC2 instance, so
+# no security group, role or DNS; and the scheduled jobs' timers are
+# not installed, though `rehearse.sh app task NAME` runs a job as its
+# timer would. Everything else runs as it will on the instance.
 #
 #   rehearse.sh up [COMMIT]         set up the rehearsal if needed, then
 #                                   deploy COMMIT (default HEAD)
@@ -11,8 +13,8 @@
 #   rehearse.sh rebuild ARGS...     rebuild.sh, as `just rebuild` runs it
 #   rehearse.sh maintenance on|off  maintenance.sh
 #   rehearse.sh app ARGS...         app.sh, as `just manage`, `just
-#                                   env-set`, `just deploy-logs` and
-#                                   `just deployed` run it
+#                                   env-set`, `just deploy-logs`, `just
+#                                   deployed` and the timers run it
 #   rehearse.sh manage ARGS...      a management command in the app,
 #                                   through app.sh
 #   rehearse.sh compose ARGS...     docker compose in the rehearsal
@@ -22,11 +24,11 @@
 #                                   directory
 #
 # tmp/rehearsal/home stands in for /opt/otzar. The first `up` fills it
-# as provisioning fills /opt/otzar: the commit's deploy/ files, an empty
-# maintenance.caddy, and a .env from `scripts/configure.sh --local`,
-# plus COMPOSE_FILE naming scripts/rehearsal/compose.yml beside
-# compose.yml. Every later step runs the installed host scripts there,
-# with their host assumptions overridden for this machine.
+# as setup.sh and `just configure` fill /opt/otzar: the commit's deploy/
+# files, an empty maintenance.caddy, and a .env from `configure.sh
+# --local`, plus COMPOSE_FILE naming scripts/rehearsal/compose.yml
+# beside compose.yml. Every later step runs the installed host scripts
+# there, with their host assumptions overridden for this machine.
 #
 # The host scripts run as root where the Docker daemon runs, as they do
 # on the instance. Under Colima that is its Ubuntu VM, reached with
@@ -65,11 +67,16 @@ root_cert=$home/caddy/caddy/pki/authorities/local/root.crt
 # deploy succeeds .env has no OTZAR_IMAGE, so they are given a stand-in.
 # `down` below gets the same, so a rehearsal whose first deploy failed
 # can still be taken down.
+#
+# SYSTEMCTL prints what deploy.sh would ask of systemd. The machine the
+# host scripts run on here has a systemd of its own, which the
+# rehearsal's timers must not be installed in.
 caddy_compose="OTZAR_IMAGE=none docker compose"
 host_env=(
     OTZAR_HOME="$home"
     IMAGE_REPO=otzar
     CADDY_RELOAD="$caddy_compose up -d --no-deps caddy && $caddy_compose exec -T caddy caddy reload --config /opt/otzar/Caddyfile --adapter caddyfile"
+    SYSTEMCTL="echo rehearse: would run: systemctl"
     CURL_CA_BUNDLE="$root_cert"
 )
 
@@ -93,7 +100,7 @@ on_host() {
 }
 
 usage() {
-    sed -n '7,22p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '9,24p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -126,7 +133,7 @@ provision() {
     git -C "$repo" archive "$sha" deploy/ |
         tar -x -f - -C "$home" --strip-components=1
     : > "$home/maintenance.caddy"
-    "$repo/scripts/configure.sh" --local "$home"
+    "$home/configure.sh" --local "$home"
     echo "COMPOSE_FILE=compose.yml:$repo/scripts/rehearsal/compose.yml" \
         >> "$home/.env"
 }

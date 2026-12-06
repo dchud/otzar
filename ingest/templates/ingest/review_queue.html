@@ -13,6 +13,12 @@
         Each row is one record a catalog offered. Open a row to see every field it
         would contribute, then confirm it or open the full review page.
       </p>
+      {% comment %}Each Discard button names this note as its description,
+      so a screen reader gives the period with the button.{% endcomment %}
+      <p id="discard-retention" class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+        A discarded scan leaves the queue at once. It and its photograph are
+        deleted {{ staging_retention_days }} day{{ staging_retention_days|pluralize }} later.
+      </p>
       {% endif %}
     </div>
 

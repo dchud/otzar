@@ -39,7 +39,7 @@ SAMPLE_OCR_RESPONSE = {
 # ingest.views.extract_metadata_from_image wholesale, so this stands in
 # for the real function's second return value.
 SAMPLE_USAGE = {
-    "model": "claude-sonnet-5",
+    "model": "claude-sonnet-5-5",
     "input_tokens": 1200,
     "output_tokens": 150,
 }

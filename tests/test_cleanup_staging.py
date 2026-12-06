@@ -11,18 +11,36 @@ fixture.
 
 import os
 import re
+import subprocess
+import sys
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
 
+import httpx
 import pytest
+from django.contrib.auth.models import User
+from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client
 from django.utils import timezone
 
 from ingest.models import ScanResult
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+PING = "https://hc-ping.example/sweep"
+
 # A staged image path in the shape ``staging_image_path`` produces:
 # a date tree under ``staging/`` with a random stem.
 STAGED = "staging/2026/01/02/8f14e45fceea167a5a36dedd4bea2543.jpg"
+
+
+@pytest.fixture(autouse=True)
+def no_ping_url(settings):
+    """No test pings a real check, whatever the developer's .env says."""
+    settings.STAGING_SWEEP_PING_URL = ""
 
 
 @pytest.fixture
@@ -215,3 +233,171 @@ class TestDryRun:
         summary = counts(output)
         assert summary["Discarded scans"] == 1
         assert summary["Orphaned images"] == 1
+
+
+@pytest.mark.django_db
+class TestRetentionSetting:
+    def test_the_period_is_the_setting(self, media_root, settings):
+        settings.STAGING_RETENTION_DAYS = 10
+        old = write_file(media_root, STAGED, age_days=11)
+        recent = write_file(
+            media_root, "staging/2026/09/01/recent.jpg", age_days=9
+        )
+
+        run("--apply")
+
+        assert not old.exists()
+        assert recent.exists()
+
+    def test_days_replaces_the_setting_for_one_run(self, media_root, settings):
+        settings.STAGING_RETENTION_DAYS = 10
+        path = write_file(media_root, STAGED, age_days=11)
+
+        run("--days=30", "--apply")
+
+        assert path.exists()
+
+    def test_the_queue_states_the_period_the_sweep_uses(
+        self, media_root, settings
+    ):
+        settings.STAGING_RETENTION_DAYS = 12
+        user = User.objects.create_user(username="cataloger")
+        ScanResult.objects.create(
+            scan_type="isbn", isbn="9780131103627", scanned_by=user
+        )
+        client = Client()
+        client.force_login(user)
+
+        page = client.get("/ingest/queue/").content.decode()
+
+        assert "deleted 12 days later" in page
+        discarded = make_scan(status="discarded", age_days=13)
+        kept = make_scan(status="discarded", age_days=11)
+        run("--apply")
+        assert not ScanResult.objects.filter(pk=discarded.pk).exists()
+        assert ScanResult.objects.filter(pk=kept.pk).exists()
+
+
+_READ_RETENTION = """
+import django
+from django.conf import settings
+django.setup()
+print(settings.STAGING_RETENTION_DAYS)
+"""
+
+
+def read_retention(value):
+    """Read STAGING_RETENTION_DAYS in a fresh interpreter, where
+    settings.py parses it at import. An empty value stands for an
+    unset one: python-dotenv does not replace a variable already set,
+    so the developer's .env cannot supply one.
+    """
+    return subprocess.run(
+        [sys.executable, "-c", _READ_RETENTION],
+        env={
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": "otzar.settings",
+            "STAGING_RETENTION_DAYS": value,
+        },
+        capture_output=True,
+        text=True,
+        cwd=BASE_DIR,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(("value", "days"), [("", "30"), (" 7 ", "7")])
+def test_the_retention_period_is_read_from_the_environment(value, days):
+    result = read_retention(value)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == days
+
+
+@pytest.mark.parametrize("value", ["0", "thirty"])
+def test_a_period_that_is_not_whole_days_is_refused(value):
+    result = read_retention(value)
+
+    assert result.returncode != 0
+    assert "STAGING_RETENTION_DAYS" in result.stderr
+
+
+@pytest.mark.django_db
+class TestPing:
+    def test_an_applied_sweep_pings_success(self, media_root, settings):
+        settings.STAGING_SWEEP_PING_URL = PING
+        with (
+            patch("otzar.pings.httpx.get") as get,
+            patch("otzar.pings.httpx.post") as post,
+        ):
+            run("--apply")
+
+        get.assert_called_once_with(PING, timeout=10)
+        post.assert_not_called()
+
+    def test_a_report_never_pings(self, media_root, settings):
+        settings.STAGING_SWEEP_PING_URL = PING
+        write_file(media_root, STAGED, age_days=40)
+        with (
+            patch("otzar.pings.httpx.get") as get,
+            patch("otzar.pings.httpx.post") as post,
+        ):
+            run()
+
+        get.assert_not_called()
+        post.assert_not_called()
+
+    def test_without_a_ping_url_nothing_is_requested(self, media_root):
+        with (
+            patch("otzar.pings.httpx.get") as get,
+            patch("otzar.pings.httpx.post") as post,
+        ):
+            run("--apply")
+
+        get.assert_not_called()
+        post.assert_not_called()
+
+    def test_a_file_that_cannot_be_deleted_fails_the_sweep(
+        self, media_root, settings
+    ):
+        settings.STAGING_SWEEP_PING_URL = PING
+        write_file(media_root, STAGED, age_days=40)
+        with (
+            patch.object(
+                FileSystemStorage, "delete", side_effect=OSError("denied")
+            ),
+            patch("otzar.pings.httpx.get") as get,
+            patch("otzar.pings.httpx.post") as post,
+            pytest.raises(CommandError, match="could not delete"),
+        ):
+            run("--apply")
+
+        get.assert_not_called()
+        assert post.call_args.args == (PING + "/fail",)
+        assert b"denied" in post.call_args.kwargs["content"]
+
+    def test_a_sweep_that_cannot_run_fails(self, media_root, settings):
+        settings.STAGING_SWEEP_PING_URL = PING
+        with (
+            patch.object(
+                FileSystemStorage,
+                "listdir",
+                side_effect=RuntimeError("listing refused"),
+            ),
+            patch("otzar.pings.httpx.post") as post,
+            pytest.raises(CommandError, match="sweep failed"),
+        ):
+            run("--apply")
+
+        assert post.call_args.args == (PING + "/fail",)
+
+    def test_an_unreachable_ping_url_is_a_failure(self, media_root, settings):
+        settings.STAGING_SWEEP_PING_URL = PING
+        with (
+            patch(
+                "otzar.pings.httpx.get",
+                side_effect=httpx.ConnectError("refused"),
+            ),
+            pytest.raises(CommandError, match="staging sweep ping failed"),
+        ):
+            run("--apply")

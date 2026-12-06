@@ -1225,6 +1225,7 @@ def review_queue(request):
             "scans": scans,
             "show_old_only": show_old_only,
             "long_pending_count": long_pending_count,
+            "staging_retention_days": settings.STAGING_RETENTION_DAYS,
         },
     )
 

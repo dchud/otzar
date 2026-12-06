@@ -167,10 +167,14 @@ From the queue, you can:
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
   found.
 
-Discarding a scan takes it out of the queue but keeps its row and its
-photograph, so the queue can tell a scan you rejected from one that was
-never taken. An administrator removes them, and the images with them, by
-running the `cleanup_staging` command. Nothing removes them on a schedule.
+Discarding a scan in the queue takes it out of the queue at once. Its row and
+its photograph are kept for a retention period, so the queue can tell a scan
+you rejected from one that was never taken, and are then deleted. The queue
+states the period above its list: 30 days unless the site's administrator has
+set another.
+
+Discarding a title-page photo on the scanning page deletes the photograph at
+once. Only the row recording the scan waits out the retention period.
 
 A scan you photographed but never confirmed or discarded is kept for as
 long as it takes you to come back to it. It is unfinished work rather
