@@ -1,4 +1,4 @@
-{% load language_names %}
+{% load bidi language_names %}
 <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-3"
      x-data="{ open: null }"
      id="scan-{{ scan.pk }}">
@@ -25,11 +25,11 @@
         {% endif %}
       </div>
 
-      <p class="mt-1 text-sm font-medium" dir="auto">
+      <p class="mt-1 text-sm font-medium">
         {% if scan.scan_type == 'isbn' %}
           ISBN: {{ scan.isbn }}
         {% elif scan.ocr_output %}
-          {{ scan.ocr_output.title|default:"[OCR result]"|truncatewords:12 }}
+          {{ scan.ocr_output.title|default:"[OCR result]"|truncatewords:12|bdi }}
         {% else %}
           [Title page scan]
         {% endif %}
@@ -55,7 +55,7 @@
       {% for key, value in scan.ocr_output.items %}
       {% if value %}
       <dt class="text-gray-500 dark:text-gray-300">{{ key }}</dt>
-      <dd dir="auto">{{ value }}</dd>
+      <dd>{{ value|bdi }}</dd>
       {% endif %}
       {% endfor %}
     </dl>
@@ -102,37 +102,37 @@
               <div class="grid gap-x-8 gap-y-2 sm:grid-cols-2">
                 <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
                   <dt class="text-gray-500 dark:text-gray-400">Title</dt>
-                  <dd dir="auto">{{ item.data.title|default:"—" }}</dd>
+                  <dd>{{ item.data.title|default:"—"|bdi }}</dd>
                   {% if item.data.title_alternate %}
                   <dt class="text-gray-500 dark:text-gray-400">Also titled</dt>
-                  <dd dir="auto">{{ item.data.title_alternate }}</dd>
+                  <dd>{{ item.data.title_alternate|bdi }}</dd>
                   {% endif %}
                   <dt class="text-gray-500 dark:text-gray-400">Author</dt>
-                  <dd dir="auto">{{ item.data.author|default:"—" }}</dd>
+                  <dd>{{ item.data.author|default:"—"|bdi }}</dd>
                   {% if item.data.additional_authors %}
                   <dt class="text-gray-500 dark:text-gray-400">Also by</dt>
-                  <dd dir="auto">{{ item.data.additional_authors|join:"; " }}</dd>
+                  <dd>{% for name in item.data.additional_authors %}{{ name|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
                   {% endif %}
                   <dt class="text-gray-500 dark:text-gray-400">Date</dt>
-                  <dd>{{ item.data.date|default:"—" }}</dd>
+                  <dd>{{ item.data.date|default:"—"|bdi }}</dd>
                   <dt class="text-gray-500 dark:text-gray-400">Publisher</dt>
-                  <dd dir="auto">{{ item.data.publisher|default:"—" }}</dd>
+                  <dd>{{ item.data.publisher|default:"—"|bdi }}</dd>
                   <dt class="text-gray-500 dark:text-gray-400">Place</dt>
-                  <dd dir="auto">{{ item.data.place|default:"—" }}</dd>
+                  <dd>{{ item.data.place|default:"—"|bdi }}</dd>
                   <dt class="text-gray-500 dark:text-gray-400">Language</dt>
                   <dd>{% if item.data.language %}{{ item.data.language|language_name }}{% else %}—{% endif %}</dd>
                 </dl>
 
                 <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
                   <dt class="text-gray-500 dark:text-gray-400">Series</dt>
-                  <dd dir="auto">
+                  <dd>
                     {% if item.data.series_title %}
-                      {{ item.data.series_title }}{% if item.data.series_volume %}, vol. {{ item.data.series_volume }}{% endif %}
+                      {{ item.data.series_title|bdi }}{% if item.data.series_volume %}, vol. {{ item.data.series_volume|bdi }}{% endif %}
                     {% else %}—{% endif %}
                   </dd>
                   <dt class="text-gray-500 dark:text-gray-400">Subjects</dt>
-                  <dd dir="auto">
-                    {% if item.data.subjects %}{{ item.data.subjects|join:"; " }}{% else %}—{% endif %}
+                  <dd>
+                    {% if item.data.subjects %}{% for heading in item.data.subjects %}{{ heading|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}—{% endif %}
                   </dd>
                   <dt class="text-gray-500 dark:text-gray-400">ISBN</dt>
                   <dd>{{ item.data.isbn|default:"—" }}</dd>

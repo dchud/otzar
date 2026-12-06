@@ -55,11 +55,11 @@
     <h2 class="text-lg font-medium mb-3">Recent additions</h2>
     <ul class="space-y-2">
       {% for record in recent_records %}
-      <li>
+      <li{{ record.title|dir_attr }}>
         <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
-           class="hover:underline" dir="auto">{{ record.title|bidi_text }}</a>
+           class="hover:underline">{{ record.title }}</a>
         {% if record.date_of_publication %}
-        <span class="text-sm text-gray-500 dark:text-gray-300">({{ record.get_date_display }})</span>
+        <span class="text-sm text-gray-500 dark:text-gray-300">({{ record.get_date_display|bdi }})</span>
         {% endif %}
       </li>
       {% endfor %}

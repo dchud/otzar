@@ -16,12 +16,12 @@
   <li class="py-3">
     <div class="flex items-baseline justify-between gap-4">
       <div>
-        <a href="{% url 'series_manage' series_id=s.pk %}" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ s.title|bidi_text }}</a>
+        <a href="{% url 'series_manage' series_id=s.pk %}" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ s.title|bdi }}</a>
         {% if s.title_romanized %}
-          <span class="text-gray-500 dark:text-gray-300 text-sm ml-2">{{ s.title_romanized }}</span>
+          <span class="text-gray-500 dark:text-gray-300 text-sm ms-2">{{ s.title_romanized|bdi }}</span>
         {% endif %}
         {% if s.publisher %}
-          <span class="text-gray-400 dark:text-gray-500 text-sm ml-2">&mdash; {{ s.publisher.name }}</span>
+          <span class="text-gray-400 dark:text-gray-500 text-sm ms-2">&mdash; {{ s.publisher.name|bdi }}</span>
         {% endif %}
         <div class="text-xs text-gray-500 dark:text-gray-400">{{ s.get_kind_display }}</div>
       </div>

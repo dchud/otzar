@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 from django.core.signing import TimestampSigner
 from django.test import Client
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS, _is_long_pending
@@ -376,7 +377,8 @@ class TestQueueRows:
     def test_row_shows_series_and_volume(self, client_logged_in, rich_scan):
         html = _queue_html(client_logged_in)
         assert "Biblia Hebraica" in html
-        assert "vol. 4" in html
+        # The volume is a value of its own, isolated in a <bdi>.
+        assert "vol. 4" in strip_tags(html)
 
     def test_row_shows_identifiers_and_source(
         self, client_logged_in, rich_scan

@@ -31,30 +31,36 @@
   </div>
   {% endif %}
 
-  {# Title block #}
-  <header class="mb-6">
-    <h1 class="text-2xl font-bold" dir="auto">{{ record.title|bidi_text }}</h1>
+  {% comment %}Title block. It takes the title's direction, and each
+  line in it its own, so a line with no letters of its own, such as a
+  volume number alone, follows the title.{% endcomment %}
+  <header class="mb-6"{{ record.title|dir_attr }}>
+    <h1 class="text-2xl font-bold">{{ record.title }}</h1>
     {% if record.title_romanized %}
-    <p class="text-lg text-gray-600 dark:text-gray-300 mt-1" dir="ltr">{{ record.title_romanized }}</p>
+    <p class="text-lg text-gray-600 dark:text-gray-300 mt-1"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</p>
     {% endif %}
     {% if record.subtitle %}
-    <p class="text-lg text-gray-500 dark:text-gray-300 mt-1" dir="auto">{{ record.subtitle|bidi_text }}</p>
+    <p class="text-lg text-gray-500 dark:text-gray-300 mt-1"{{ record.subtitle|dir_attr }}>{{ record.subtitle }}</p>
     {% endif %}
     {% comment %}The part of a multi-part title, which is what tells one
     volume of a set from the next. ISBD punctuation is supplied here
     because the stored values have their transcribed punctuation
-    stripped, the same as every other field on the record.{% endcomment %}
+    stripped, the same as every other field on the record. The number
+    and the title are two values, each isolated, on a line in the part
+    title's direction: a Hebrew reader meets the number first.{% endcomment %}
     {% if record.volume_part_number or record.volume_part_title %}
-    <p class="text-lg font-medium text-gray-700 dark:text-gray-200 mt-1" dir="auto">{{ record.volume_part_number|bidi_text }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bidi_text }}</p>
+    <p class="text-lg font-medium text-gray-700 dark:text-gray-200 mt-1"{{ record.volume_part_title|dir_attr }}>{{ record.volume_part_number|bdi }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi }}</p>
     {% endif %}
     {% if record.statement_of_responsibility %}
-    <p class="text-base italic text-gray-600 dark:text-gray-300 mt-2" dir="auto">{{ record.statement_of_responsibility|bidi_text }}</p>
+    <p class="text-base italic text-gray-600 dark:text-gray-300 mt-2"{{ record.statement_of_responsibility|dir_attr }}>{{ record.statement_of_responsibility }}</p>
     {% endif %}
   </header>
 
   <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
 
-    {# Main metadata #}
+    {% comment %}Main metadata. Each value is isolated where it stands
+    and keeps the column's alignment; related works, which wrap like
+    search results, take their own title's direction.{% endcomment %}
     <div class="md:col-span-2 space-y-4">
 
       {# Authors #}
@@ -63,10 +69,10 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Author{{ record.authors.count|pluralize }}</h2>
         <ul class="mt-1 space-y-1">
           {% for author in record.authors.all %}
-          <li dir="auto">
-            <a href="/browse/authors/{{ author.pk }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ author.name|bidi_text }}</a>
+          <li>
+            <a href="/browse/authors/{{ author.pk }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ author.name|bdi }}</a>
             {% if author.name_romanized %}
-            <span class="text-gray-500 dark:text-gray-300" dir="ltr">/ {{ author.name_romanized }}</span>
+            <span class="text-gray-500 dark:text-gray-300">/ {{ author.name_romanized|bdi }}</span>
             {% endif %}
           </li>
           {% endfor %}
@@ -80,14 +86,14 @@
         <div class="mt-1 space-y-1">
           {% if record.publishers.all %}
           {% for publisher in record.publishers.all %}
-          <p dir="auto">{{ publisher.name|bidi_text }}{% if publisher.place %} <span class="text-gray-500 dark:text-gray-300">({{ publisher.place }})</span>{% endif %}</p>
+          <p>{{ publisher.name|bdi }}{% if publisher.place %} <span class="text-gray-500 dark:text-gray-300">({{ publisher.place|bdi }})</span>{% endif %}</p>
           {% endfor %}
           {% endif %}
           {% if record.place_of_publication %}
-          <p class="text-gray-600 dark:text-gray-300">{{ record.place_of_publication }}</p>
+          <p class="text-gray-600 dark:text-gray-300">{{ record.place_of_publication|bdi }}</p>
           {% endif %}
           {% if record.get_date_display %}
-          <p>{{ record.get_date_display }}</p>
+          <p>{{ record.get_date_display|bdi }}</p>
           {% endif %}
         </div>
       </div>
@@ -107,7 +113,7 @@
         <ul class="mt-1 space-y-1">
           {% for subject in record.subjects.all %}
           <li>
-            <a href="/browse/subjects/{{ subject.pk }}/" class="text-blue-700 dark:text-blue-400 hover:underline" dir="auto">{{ subject.heading|bidi_text }}</a>
+            <a href="/browse/subjects/{{ subject.pk }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ subject.heading|bdi }}</a>
           </li>
           {% endfor %}
         </ul>
@@ -120,7 +126,7 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Location{{ record.locations.count|pluralize }}</h2>
         <ul class="mt-1 space-y-1">
           {% for location in record.locations.all %}
-          <li>{{ location.label }}</li>
+          <li>{{ location.label|bdi }}</li>
           {% endfor %}
         </ul>
       </div>
@@ -132,8 +138,8 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Published in</h2>
         <ul class="mt-1 space-y-1">
           {% for s in publisher_series %}
-          <li dir="auto">
-            <a href="{% url 'series_manage' series_id=s.pk %}" class="text-blue-700 dark:text-blue-400 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ s.title|bidi_text }}</a>
+          <li>
+            <a href="{% url 'series_manage' series_id=s.pk %}" class="text-blue-700 dark:text-blue-400 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ s.title|bdi }}</a>
           </li>
           {% endfor %}
         </ul>
@@ -146,9 +152,9 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Series</h2>
         {% for sv_info in sibling_volumes %}
         <div class="mt-2">
-          <p class="font-medium" dir="auto">
-            <a href="{% url 'series_manage' series_id=sv_info.series.pk %}" class="text-blue-700 dark:text-blue-400 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ sv_info.series.title|bidi_text }}</a>
-            <span class="text-gray-500 dark:text-gray-300">— vol. {{ sv_info.current_volume }}</span>
+          <p class="font-medium">
+            <a href="{% url 'series_manage' series_id=sv_info.series.pk %}" class="text-blue-700 dark:text-blue-400 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ sv_info.series.title|bdi }}</a>
+            <span class="text-gray-500 dark:text-gray-300">— vol. {{ sv_info.current_volume|bdi }}</span>
           </p>
           <div class="mt-1 flex flex-wrap gap-1">
             {% for vol in sv_info.volumes %}
@@ -164,9 +170,9 @@
               {% endif %}
             ">
               {% if vol.record and vol.volume_number != sv_info.current_volume %}
-              <a href="/catalog/{{ vol.record.record_id }}/{{ vol.record.slug }}/" class="hover:underline">{{ vol.volume_number }}</a>
+              <a href="/catalog/{{ vol.record.record_id }}/{{ vol.record.slug }}/" class="hover:underline">{{ vol.volume_number|bdi }}</a>
               {% else %}
-              {{ vol.volume_number }}
+              {{ vol.volume_number|bdi }}
               {% endif %}
             </span>
             {% endfor %}
@@ -199,7 +205,9 @@
       </div>
       {% endif %}
 
-      {# Notes #}
+      {% comment %}Notes and the provenance texts run to several lines,
+      which may differ in script: dir="auto" with the stylesheet's
+      unicode-bidi: plaintext gives each line its own direction.{% endcomment %}
       {% if record.notes %}
       <div>
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Notes</h2>
@@ -253,10 +261,10 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Other works on the same subject{{ record.subjects.count|pluralize }}</h2>
         <ul class="mt-2 space-y-1">
           {% for rel in same_subject %}
-          <li dir="auto">
-            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ rel.title|bidi_text }}</a>
+          <li{{ rel.title|dir_attr }}>
+            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ rel.title }}</a>
             {% if rel.get_date_display %}
-            <span class="text-gray-500 dark:text-gray-300">({{ rel.get_date_display }})</span>
+            <span class="text-gray-500 dark:text-gray-300">({{ rel.get_date_display|bdi }})</span>
             {% endif %}
           </li>
           {% endfor %}
@@ -270,10 +278,10 @@
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-300 uppercase tracking-wide">Other works by the same author{{ record.authors.count|pluralize }}</h2>
         <ul class="mt-2 space-y-1">
           {% for rel in other_by_author %}
-          <li dir="auto">
-            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ rel.title|bidi_text }}</a>
+          <li{{ rel.title|dir_attr }}>
+            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-blue-700 dark:text-blue-400 hover:underline">{{ rel.title }}</a>
             {% if rel.get_date_display %}
-            <span class="text-gray-500 dark:text-gray-300">({{ rel.get_date_display }})</span>
+            <span class="text-gray-500 dark:text-gray-300">({{ rel.get_date_display|bdi }})</span>
             {% endif %}
           </li>
           {% endfor %}
@@ -298,9 +306,9 @@
               <tr class="border-b border-gray-100 dark:border-gray-800 align-top">
                 <td class="pr-2 text-gray-500 dark:text-gray-300 whitespace-nowrap py-1">{{ field.tag }}</td>
                 <td class="pr-1 text-gray-400 dark:text-gray-500 whitespace-nowrap py-1">{{ field.ind1 }}{{ field.ind2 }}</td>
-                <td class="py-1" dir="auto">
+                <td class="py-1">
                   {% for sf in field.subfields %}
-                  {% if sf.code %}<span class="text-orange-600 dark:text-orange-400">${{ sf.code }}</span> {% endif %}{{ sf.value|bidi_text }}{% if not forloop.last %} {% endif %}
+                  {% if sf.code %}<span class="text-orange-600 dark:text-orange-400">${{ sf.code }}</span> {% endif %}{{ sf.value|bdi }}{% if not forloop.last %} {% endif %}
                   {% endfor %}
                 </td>
               </tr>

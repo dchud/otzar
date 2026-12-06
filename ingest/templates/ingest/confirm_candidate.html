@@ -11,18 +11,18 @@
   <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-6 space-y-4 mb-6">
 
     <div>
-      <h2 class="text-xl font-medium" dir="auto">{{ candidate.title|bidi_text }}</h2>
+      <h2 class="text-xl font-medium"{{ candidate.title|dir_attr }}>{{ candidate.title }}</h2>
       {% if candidate.title_alternate and candidate.title_alternate != candidate.title %}
-      <p class="text-gray-600 dark:text-gray-300 mt-1" dir="auto">{{ candidate.title_alternate }}</p>
+      <p class="text-gray-600 dark:text-gray-300 mt-1"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
       {% endif %}
     </div>
 
     {% if candidate.author %}
     <div>
       <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Author{{ candidate.additional_authors|length|yesno:",s," }}</h3>
-      <p dir="auto">{{ candidate.author }}</p>
+      <p>{{ candidate.author|bdi }}</p>
       {% for name in candidate.additional_authors %}
-      <p dir="auto" class="text-gray-600 dark:text-gray-300">{{ name }}</p>
+      <p class="text-gray-600 dark:text-gray-300">{{ name|bdi }}</p>
       {% endfor %}
     </div>
     {% endif %}
@@ -31,19 +31,19 @@
       {% if candidate.date %}
       <div>
         <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Date</h3>
-        <p>{{ candidate.date }}</p>
+        <p>{{ candidate.date|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.place %}
       <div>
         <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Place</h3>
-        <p>{{ candidate.place }}</p>
+        <p>{{ candidate.place|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.publisher %}
       <div>
         <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Publisher</h3>
-        <p>{{ candidate.publisher }}</p>
+        <p>{{ candidate.publisher|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.language %}
@@ -59,7 +59,7 @@
       <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Subjects</h3>
       <ul class="text-sm space-y-0.5">
         {% for heading in candidate.subjects %}
-        <li>{{ heading }}</li>
+        <li>{{ heading|bdi }}</li>
         {% endfor %}
       </ul>
     </div>
@@ -83,7 +83,7 @@
     {% if candidate.series_title %}
     <div>
       <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Series</h3>
-      <p>{{ candidate.series_title }}{% if candidate.series_volume %}, vol. {{ candidate.series_volume }}{% endif %}</p>
+      <p>{{ candidate.series_title|bdi }}{% if candidate.series_volume %}, vol. {{ candidate.series_volume|bdi }}{% endif %}</p>
     </div>
     {% endif %}
   </div>
@@ -109,12 +109,12 @@
                  class="mt-1 h-4 w-4 shrink-0"
                  {% if author.pk == author_match_default %}checked{% endif %}>
           <span class="text-sm">
-            <span class="font-medium" dir="auto">{{ author.name }}</span>
-            {% if author.name_romanized %}<span class="text-gray-500 dark:text-gray-400" dir="auto"> / {{ author.name_romanized }}</span>{% endif %}
+            <span class="font-medium">{{ author.name|bdi }}</span>
+            {% if author.name_romanized %}<span class="text-gray-500 dark:text-gray-400"> / {{ author.name_romanized|bdi }}</span>{% endif %}
             <span class="block text-xs text-gray-500 dark:text-gray-400">
               {% if match_type == "exact" %}same name{% elif match_type == "romanized" %}same romanized name{% else %}listed as a variant name{% endif %}
               &middot; {{ author.records.count }} record{{ author.records.count|pluralize }}
-              {% if author.variant_names %}&middot; also {{ author.variant_names|join:", "|truncatechars:80 }}{% endif %}
+              {% if author.variant_names %}&middot; also {{ author.variant_names|join:", "|truncatechars:80|bdi }}{% endif %}
             </span>
           </span>
         </label>
@@ -124,7 +124,7 @@
                  class="mt-1 h-4 w-4 shrink-0"
                  {% if not author_match_default %}checked{% endif %}>
           <span class="text-sm">
-            None of these &mdash; add <span class="font-medium" dir="auto">{{ candidate_author }}</span> as a new author
+            None of these &mdash; add <span class="font-medium">{{ candidate_author|bdi }}</span> as a new author
           </span>
         </label>
       </div>

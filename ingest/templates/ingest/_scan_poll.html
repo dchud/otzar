@@ -1,4 +1,4 @@
-{% load language_names %}
+{% load bidi language_names %}
 {% if scans %}
 {% for scan in scans %}
 <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-6 space-y-4"
@@ -26,47 +26,49 @@
   <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-5 bg-gray-50 dark:bg-gray-800/50">
     <div class="flex items-start justify-between gap-4">
       <div class="flex-1 min-w-0 space-y-3">
-        <h3 class="text-xl font-semibold text-gray-900 dark:text-gray-100" dir="auto">
+        <h3 class="text-xl font-semibold text-gray-900 dark:text-gray-100"{{ candidate.title|dir_attr }}>
           {{ candidate.title|default:"[No title]" }}
         </h3>
         {% if candidate.title_alternate %}
-        <p class="text-lg text-gray-800 dark:text-gray-200" dir="auto">{{ candidate.title_alternate }}</p>
+        <p class="text-lg text-gray-800 dark:text-gray-200"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
         {% endif %}
 
         {% comment %}The part designation and its name, straight from the
         245. The values keep the cataloger's own punctuation, which
         already separates one subfield from the next, so they are joined
-        with a space rather than given punctuation of their own.
+        with a space rather than given punctuation of their own. Each is
+        isolated, on a line in the part title's direction, or the title's
+        when there is no part title.
         {% endcomment %}
         {% if candidate.volume_part_number or candidate.volume_part_title %}
-        <p class="text-xl font-medium text-gray-900 dark:text-gray-100" dir="auto">
-          {{ candidate.volume_part_number|default:"" }} {{ candidate.volume_part_title|default:"" }}
+        <p class="text-xl font-medium text-gray-900 dark:text-gray-100"{{ candidate.volume_part_title|default:candidate.title|dir_attr }}>
+          {{ candidate.volume_part_number|bdi }} {{ candidate.volume_part_title|bdi }}
         </p>
         {% endif %}
 
         {% if candidate.statement_of_responsibility %}
-        <p class="text-base italic text-gray-700 dark:text-gray-300" dir="auto">{{ candidate.statement_of_responsibility }}</p>
+        <p class="text-base italic text-gray-700 dark:text-gray-300"{{ candidate.statement_of_responsibility|dir_attr }}>{{ candidate.statement_of_responsibility }}</p>
         {% endif %}
 
         <div class="text-lg text-gray-900 dark:text-gray-100 space-y-1">
           {% if candidate.author %}
-          <p><span class="font-medium">Author:</span> {{ candidate.author }}
-            {% if candidate.author_alternate %}<span class="text-gray-700 dark:text-gray-300"> / {{ candidate.author_alternate }}</span>{% endif %}
+          <p><span class="font-medium">Author:</span> {{ candidate.author|bdi }}
+            {% if candidate.author_alternate %}<span class="text-gray-700 dark:text-gray-300"> / {{ candidate.author_alternate|bdi }}</span>{% endif %}
           </p>
           {% endif %}
           {% if candidate.additional_authors %}
-          <p><span class="font-medium">Additional authors:</span> {{ candidate.additional_authors|join:", " }}</p>
+          <p><span class="font-medium">Additional authors:</span> {% for name in candidate.additional_authors %}{{ name|bdi }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
           {% endif %}
         </div>
 
         <div class="text-lg text-gray-900 dark:text-gray-100 space-y-1">
           {% if candidate.publisher %}
-          <p><span class="font-medium">Publisher:</span> {{ candidate.publisher }}
-            {% if candidate.place %} &mdash; {{ candidate.place }}{% endif %}
-            {% if candidate.date %} ({{ candidate.date }}){% endif %}
+          <p><span class="font-medium">Publisher:</span> {{ candidate.publisher|bdi }}
+            {% if candidate.place %} &mdash; {{ candidate.place|bdi }}{% endif %}
+            {% if candidate.date %} ({{ candidate.date|bdi }}){% endif %}
           </p>
           {% elif candidate.date %}
-          <p><span class="font-medium">Date:</span> {{ candidate.date }}</p>
+          <p><span class="font-medium">Date:</span> {{ candidate.date|bdi }}</p>
           {% endif %}
           {% if candidate.language %}
           <p><span class="font-medium">Language:</span> {{ candidate.language|language_name }}</p>
@@ -75,14 +77,14 @@
 
         {% if candidate.subjects %}
         <div class="text-base text-gray-800 dark:text-gray-200">
-          <span class="font-medium">Subjects:</span> {{ candidate.subjects|join:" · " }}
+          <span class="font-medium">Subjects:</span> {% for heading in candidate.subjects %}{{ heading|bdi }}{% if not forloop.last %} · {% endif %}{% endfor %}
         </div>
         {% endif %}
 
         {% if candidate.series_title %}
         <div class="text-base text-gray-800 dark:text-gray-200">
-          <span class="font-medium">Series:</span> {{ candidate.series_title }}
-          {% if candidate.series_volume %} ({{ candidate.series_volume }}){% endif %}
+          <span class="font-medium">Series:</span> {{ candidate.series_title|bdi }}
+          {% if candidate.series_volume %} ({{ candidate.series_volume|bdi }}){% endif %}
         </div>
         {% endif %}
 

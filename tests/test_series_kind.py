@@ -10,6 +10,7 @@ import mrrc
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
+from django.utils.html import strip_tags
 
 from catalog.models import Record, Series, SeriesVolume
 from ingest.series_workflow import classify_series_statement
@@ -412,7 +413,8 @@ class TestARefiledSeriesOnTheRecordPage:
         url = f"/catalog/{placed_record.record_id}/{placed_record.slug}/"
         content = client_logged_in.get(url).content.decode()
 
-        assert "vol. 3" in content
+        # The volume is a value of its own, isolated in a <bdi>.
+        assert "vol. 3" in strip_tags(content)
         assert "Published in" not in content
 
     def test_refiling_it_moves_the_series_to_the_publication_facts(

@@ -15,12 +15,12 @@
   {% for publisher in page_obj %}
   <li class="py-3 flex items-baseline justify-between gap-4">
     <div>
-      <a href="/search/?q={{ publisher.name|urlencode }}" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ publisher.name|bidi_text }}</a>
+      <a href="/search/?q={{ publisher.name|urlencode }}" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ publisher.name|bdi }}</a>
       {% if publisher.name_romanized %}
-        <span class="text-gray-500 dark:text-gray-300 text-sm ml-2">{{ publisher.name_romanized }}</span>
+        <span class="text-gray-500 dark:text-gray-300 text-sm ms-2">{{ publisher.name_romanized|bdi }}</span>
       {% endif %}
       {% if publisher.place %}
-        <span class="text-gray-400 dark:text-gray-500 text-sm ml-2">({{ publisher.place }})</span>
+        <span class="text-gray-400 dark:text-gray-500 text-sm ms-2">({{ publisher.place|bdi }})</span>
       {% endif %}
     </div>
     <span class="text-sm text-gray-500 dark:text-gray-300 whitespace-nowrap">

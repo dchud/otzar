@@ -15,13 +15,13 @@
   {% for author in page_obj %}
   <li class="py-3 flex items-baseline justify-between gap-4">
     <div>
-      <a href="/browse/authors/{{ author.pk }}/" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ author.name|bidi_text }}</a>
+      <a href="/browse/authors/{{ author.pk }}/" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ author.name|bdi }}</a>
       {% if author.name_romanized %}
-        <span class="text-gray-500 dark:text-gray-300 text-sm ml-2">{{ author.name_romanized }}</span>
+        <span class="text-gray-500 dark:text-gray-300 text-sm ms-2">{{ author.name_romanized|bdi }}</span>
       {% endif %}
       {% if author.variant_names %}
-        <span class="text-gray-400 dark:text-gray-500 text-xs ml-2">
-          ({% for v in author.variant_names %}{{ v }}{% if not forloop.last %}, {% endif %}{% endfor %})
+        <span class="text-gray-400 dark:text-gray-500 text-xs ms-2">
+          ({% for v in author.variant_names %}{{ v|bdi }}{% if not forloop.last %}, {% endif %}{% endfor %})
         </span>
       {% endif %}
     </div>
