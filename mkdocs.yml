@@ -41,6 +41,7 @@ nav:
   - Home: index.md
   - User guide: user-guide.md
   - Administration: administration.md
+  - Deployment: deployment.md
   - Development: development.md
   - MARC in practice: marc-in-practice.md
   - Cataloging practice study:
