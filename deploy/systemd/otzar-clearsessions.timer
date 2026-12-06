@@ -1,0 +1,18 @@
+# Deletes expired sessions (manage.py clearsessions). Django removes
+# them only when the command runs, and every visitor who enters the
+# site password gets one.
+#
+# The times are UTC and fall between the updates unattended-upgrades
+# installs (06:00-07:00) and the restart it makes when one needs it
+# (08:30); see setup.sh. Persistent runs a job missed while the
+# instance was stopped as soon as it starts again.
+[Unit]
+Description=otzar: clear expired sessions daily
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 UTC
+Persistent=true
+Unit=otzar-task@clearsessions.service
+
+[Install]
+WantedBy=timers.target

@@ -10,6 +10,11 @@
 #                                     without a value is asked for
 #   app.sh deployed                   the commit of the image deployed
 #
+# and by systemd, for the jobs in systemd/:
+#
+#   app.sh task NAME                  the scheduled job NAME: snapshot,
+#                                     clearsessions or staging-sweep
+#
 # Assumptions about the host, overridable from the environment:
 #
 #   OTZAR_HOME     /opt/otzar. Holds compose.yml and .env; `docker
@@ -29,7 +34,7 @@ die() {
 }
 
 usage() {
-    sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -90,6 +95,20 @@ case $action in
         done
         # up recreates the container when its environment has changed.
         docker compose up -d "$APP_SERVICE"
+        ;;
+    task)
+        [[ $# -eq 1 ]] || usage
+        # Each job's command, named here rather than in its unit, so a
+        # unit needs no arguments and a job can be run by hand exactly
+        # as the timer runs it.
+        case $1 in
+            snapshot) command=(snapshot_db) ;;
+            clearsessions) command=(clearsessions) ;;
+            staging-sweep) command=(cleanup_staging --apply) ;;
+            *) die "no scheduled job named $1" ;;
+        esac
+        exec docker compose exec -T "$APP_SERVICE" \
+            python manage.py "${command[@]}"
         ;;
     deployed)
         image=$(env_value OTZAR_IMAGE)

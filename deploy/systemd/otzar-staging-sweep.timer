@@ -1,0 +1,18 @@
+# Deletes discarded scans and orphaned staging images older than
+# STAGING_RETENTION_DAYS (manage.py cleanup_staging --apply), and pings
+# STAGING_SWEEP_PING_URL when it is set.
+#
+# The times are UTC and fall between the updates unattended-upgrades
+# installs (06:00-07:00) and the restart it makes when one needs it
+# (08:30); see setup.sh. Persistent runs a job missed while the
+# instance was stopped as soon as it starts again.
+[Unit]
+Description=otzar: sweep the staging area daily
+
+[Timer]
+OnCalendar=*-*-* 07:40:00 UTC
+Persistent=true
+Unit=otzar-task@staging-sweep.service
+
+[Install]
+WantedBy=timers.target

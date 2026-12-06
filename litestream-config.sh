@@ -10,8 +10,9 @@
 #
 # Reads DATA_DIR, AWS_S3_BACKUP_BUCKET, AWS_S3_REGION and, for an
 # S3-compatible service other than AWS, AWS_S3_ENDPOINT_URL.
-# Credentials are not written here: Litestream reads AWS_ACCESS_KEY_ID
-# and AWS_SECRET_ACCESS_KEY from the environment itself.
+# Credentials are not written here: Litestream finds them itself, from
+# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY where they are set and
+# otherwise from the instance role on EC2.
 set -eu
 
 replica_path=${1:-${LITESTREAM_REPLICA_PATH:-litestream/db}}

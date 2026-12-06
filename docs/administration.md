@@ -31,7 +31,9 @@ template.
 
 Uploaded images are stored in `DATA_DIR/media` unless `AWS_S3_MEDIA_BUCKET` is
 set, in which case they go to that bucket. The bucket is private: every image
-link the app renders is a presigned URL, valid for six hours.
+link the app renders is a presigned URL, valid for six hours. A URL signed with
+an instance role's temporary credentials stops working when those credentials
+expire, which can be sooner; reloading the page signs new ones.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -243,7 +245,9 @@ when search returns nothing for queries that should match.
 
 Deletes old discarded scan results and orphaned staging images. It
 reports what it would delete and removes nothing unless `--apply` is
-passed, because none of these deletions can be undone.
+passed, because none of these deletions can be undone. On the deployed
+site a daily timer runs it with `--apply`; see
+[Scheduled jobs](deployment.md#scheduled-jobs).
 
 ```bash
 uv run python manage.py cleanup_staging [--days N] [--apply]
@@ -351,7 +355,7 @@ wrong data without any check failing:
   to restore it from, while the bucket holds a replica elsewhere. Starting
   would serve an empty catalog.
 - The database on disk is behind its replica, as after starting from an older
-  copy of the disk, such as a Lightsail snapshot. Litestream would replicate
+  copy of the disk, such as an EBS snapshot. Litestream would replicate
   the older state over the newer one. Run `just rebuild --latest`.
 
 When the database is on disk but the check cannot tell (the bucket or

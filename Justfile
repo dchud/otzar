@@ -106,6 +106,14 @@ docs-build:
 # scripts/on-host.sh. DEPLOY_HOST is the SSH destination, from the
 # environment or the local .env.
 
+# Prepare a new instance with deploy/setup.sh from the head of main
+setup-host:
+    scripts/setup-host.sh
+
+# Write the instance's .env, asking for its secrets; once, before the first deploy
+configure:
+    scripts/on-host.sh configure.sh
+
 # Deploy a commit on main to the instance; the head of main by default
 [positional-arguments]
 deploy *args:
@@ -151,11 +159,6 @@ rebuild *args:
 [positional-arguments]
 maintenance state:
     scripts/on-host.sh maintenance.sh "$@"
-
-# Write a .env from the deployment's template: --local DIR
-[positional-arguments]
-configure *args:
-    scripts/configure.sh "$@"
 
 # Rehearse the deployment on this machine; `just rehearse` lists actions
 [positional-arguments]

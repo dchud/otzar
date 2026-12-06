@@ -1,0 +1,18 @@
+# Uploads the daily database snapshot and test-restores the Litestream
+# replica (manage.py snapshot_db), and pings BACKUP_PING_URL when it is
+# set.
+#
+# The times are UTC and fall between the updates unattended-upgrades
+# installs (06:00-07:00) and the restart it makes when one needs it
+# (08:30); see setup.sh. Persistent runs a job missed while the
+# instance was stopped as soon as it starts again.
+[Unit]
+Description=otzar: daily database snapshot
+
+[Timer]
+OnCalendar=*-*-* 07:50:00 UTC
+Persistent=true
+Unit=otzar-task@snapshot.service
+
+[Install]
+WantedBy=timers.target
