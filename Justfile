@@ -84,13 +84,15 @@ lan: tailwind
     CSRF_TRUSTED_ORIGINS="https://$IP:8000" \
     uv run python manage.py runserver_plus 0.0.0.0:8000 --cert-file "$CERT" --key-file "$KEY"
 
-# Report what cleaning up old discarded scans would remove
-cleanup-staging days="30":
-    uv run python manage.py cleanup_staging --days {{days}}
+# Report what cleaning up old discarded scans would remove; --days N for another period
+[positional-arguments]
+cleanup-staging *args:
+    uv run python manage.py cleanup_staging "$@"
 
 # Delete what `cleanup-staging` reports. Not reversible.
-cleanup-staging-apply days="30":
-    uv run python manage.py cleanup_staging --days {{days}} --apply
+[positional-arguments]
+cleanup-staging-apply *args:
+    uv run python manage.py cleanup_staging --apply "$@"
 
 # Serve the documentation locally with live reload
 docs:

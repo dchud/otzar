@@ -29,15 +29,27 @@ deleting -- so the sweep behaves the same on both backends. A walk of
 
 The command reports what it would delete and writes nothing unless
 ``--apply`` is passed, because none of these deletions can be undone.
+The retention period is ``STAGING_RETENTION_DAYS``; ``--days`` replaces
+it for one run.
+
+The host runs it daily with ``--apply``. A file that cannot be deleted,
+or a sweep that cannot run at all, is a failure: it exits non-zero,
+and when ``STAGING_SWEEP_PING_URL`` is set an applied run requests it
+after a clean sweep and requests it with ``/fail`` appended, carrying
+the errors, after a failed one. A report-only run never pings, since
+it would say a sweep happened when none did.
 """
 
 from datetime import timedelta
 
+import httpx
+from django.conf import settings
 from django.core.files.storage import default_storage
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from ingest.models import ScanResult
+from otzar.pings import ping
 
 # The one directory in the default storage that staged images land in.
 STAGING_DIR = "staging"
@@ -90,10 +102,11 @@ class Command(BaseCommand):
         parser.add_argument(
             "--days",
             type=int,
-            default=30,
+            default=settings.STAGING_RETENTION_DAYS,
             help=(
                 "Retention period in days for discarded scans and "
-                "orphaned images (default: 30)."
+                "orphaned images (default: STAGING_RETENTION_DAYS, "
+                f"{settings.STAGING_RETENTION_DAYS})."
             ),
         )
         parser.add_argument(
@@ -110,6 +123,20 @@ class Command(BaseCommand):
         if not apply_changes:
             self.stdout.write("REPORT ONLY — nothing will be deleted.\n")
 
+        errors = []
+        # Catches everything: a failure of any kind has to reach the
+        # ping, which is how a person hears of it.
+        try:
+            self._sweep(cutoff, apply_changes, errors)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"sweep failed: {exc}")
+
+        if apply_changes:
+            self._ping(errors)
+        if errors:
+            raise CommandError("; ".join(errors))
+
+    def _sweep(self, cutoff, apply_changes, errors):
         # Before any row goes. See referenced_image_names.
         referenced = referenced_image_names()
 
@@ -119,8 +146,11 @@ class Command(BaseCommand):
                 status="discarded", updated_at__lt=cutoff
             ),
             apply_changes,
+            errors,
         )
-        orphans = self._delete_orphans(referenced, cutoff, apply_changes)
+        orphans = self._delete_orphans(
+            referenced, cutoff, apply_changes, errors
+        )
 
         total = discarded + orphans
         self.stdout.write("\n--- Summary ---")
@@ -138,13 +168,28 @@ class Command(BaseCommand):
             self.style.SUCCESS(f"\nCleanup complete: {total} item(s) removed.")
         )
 
-    def _delete_rows(self, label, queryset, apply_changes):
+    def _ping(self, errors):
+        url = settings.STAGING_SWEEP_PING_URL
+        if not url:
+            return
+        try:
+            ping(url, errors)
+        except httpx.HTTPError as exc:
+            # The check behind the URL alerts on a missing success ping
+            # by itself, so this is reported rather than retried.
+            self.stderr.write(f"staging sweep ping failed: {exc}")
+            if not errors:
+                raise CommandError(
+                    f"staging sweep ping failed: {exc}"
+                ) from exc
+
+    def _delete_rows(self, label, queryset, apply_changes, errors):
         """Delete *queryset* and its files, returning ``(rows, files)``.
 
         The file goes first and explicitly, because deleting the row
         through the ORM leaves it on disk. A file whose delete fails is
-        reported and left; the row still goes, and the next run sweeps
-        the file as an orphan once nothing references it.
+        added to *errors* and left; the row still goes, and the next run
+        sweeps the file as an orphan once nothing references it.
         """
         rows = 0
         files = 0
@@ -163,13 +208,14 @@ class Command(BaseCommand):
                     scan.image.delete(save=False)
                 except OSError as exc:
                     self.stderr.write(f"    could not delete {name}: {exc}")
+                    errors.append(f"could not delete {name}: {exc}")
                 else:
                     files += 1
             scan.delete()
 
         return rows, files
 
-    def _delete_orphans(self, referenced, cutoff, apply_changes):
+    def _delete_orphans(self, referenced, cutoff, apply_changes, errors):
         """Delete staged files no row references, returning the count.
 
         Age is the file's modification time rather than a row's
@@ -195,6 +241,7 @@ class Command(BaseCommand):
                 storage.delete(name)
             except OSError as exc:
                 self.stderr.write(f"    could not delete {name}: {exc}")
+                errors.append(f"could not delete {name}: {exc}")
             else:
                 removed += 1
 

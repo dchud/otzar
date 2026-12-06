@@ -459,4 +459,4 @@ nothing it runs renders a page.
 | `just createsuperuser` | Create a Django superuser |
 | `just tailwind` | Build Tailwind CSS (forced; `dev`, `lan`, `test`, `test-e2e` depend on it) |
 | `just load-test-data` | Load test/demo data |
-| `just cleanup-staging [days]` | Clean up old discarded scans (default: 30 days) |
+| `just cleanup-staging [--days N]` | Report what the staging sweep would delete (default: `STAGING_RETENTION_DAYS`) |

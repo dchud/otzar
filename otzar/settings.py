@@ -262,6 +262,27 @@ if LITESTREAM_MODE not in LITESTREAM_MODES:
 # can send the success ping, so it is kept with the secrets.
 BACKUP_PING_URL = os.environ.get("BACKUP_PING_URL", "").strip()
 
+# How long a discarded scan, and a staged image nothing references,
+# are kept before cleanup_staging deletes them. The scheduled sweep and
+# the review queue's note beside Discard both read this, so what a
+# cataloger is told is what the sweep does.
+_staging_retention = (
+    os.environ.get("STAGING_RETENTION_DAYS", "").strip() or "30"
+)
+STAGING_RETENTION_DAYS = (
+    int(_staging_retention) if _staging_retention.isdecimal() else 0
+)
+if STAGING_RETENTION_DAYS < 1:
+    raise ImproperlyConfigured(
+        f"STAGING_RETENTION_DAYS is {_staging_retention!r}; expected a "
+        "whole number of days, 1 or more"
+    )
+# The staging sweep's dead-man's switch, as BACKUP_PING_URL is the
+# snapshot's. cleanup_staging requests it only after a run with
+# --apply: a report changes nothing, so it says nothing about whether
+# the schedule is working.
+STAGING_SWEEP_PING_URL = os.environ.get("STAGING_SWEEP_PING_URL", "").strip()
+
 TAILWIND_CLI_SRC_CSS = "assets/input.css"
 TAILWIND_CLI_DIST_CSS = "css/tailwind.css"
 

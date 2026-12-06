@@ -54,6 +54,16 @@ endpoint and credentials of the media bucket above.
 | `LITESTREAM_MODE` | No | `replicate` | `replicate` restores a missing database and replicates every change. `restore-only` restores a missing database and serves without replicating, for an instance that must not write into production's replica, such as a restore drill. `off` does neither. `snapshot_db` tests the replica only under `replicate`. |
 | `BACKUP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service such as healthchecks.io. `snapshot_db` requests it after a good run and requests it with `/fail` appended after a failed one. Unset, nothing is pinged. Anyone holding the URL can send the success ping and silence the alert, so treat it as a secret. |
 
+### Staging sweep
+
+`cleanup_staging` deletes discarded scans and orphaned staging images; see
+[`cleanup_staging`](#cleanup_staging).
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `STAGING_RETENTION_DAYS` | No | `30` | Days a discarded scan, and a staged image nothing references, are kept before `cleanup_staging` deletes them. The review queue states the same period beside Discard. A whole number, 1 or more; anything else stops the app at startup. |
+| `STAGING_SWEEP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service. `cleanup_staging --apply` requests it after a clean sweep and requests it with `/fail` appended after a failed one; a run without `--apply` pings nothing. Treat it as a secret, as `BACKUP_PING_URL`. |
+
 ### SRU catalog endpoints
 
 | Variable | Required | Default | Description |
@@ -241,21 +251,24 @@ uv run python manage.py cleanup_staging [--days N] [--apply]
 
 | Option | Default | Description |
 |---|---|---|
-| `--days` | 30 | Retention period in days. Discarded `ScanResult` records and orphaned staging images older than this are removed. |
-| `--apply` | off | Delete. Without it the command writes nothing. |
+| `--days` | `STAGING_RETENTION_DAYS` | Retention period in days, for this run in place of the setting. Discarded `ScanResult` records and orphaned staging images older than this are removed. |
+| `--apply` | off | Delete. Without it the command writes nothing and pings nothing. |
 
 This removes:
 1. `ScanResult` objects with status `discarded` where `updated_at` is older
    than the cutoff, and the image file each one holds.
-2. Files under `MEDIA_ROOT/staging/` that no `ScanResult` references, whose
-   filesystem modification time is older than the cutoff.
+2. Files under `staging/` in the media storage (`MEDIA_ROOT/staging/`, or
+   the media bucket's `staging/`) that no `ScanResult` references, whose
+   modification time is older than the cutoff.
 
 Scans awaiting OCR are left alone at any age. They are unfinished work
 rather than rejected work, and nothing else in the application removes
 them.
 
-Run periodically (e.g. weekly via cron or an equivalent scheduler) to reclaim
-storage.
+A file that cannot be deleted, or a sweep that cannot run at all, makes the
+command exit non-zero. With `--apply` and `STAGING_SWEEP_PING_URL` set, it
+requests that URL after a clean sweep and the URL with `/fail` appended,
+carrying the errors, after a failed one.
 
 ### `snapshot_db`
 

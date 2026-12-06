@@ -1,5 +1,6 @@
 """End-to-end tests for the review queue."""
 
+import re
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -230,6 +231,27 @@ class TestQueueVisibilityAcrossUsers:
 
         queued_scan.refresh_from_db()
         assert queued_scan.status == "discarded"
+
+
+@pytest.mark.django_db(transaction=True)
+class TestDiscardRetention:
+    def test_discard_says_when_the_scan_is_deleted(
+        self, page, live_server, staff_user, queued_scan, settings
+    ):
+        """The period comes from the setting the sweep reads, and the
+        button carries it, so a screen reader gives it with the button.
+        """
+        settings.STAGING_RETENTION_DAYS = 12
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+
+        discard = page.get_by_role("button", name="Discard", exact=True)
+        expect(discard).to_have_accessible_description(
+            re.compile(r"photograph are deleted 12 days later")
+        )
+        expect(
+            page.get_by_text("photograph are deleted 12 days later")
+        ).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
