@@ -1,16 +1,20 @@
-# Vendored JavaScript
+# Vendored files
 
-These files are third-party libraries committed to the repository rather
-than fetched from a CDN at page load. HTMX and Alpine drive every
-interactive part of the site — barcode scanning, queue polling, the
-ingest mode bar, dark mode, every htmx swap. A CDN that does not answer
-leaves the page rendered and inert, with no error a user can see or
-retry, and cataloguing happens at the shelves on whatever wifi is there.
+The scripts and fonts here are third-party files committed to the
+repository rather than fetched from a CDN at page load.
+
+## Scripts
+
+HTMX and Alpine drive every interactive part of the site — barcode
+scanning, queue polling, the ingest mode bar, dark mode, every htmx
+swap. A CDN that does not answer leaves the page rendered and inert,
+with no error a user can see or retry, and cataloguing happens at the
+shelves on whatever wifi is there.
 
 They are served by WhiteNoise from `static/vendor/` and compressed at
 `collectstatic` time.
 
-## Files
+### Files
 
 | File | Package | Version | Source URL | SHA-384 (base64, SRI form) |
 |---|---|---|---|---|
@@ -30,7 +34,7 @@ build does neither and is not a drop-in replacement.
 The version is part of each filename, so upgrading changes the URL and no
 browser holds a stale copy.
 
-## Upgrading
+### Upgrading
 
 1. Download the new version from the source URL in the table, into a new
    file named for that version.
@@ -47,7 +51,7 @@ browser holds a stale copy.
    every off-origin request aborted, so a script that did not actually
    get vendored fails there rather than in a browser at the shelves.
 
-## Licences
+### Licences
 
 Neither minified bundle carries a licence banner, so the notices are
 reproduced here, beside the files they cover.
@@ -95,3 +99,63 @@ without leaving it.
 
 MIT requires that notice to travel with the code, which is what
 committing it here does.
+
+## Fonts
+
+The type is in `static/vendor/fonts/`, declared by the `@font-face` rules
+in `assets/input.css`. A page set in fonts from another host shows in the
+system's fonts whenever that host does not answer, and Hebrew in a system
+font is no longer sized to match the Latin beside it.
+
+### Files
+
+| File | Font | Version | Source | SHA-384 (base64, SRI form) |
+|---|---|---|---|---|
+| `source-sans-3-3.052-upright.woff2` | Source Sans 3, upright | 3.052 | `WOFF2/VF/SourceSans3VF-Upright.ttf.woff2` in release `3.052R` of `https://github.com/adobe-fonts/source-sans` | `sha384-nFVblVTLZJ+xcR6xpqMrKSlcgSfpE2xIPiMQGuiQS34qoUicWnE9Ig8t3MRFSvLz` |
+| `source-sans-3-3.052-italic.woff2` | Source Sans 3, italic | 3.052 | `WOFF2/VF/SourceSans3VF-Italic.ttf.woff2` in release `3.052R` of `https://github.com/adobe-fonts/source-sans` | `sha384-6rtNnM0sUYdVajAjwY6mxbs1Y7vM2WBo7h27ajgi2Fss/g3CnfxDEx5spHCNFVy4` |
+| `source-code-pro-1.026-upright.woff2` | Source Code Pro, upright | 1.026 | `WOFF2/VF/SourceCodeVF-Upright.ttf.woff2` in release `2.042R-u/1.062R-i/1.026R-vf` of `https://github.com/adobe-fonts/source-code-pro` | `sha384-m5HZO20ParkuyHAR4Mu9ZA5s3nAZhlFrMb9UGmEN/wmnfJ4uMMseR/0Y0aLjMXdc` |
+| `assistant-3.000-hebrew.woff2` | Assistant, Hebrew letters only | 3.000 | `https://fonts.gstatic.com/s/assistant/v24/2sDcZGJYnIjSi6H75xkzamW5Kb8VZBHR.woff2` | `sha384-P0FkKkb7PopyjhkzCMGmITR/ei0aEgzizhDlDf7I1dCYeYNpvtIJv/ZnGXyEVJwN` |
+
+All four are variable fonts covering weights from 200 to at least 800.
+
+The Adobe files are byte-identical in the release's WOFF2 zip and in the
+repository tree at the release tag. They are served whole, as released:
+both families carry the Reserved Font Name "Source" under the OFL, and a
+subset is a Modified Version, which may not use that name. Each file
+also holds Greek and Cyrillic, which the catalog has records in.
+
+The Assistant file is the `hebrew` face that Google Fonts lists in
+`https://fonts.googleapis.com/css2?family=Assistant:wght@200..800`.
+Assistant has no reserved name of its own. The `size-adjust` in
+`assets/input.css` is measured against this file.
+
+What none of them covers falls to the system's fonts: Arabic script,
+Hebrew cantillation marks, and the ALA-LC ligature halves U+FE20 and
+U+FE21.
+
+### Upgrading
+
+1. Download the new release's file into a new file named for its
+   version. For Assistant, fetch the Google Fonts stylesheet above with
+   a browser's `User-Agent` (Google serves WOFF2 only to browsers that
+   accept it) and take the URL of the face marked `hebrew`.
+2. Recompute the hash with
+   `openssl dgst -sha384 -binary <file> | openssl base64 -A`. For the
+   Adobe fonts, confirm the same bytes come from the repository tree at
+   the release tag.
+3. Update the `@font-face` rules in `assets/input.css`, the preload in
+   `templates/base.html`, this table, and `tests/test_views.py`.
+4. When Source Sans 3 or Assistant changes, measure the Hebrew he (ה)
+   and the capital H at weight 400 and set `size-adjust` so the Hebrew
+   letter stands at 95% of the capital.
+   `tests/e2e/test_type.py` checks the result in a browser.
+5. Delete the file for the old version.
+6. Run `./scripts/check.sh`.
+
+### Licences
+
+All three families are under the SIL Open Font License 1.1. Each
+family's licence file, as published with it, is committed beside the
+fonts: `source-sans-3-LICENSE.md`, `source-code-pro-LICENSE.md` and
+`assistant-OFL.txt`. Each font also carries its copyright notice and a
+pointer to the licence in its own name table.
