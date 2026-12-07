@@ -1,4 +1,5 @@
 import gzip
+import posixpath
 import re
 from pathlib import Path
 
@@ -434,3 +435,55 @@ class TestVendoredScripts:
             "https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js",
         ):
             assert needle in record
+
+
+class TestVendoredFonts:
+    """The faces are served from the site, like the scripts, and each
+    one the stylesheet names has to be a file that is actually there."""
+
+    STYLESHEET = Path(settings.BASE_DIR) / "assets" / "input.css"
+    FONTS = Path(settings.BASE_DIR) / "static" / "vendor" / "fonts"
+
+    def font_urls(self):
+        text = self.STYLESHEET.read_text(encoding="utf-8")
+        urls = re.findall(r"""url\(\s*["']?([^"')]+)["']?\s*\)""", text)
+        assert urls, "the stylesheet declares no font files"
+        return urls
+
+    def test_every_face_the_stylesheet_declares_is_a_static_file(self):
+        # The built stylesheet is served from static/css/, so its
+        # relative URLs resolve from there.
+        for url in self.font_urls():
+            path = posixpath.normpath(posixpath.join("css", url))
+            assert finders.find(path), f"{url} is not served"
+
+    def test_the_preloaded_face_is_one_the_stylesheet_declares(self):
+        base = (Path(settings.BASE_DIR) / "templates" / "base.html").read_text(
+            encoding="utf-8"
+        )
+        preloads = re.findall(
+            r"""<link rel="preload" href="{% static '([^']+)' %}\"""", base
+        )
+        assert preloads, "base.html preloads no font"
+        declared = {
+            posixpath.normpath(posixpath.join("css", url))
+            for url in self.font_urls()
+        }
+        for path in preloads:
+            assert path in declared, path
+
+    def test_provenance_and_licence_sit_beside_every_font(self):
+        record = (
+            Path(settings.BASE_DIR) / "static" / "vendor" / "SOURCES.md"
+        ).read_text(encoding="utf-8")
+        fonts = sorted(self.FONTS.glob("*.woff2"))
+        assert fonts, "no fonts are vendored"
+        for font in fonts:
+            assert f"`{font.name}`" in record, font.name
+        for licence in (
+            "source-sans-3-LICENSE.md",
+            "source-code-pro-LICENSE.md",
+            "assistant-OFL.txt",
+        ):
+            assert (self.FONTS / licence).is_file(), licence
+            assert licence in record, licence
