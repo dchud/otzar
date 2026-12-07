@@ -13,24 +13,24 @@
   <!-- Camera controls -->
   <div class="space-y-3">
     <button id="start-scan-btn" type="button"
-            class="px-6 py-2 min-h-[44px] bg-green-600 text-white rounded hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+            class="btn btn-primary">
       Start camera scan
     </button>
     <button id="stop-scan-btn" type="button"
-            class="hidden px-6 py-2 min-h-[44px] bg-red-600 text-white rounded hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+            class="btn btn-secondary hidden">
       Stop scanning
     </button>
     <button id="torch-btn" type="button" aria-pressed="false"
-            class="hidden px-4 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            class="btn btn-secondary hidden"
             title="Toggle flashlight">
       &#128294; Torch
     </button>
-    <p id="scan-status" class="text-sm text-gray-600 dark:text-gray-300" aria-live="polite"></p>
+    <p id="scan-status" class="text-sm text-muted" aria-live="polite"></p>
   </div>
 
   <!-- Camera viewfinder -->
   <div id="viewfinder"
-       class="hidden relative rounded-lg overflow-hidden bg-black"
+       class="hidden relative rounded-panel overflow-hidden bg-[#000]"
        style="max-width: 640px; aspect-ratio: 4/3;">
     <video id="barcode-video" autoplay playsinline muted
            class="w-full h-full object-cover"></video>
@@ -53,26 +53,26 @@
     <div class="flex-1">
       <label for="isbn-input" class="block text-sm font-medium mb-1">ISBN</label>
       <input type="text" name="isbn" id="isbn-input"
-             class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+             class="input w-full"
              placeholder="e.g. 978-0-06-093546-7"
              autocomplete="off">
     </div>
     <button type="submit"
-            class="px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 disabled:opacity-50 disabled:cursor-not-allowed">
+            class="btn btn-primary">
       Look up
     </button>
   </form>
 
   <!-- Search status indicator -->
   <div id="search-status" class="htmx-indicator">
-    <div class="flex items-center gap-3 text-base text-gray-800 dark:text-gray-200 p-4 bg-gray-50 dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-      <svg class="animate-spin h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+    <div class="flex items-center gap-3 text-base text-ink p-4 bg-subtle rounded-control border border-line">
+      <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
       </svg>
       <div>
         <p class="font-medium">Searching for <span class="search-isbn-display"></span>...</p>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
+        <p class="text-sm text-muted mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
       </div>
     </div>
   </div>
@@ -108,24 +108,24 @@
     <!-- Camera controls -->
     <div class="space-y-3">
       <button id="start-scan-btn" type="button"
-              class="px-6 py-2 min-h-[44px] bg-green-600 text-white rounded hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+              class="btn btn-primary">
         Start camera scan
       </button>
       <button id="stop-scan-btn" type="button"
-              class="hidden px-6 py-2 min-h-[44px] bg-red-600 text-white rounded hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+              class="btn btn-secondary hidden">
         Stop scanning
       </button>
       <button id="torch-btn" type="button" aria-pressed="false"
-              class="hidden px-4 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              class="btn btn-secondary hidden"
               title="Toggle flashlight">
         &#128294; Torch
       </button>
-      <p id="scan-status" class="text-sm text-gray-600 dark:text-gray-300" aria-live="polite"></p>
+      <p id="scan-status" class="text-sm text-muted" aria-live="polite"></p>
     </div>
 
     <!-- Camera viewfinder -->
     <div id="viewfinder"
-         class="hidden relative rounded-lg overflow-hidden bg-black"
+         class="hidden relative rounded-panel overflow-hidden bg-[#000]"
          style="max-width: 640px; aspect-ratio: 4/3;">
       <video id="barcode-video" autoplay playsinline muted
              class="w-full h-full object-cover"></video>
@@ -148,27 +148,27 @@
       <div class="flex-1">
         <label for="isbn-input" class="block text-sm font-medium mb-1">ISBN</label>
         <input type="text" name="isbn" id="isbn-input"
-               class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+               class="input w-full"
                placeholder="e.g. 978-0-06-093546-7"
                autocomplete="off"
                autofocus>
       </div>
       <button type="submit"
-              class="px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 disabled:opacity-50 disabled:cursor-not-allowed">
+              class="btn btn-primary">
         Look up
       </button>
     </form>
 
     <!-- Search status indicator -->
     <div id="search-status" class="htmx-indicator">
-      <div class="flex items-center gap-3 text-base text-gray-800 dark:text-gray-200 p-4 bg-gray-50 dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-        <svg class="animate-spin h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+      <div class="flex items-center gap-3 text-base text-ink p-4 bg-subtle rounded-control border border-line">
+        <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
         </svg>
         <div>
           <p class="font-medium">Searching for <span class="search-isbn-display"></span>...</p>
-          <p class="text-sm text-gray-600 dark:text-gray-300 mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
+          <p class="text-sm text-muted mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
         </div>
       </div>
     </div>
@@ -184,7 +184,7 @@
            hx-trigger="load, every 3s"
            hx-swap="innerHTML"
            aria-live="polite">
-        <p class="text-sm text-gray-500 dark:text-gray-300">
+        <p class="text-sm text-muted">
           Waiting for scans from your phone...
         </p>
       </div>
@@ -207,8 +207,8 @@
   <div class="shrink-0 text-center hidden md:block">
     <p class="text-sm font-medium mb-2">Scan on your phone</p>
     <img src="{% url 'qr_code' %}" alt="QR code to open barcode scanner on your phone"
-         class="bg-white p-2 rounded border border-gray-200 dark:border-gray-700" width="180" height="180">
-    <p class="text-xs text-gray-500 dark:text-gray-500 mt-2">Valid for 1 hour</p>
+         class="bg-surface p-2 rounded-control border border-line" width="180" height="180">
+    <p class="text-xs text-muted mt-2">Valid for 1 hour</p>
   </div>
 </div>
 

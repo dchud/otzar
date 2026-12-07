@@ -8,21 +8,21 @@
 <h1 class="text-2xl font-semibold mb-6">Confirm record</h1>
 
 <div class="max-w-3xl">
-  <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-6 space-y-4 mb-6">
+  <div class="border border-line rounded-panel p-6 space-y-4 mb-6">
 
     <div>
       <h2 class="text-xl font-medium"{{ candidate.title|dir_attr }}>{{ candidate.title }}</h2>
       {% if candidate.title_alternate and candidate.title_alternate != candidate.title %}
-      <p class="text-gray-600 dark:text-gray-300 mt-1"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
+      <p class="text-muted mt-1"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
       {% endif %}
     </div>
 
     {% if candidate.author %}
     <div>
-      <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Author{{ candidate.additional_authors|length|yesno:",s," }}</h3>
+      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Author{{ candidate.additional_authors|length|yesno:",s," }}</h3>
       <p>{{ candidate.author|bdi }}</p>
       {% for name in candidate.additional_authors %}
-      <p class="text-gray-600 dark:text-gray-300">{{ name|bdi }}</p>
+      <p class="text-muted">{{ name|bdi }}</p>
       {% endfor %}
     </div>
     {% endif %}
@@ -30,25 +30,25 @@
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
       {% if candidate.date %}
       <div>
-        <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Date</h3>
+        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Date</h3>
         <p>{{ candidate.date|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.place %}
       <div>
-        <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Place</h3>
+        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Place</h3>
         <p>{{ candidate.place|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.publisher %}
       <div>
-        <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Publisher</h3>
+        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Publisher</h3>
         <p>{{ candidate.publisher|bdi }}</p>
       </div>
       {% endif %}
       {% if candidate.language %}
       <div>
-        <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Language</h3>
+        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Language</h3>
         <p>{{ candidate.language|language_name }}</p>
       </div>
       {% endif %}
@@ -56,7 +56,7 @@
 
     {% if candidate.subjects %}
     <div>
-      <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Subjects</h3>
+      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Subjects</h3>
       <ul class="text-sm space-y-0.5">
         {% for heading in candidate.subjects %}
         <li>{{ heading|bdi }}</li>
@@ -66,15 +66,13 @@
     {% endif %}
 
     <div class="flex flex-wrap gap-3 text-sm">
-      {% if candidate.isbn %}<span class="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded">ISBN: {{ candidate.isbn }}</span>{% endif %}
-      {% if candidate.lccn %}<span class="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded">LCCN: {{ candidate.lccn }}</span>{% endif %}
-      {% if candidate.oclc %}<span class="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded">OCLC: {{ candidate.oclc }}</span>{% endif %}
-      {% if candidate.lc_classification %}<span class="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded">LC: {{ candidate.lc_classification }}</span>{% endif %}
-      {% if candidate.dewey_classification %}<span class="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded">DDC: {{ candidate.dewey_classification }}</span>{% endif %}
+      {% if candidate.isbn %}<span class="badge">ISBN: {{ candidate.isbn }}</span>{% endif %}
+      {% if candidate.lccn %}<span class="badge">LCCN: {{ candidate.lccn }}</span>{% endif %}
+      {% if candidate.oclc %}<span class="badge">OCLC: {{ candidate.oclc }}</span>{% endif %}
+      {% if candidate.lc_classification %}<span class="badge">LC: {{ candidate.lc_classification }}</span>{% endif %}
+      {% if candidate.dewey_classification %}<span class="badge">DDC: {{ candidate.dewey_classification }}</span>{% endif %}
       {% if candidate.source_catalog %}
-      <span class="px-2 py-0.5 rounded
-                   {% if candidate.source_catalog == 'NLI' %}bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200
-                   {% else %}bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200{% endif %}">
+      <span class="badge">
         {{ candidate.source_catalog }}
       </span>
       {% endif %}
@@ -82,7 +80,7 @@
 
     {% if candidate.series_title %}
     <div>
-      <h3 class="text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wide mb-1">Series</h3>
+      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Series</h3>
       <p>{{ candidate.series_title|bdi }}{% if candidate.series_volume %}, vol. {{ candidate.series_volume|bdi }}{% endif %}</p>
     </div>
     {% endif %}
@@ -92,10 +90,10 @@
     {% csrf_token %}
 
     {% if author_matches %}
-    <fieldset class="rounded border p-4
-                     {% if author_match_default %}border-gray-200 dark:border-gray-700{% else %}border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20{% endif %}">
+    <fieldset class="rounded-control border p-4
+                     {% if author_match_default %}border-line{% else %}border-warning-line bg-warning-soft{% endif %}">
       <legend class="text-sm font-medium px-1">Author</legend>
-      <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">
+      <p class="text-sm text-muted mb-2">
         {% if author_match_default %}
         The catalog already has this author. Confirming files the book under the existing record.
         {% else %}
@@ -104,14 +102,14 @@
       </p>
       <div class="space-y-1">
         {% for author, match_type in author_matches %}
-        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800">
+        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded-control cursor-pointer hover:bg-hover">
           <input type="radio" name="author_choice" value="{{ author.pk }}"
                  class="mt-1 h-4 w-4 shrink-0"
                  {% if author.pk == author_match_default %}checked{% endif %}>
           <span class="text-sm">
             <span class="font-medium">{{ author.name|bdi }}</span>
-            {% if author.name_romanized %}<span class="text-gray-500 dark:text-gray-400"> / {{ author.name_romanized|bdi }}</span>{% endif %}
-            <span class="block text-xs text-gray-500 dark:text-gray-400">
+            {% if author.name_romanized %}<span class="text-muted"> / {{ author.name_romanized|bdi }}</span>{% endif %}
+            <span class="block text-xs text-muted">
               {% if match_type == "exact" %}same name{% elif match_type == "romanized" %}same romanized name{% else %}listed as a variant name{% endif %}
               &middot; {{ author.records.count }} record{{ author.records.count|pluralize }}
               {% if author.variant_names %}&middot; also {{ author.variant_names|join:", "|truncatechars:80|bdi }}{% endif %}
@@ -119,7 +117,7 @@
           </span>
         </label>
         {% endfor %}
-        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800">
+        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded-control cursor-pointer hover:bg-hover">
           <input type="radio" name="author_choice" value="new"
                  class="mt-1 h-4 w-4 shrink-0"
                  {% if not author_match_default %}checked{% endif %}>
@@ -134,23 +132,23 @@
     <div>
       <label for="id_location_label" class="block text-sm font-medium mb-1">Physical location</label>
       <input type="text" name="location_label" id="id_location_label"
-             class="w-full max-w-md rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+             class="input w-full max-w-md"
              placeholder="e.g. Floor 1, Room B, Shelf 4a">
     </div>
 
     <div>
       <label for="id_notes" class="block text-sm font-medium mb-1">Notes</label>
       <textarea name="notes" id="id_notes" rows="2"
-                class="w-full max-w-md rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                class="input w-full max-w-md"></textarea>
     </div>
 
     <div class="flex gap-4 pt-2">
       <button type="submit"
-              class="px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+              class="btn btn-primary">
         Add to catalog
       </button>
       <a href="{% url 'ingest' %}"
-         class="px-6 py-2 min-h-[44px] inline-flex items-center border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+         class="btn btn-secondary">
         Cancel
       </a>
     </div>

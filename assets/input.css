@@ -78,14 +78,132 @@
   font-display: swap;
 }
 
-@theme {
+/* The design system: the values below are the only colours, type sizes,
+   weights, radii and shadows the templates can use. Each group starts by
+   clearing Tailwind's defaults, so a class from outside the system, such
+   as text-gray-500, produces no style at all. docs/design-system.md says
+   what each value is for. static writes every value into the stylesheet,
+   used by a utility or not, since the components below and the dark
+   values refer to them by name. */
+@theme static {
   --font-sans: "Otzar Sans", system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", "Noto Sans", "Noto Sans Hebrew", Arial, sans-serif;
   --font-mono: "Otzar Mono", "Otzar Sans", ui-monospace, SFMono-Regular,
     Menlo, Consolas, monospace;
+
+  /* Colours are named for their role, not their hue. These are the light
+     values; the dark values are set on .dark below, so one class serves
+     both modes. */
+  --color-*: initial;
+
+  /* Neutrals. */
+  --color-canvas: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-subtle: #eef0f3;
+  --color-hover: #f6f8fa;
+  --color-selected: #e6eefb;
+  --color-line: #e1e4e8;
+  --color-control: #848b95;
+  --color-ink: #16191d;
+  --color-muted: #59616c;
+
+  /* The accent: what a person can act on, and what is selected. */
+  --color-accent: #1f5fbf;
+  --color-accent-strong: #194f9f;
+  --color-on-accent: #ffffff;
+  --color-link: #1f5fbf;
+
+  /* States: the outcome of something, never an action. */
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-danger-line: #fda29b;
+  --color-warning: #8a4b00;
+  --color-warning-soft: #fef6e7;
+  --color-warning-line: #f5c26b;
+  --color-success: #1d6a3a;
+  --color-success-soft: #ecf8f0;
+  --color-success-line: #8fd3a6;
+
+  /* Six sizes, each with its line height. */
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --radius-*: initial;
+  --radius-control: 0.375rem;
+  --radius-panel: 0.5rem;
+
+  --shadow-*: initial;
+  --shadow-overlay: 0 4px 16px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.08);
 }
 
 @layer base {
+  /* The dark values of the colour roles. color-scheme gives form controls
+     and scrollbars the browser's dark rendering as well. */
+  .dark {
+    color-scheme: dark;
+
+    --color-canvas: #0e1013;
+    --color-surface: #16191e;
+    --color-subtle: #1f242b;
+    --color-hover: #1b1f25;
+    --color-selected: #19293f;
+    --color-line: #262b32;
+    --color-control: #6f7781;
+    --color-ink: #e5e7ea;
+    --color-muted: #9aa2ad;
+
+    --color-accent: #5d97f0;
+    --color-accent-strong: #86b4ff;
+    --color-on-accent: #0b0d10;
+    --color-link: #86b4ff;
+
+    --color-danger: #f97066;
+    --color-danger-soft: #2b1614;
+    --color-danger-line: #7a2e26;
+    --color-warning: #eaa651;
+    --color-warning-soft: #271e0e;
+    --color-warning-line: #6e4b12;
+    --color-success: #73cf92;
+    --color-success-soft: #0f2418;
+    --color-success-line: #25593a;
+  }
+
+  /* One focus style for everything that takes focus. :focus-visible
+     shows it for the keyboard and for text fields, and not after a mouse
+     click on a button or link. A label that stands in for a visually
+     hidden control, such as a file input, shows that control's focus. */
+  :focus-visible,
+  label:has(+ .sr-only:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  b,
+  strong {
+    font-weight: var(--font-weight-semibold);
+  }
+
   /* htmx marks the element that started a request with .htmx-request.
      A button that swaps its own label for a spinner keeps the progress
      where the click happened, instead of on a panel elsewhere that reads
@@ -111,5 +229,134 @@
      without a rule here. */
   [dir="auto"] {
     unicode-bidi: plaintext;
+  }
+}
+
+/* Components: the pieces the templates repeat. Utilities come after this
+   layer, so a template can still add width or spacing to one. */
+@layer components {
+  /* Every button is 44px tall at least, the size of a fingertip. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--spacing) * 2);
+    min-height: 44px;
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* The one action a screen is for. */
+  .btn-primary {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--color-accent-strong);
+    background-color: var(--color-accent-strong);
+  }
+
+  .btn-secondary {
+    border-color: var(--color-control);
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-hover);
+  }
+
+  /* An action that removes or discards something. */
+  .btn-danger {
+    border-color: var(--color-danger);
+    background-color: var(--color-surface);
+    color: var(--color-danger);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: var(--color-danger-soft);
+  }
+
+  /* Text fields, selects and text areas. 16px text on a phone, because
+     iOS zooms the page into any field set smaller when it takes focus. */
+  .input {
+    display: block;
+    min-height: 44px;
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+
+    @variant sm {
+      font-size: var(--text-sm);
+      line-height: var(--text-sm--line-height);
+    }
+  }
+
+  /* A message about the state of something: an error, a warning, a
+     result. */
+  .notice {
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .notice-danger {
+    border-color: var(--color-danger-line);
+    background-color: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  .notice-warning {
+    border-color: var(--color-warning-line);
+    background-color: var(--color-warning-soft);
+    color: var(--color-warning);
+  }
+
+  .notice-success {
+    border-color: var(--color-success-line);
+    background-color: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
+  /* A short label beside a value: a source catalog, a scan type, a
+     status. Neutral unless it reports a state. */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2);
+    border-radius: var(--radius-control);
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .badge-success {
+    background-color: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
+  .badge-warning {
+    background-color: var(--color-warning-soft);
+    color: var(--color-warning);
   }
 }

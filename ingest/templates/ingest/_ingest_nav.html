@@ -15,24 +15,24 @@
    supply.{% endcomment %}
 {% with current=request.resolver_match.url_name %}
 <nav id="ingest-mode-nav" aria-label="Ingest method"
-     class="mb-6 border-b border-gray-200 dark:border-gray-700">
+     class="mb-6 border-b border-line">
   <ul class="flex flex-wrap gap-1 -mb-px">
     <li>
-      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded {% if current == 'isbn_scan' %}border-blue-600 text-blue-700 dark:text-blue-400 font-medium{% else %}border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:border-gray-300 dark:hover:border-gray-600{% endif %}"
+      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 {% if current == 'isbn_scan' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"
          href="{% url 'isbn_scan' %}"{% if current == 'isbn_scan' %} aria-current="page"{% endif %}>Scan barcode</a>
     </li>
     <li>
-      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded {% if current == 'title_page_scan' %}border-blue-600 text-blue-700 dark:text-blue-400 font-medium{% else %}border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:border-gray-300 dark:hover:border-gray-600{% endif %}"
+      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 {% if current == 'title_page_scan' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"
          href="{% url 'title_page_scan' %}"{% if current == 'title_page_scan' %} aria-current="page"{% endif %}>Title page</a>
     </li>
     <li>
-      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded {% if current == 'manual_entry' %}border-blue-600 text-blue-700 dark:text-blue-400 font-medium{% else %}border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:border-gray-300 dark:hover:border-gray-600{% endif %}"
+      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 {% if current == 'manual_entry' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"
          href="{% url 'manual_entry' %}"{% if current == 'manual_entry' %} aria-current="page"{% endif %}>Enter manually</a>
     </li>
     <li>
-      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded {% if current == 'review_queue' or current == 'ingest' %}border-blue-600 text-blue-700 dark:text-blue-400 font-medium{% else %}border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:border-gray-300 dark:hover:border-gray-600{% endif %}"
+      <a class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm border-b-2 {% if current == 'review_queue' or current == 'ingest' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"
          href="{% url 'review_queue' %}"{% if current == 'review_queue' or current == 'ingest' %} aria-current="page"{% endif %}>Queue
-        <span class="ml-1.5 inline-flex items-center justify-center min-w-[1.25rem] px-1 rounded-full text-xs bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200">{% pending_scan_count %}</span>
+        <span class="ml-1.5 inline-flex items-center justify-center min-w-[1.25rem] px-1 rounded-full text-xs bg-subtle text-ink">{% pending_scan_count %}</span>
       </a>
     </li>
   </ul>

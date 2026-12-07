@@ -6,18 +6,18 @@
 {% block content %}
 <h1 class="text-2xl font-semibold mb-1"{{ subject.heading|dir_attr }}>{{ subject.heading }}</h1>
 {% if subject.heading_romanized %}
-<p class="text-lg text-gray-600 dark:text-gray-300 mb-4"{{ subject.heading_romanized|dir_attr }}>{{ subject.heading_romanized }}</p>
+<p class="text-lg text-muted mb-4"{{ subject.heading_romanized|dir_attr }}>{{ subject.heading_romanized }}</p>
 {% endif %}
 
-<p class="text-sm text-gray-500 dark:text-gray-300 mb-6">{{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}</p>
+<p class="text-sm text-muted mb-6">{{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}</p>
 
 <div class="space-y-3">
   {% for record in page_obj %}
-  <div class="border-b border-gray-100 dark:border-gray-800 pb-3"{{ record.title|dir_attr }}>
+  <div class="border-b border-line pb-3"{{ record.title|dir_attr }}>
     <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
-       class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ record.title }}</a>
+       class="font-medium hover:underline">{{ record.title }}</a>
     {% if record.date_of_publication %}
-    <span class="text-sm text-gray-500 dark:text-gray-300">({{ record.get_date_display|bdi }})</span>
+    <span class="text-sm text-muted">({{ record.get_date_display|bdi }})</span>
     {% endif %}
   </div>
   {% endfor %}

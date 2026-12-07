@@ -542,7 +542,7 @@ def isbn_lookup_view(request):
     isbn = request.POST.get("isbn", "").strip()
     if not isbn:
         return HttpResponse(
-            '<p class="text-red-600 text-sm">Please enter an ISBN.</p>'
+            '<p class="text-danger text-sm">Please enter an ISBN.</p>'
         )
 
     try:
@@ -550,7 +550,7 @@ def isbn_lookup_view(request):
     except Exception:
         logger.exception("ISBN lookup error for isbn=%s", isbn)
         return HttpResponse(
-            '<p class="text-red-600 text-sm">'
+            '<p class="text-danger text-sm">'
             "An error occurred while looking up this ISBN. Please try again."
             "</p>"
         )
@@ -767,7 +767,7 @@ def title_page_upload(request):
     image_file = request.FILES.get("image")
     if not image_file:
         return HttpResponse(
-            '<p class="text-red-600 text-sm">No image uploaded.</p>'
+            '<p class="text-danger text-sm">No image uploaded.</p>'
         )
 
     ScanResult.objects.create(

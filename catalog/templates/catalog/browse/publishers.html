@@ -5,25 +5,25 @@
 
 {% block content %}
 <div class="mb-6">
-  <a href="{% url 'browse-index' %}" class="text-sm text-blue-600 dark:text-blue-400 hover:underline min-h-[44px] inline-flex items-center focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">&larr; Browse</a>
+  <a href="{% url 'browse-index' %}" class="text-sm text-link hover:underline min-h-[44px] inline-flex items-center">&larr; Browse</a>
 </div>
 
-<h1 class="text-2xl font-bold mb-6">Publishers</h1>
+<h1 class="text-2xl font-semibold mb-6">Publishers</h1>
 
 {% if page_obj %}
-<ul class="divide-y divide-gray-200 dark:divide-gray-700">
+<ul class="divide-y divide-line">
   {% for publisher in page_obj %}
   <li class="py-3 flex items-baseline justify-between gap-4">
     <div>
-      <a href="/search/?q={{ publisher.name|urlencode }}" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ publisher.name|bdi }}</a>
+      <a href="/search/?q={{ publisher.name|urlencode }}" class="font-medium hover:underline">{{ publisher.name|bdi }}</a>
       {% if publisher.name_romanized %}
-        <span class="text-gray-500 dark:text-gray-300 text-sm ms-2">{{ publisher.name_romanized|bdi }}</span>
+        <span class="text-muted text-sm ms-2">{{ publisher.name_romanized|bdi }}</span>
       {% endif %}
       {% if publisher.place %}
-        <span class="text-gray-400 dark:text-gray-500 text-sm ms-2">({{ publisher.place|bdi }})</span>
+        <span class="text-muted text-sm ms-2">({{ publisher.place|bdi }})</span>
       {% endif %}
     </div>
-    <span class="text-sm text-gray-500 dark:text-gray-300 whitespace-nowrap">
+    <span class="text-sm text-muted whitespace-nowrap">
       {{ publisher.record_count }} record{{ publisher.record_count|pluralize }}
     </span>
   </li>
@@ -33,6 +33,6 @@
 {% include "catalog/browse/_pagination.html" %}
 
 {% else %}
-<p class="text-gray-500 dark:text-gray-300">No publishers found.</p>
+<p class="text-muted">No publishers found.</p>
 {% endif %}
 {% endblock %}

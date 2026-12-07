@@ -9,7 +9,7 @@
 <h1 class="text-2xl font-semibold mb-6">Title page capture</h1>
 
 <div class="max-w-2xl space-y-6">
-  <p class="text-sm text-gray-600 dark:text-gray-300">
+  <p class="text-sm text-muted">
     Photograph the title page. The image will appear on your laptop for
     review before OCR runs.
   </p>
@@ -24,7 +24,7 @@
          hx-get="{% url 'title_page_poll' %}"
          hx-trigger="load, every 5s"
          hx-swap="innerHTML">
-      <p class="text-base text-gray-600 dark:text-gray-300">
+      <p class="text-base text-muted">
         Take a photo to get started.
       </p>
     </div>
@@ -37,7 +37,7 @@
 
 <div class="flex gap-8 flex-wrap">
   <div class="flex-1 min-w-0 space-y-6">
-    <p class="text-sm text-gray-600 dark:text-gray-300 max-w-2xl">
+    <p class="text-sm text-muted max-w-2xl">
       Upload a title page image directly, or scan the QR code with a phone
       to take a photo there. Either way, the image shows up below for
       review before OCR runs.
@@ -55,7 +55,7 @@
            hx-get="{% url 'title_page_poll' %}"
            hx-trigger="load, every 3s"
            hx-swap="innerHTML">
-        <p class="text-base text-gray-600 dark:text-gray-300">
+        <p class="text-base text-muted">
           Waiting for photos from your phone...
         </p>
       </div>
@@ -66,9 +66,9 @@
     <p class="text-sm font-medium mb-2">Capture on your phone</p>
     <img src="{% url 'qr_code' %}?target=title"
          alt="QR code to open title page capture on your phone"
-         class="bg-white p-2 rounded border border-gray-200 dark:border-gray-700"
+         class="bg-surface p-2 rounded-control border border-line"
          width="180" height="180">
-    <p class="text-xs text-gray-500 dark:text-gray-500 mt-2">Valid for 1 hour</p>
+    <p class="text-xs text-muted mt-2">Valid for 1 hour</p>
   </div>
 </div>
 {% endif %}
