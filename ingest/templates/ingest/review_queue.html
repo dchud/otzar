@@ -9,13 +9,13 @@
     <div>
       <h1 class="text-2xl font-semibold">Review Queue</h1>
       {% if scans %}
-      <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+      <p class="text-sm text-muted mt-1">
         Each row is one record a catalog offered. Open a row to see every field it
         would contribute, then confirm it or open the full review page.
       </p>
       {% comment %}Each Discard button names this note as its description,
       so a screen reader gives the period with the button.{% endcomment %}
-      <p id="discard-retention" class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+      <p id="discard-retention" class="text-sm text-muted mt-1">
         A discarded scan leaves the queue at once. It and its photograph are
         deleted {{ staging_retention_days }} day{{ staging_retention_days|pluralize }} later.
       </p>
@@ -27,12 +27,12 @@
     scan someone hasn't finished stays visible either way.{% endcomment %}
     {% if show_old_only %}
     <a href="{{ request.path }}"
-       class="text-sm px-3 py-1.5 min-h-[44px] inline-flex items-center border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+       class="btn btn-secondary">
       Show all pending scans
     </a>
     {% elif long_pending_count %}
     <a href="?age=old"
-       class="text-sm px-3 py-1.5 min-h-[44px] inline-flex items-center border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 rounded hover:bg-amber-50 dark:hover:bg-amber-900/20 focus:outline-none focus:ring-2 focus:ring-amber-500">
+       class="btn btn-secondary">
       Show {{ long_pending_count }} long-pending scan{{ long_pending_count|pluralize }}
     </a>
     {% endif %}
@@ -45,9 +45,9 @@
     {% endfor %}
   </div>
   {% elif show_old_only %}
-  <p class="text-gray-500 dark:text-gray-300">No long-pending scans right now.</p>
+  <p class="text-muted">No long-pending scans right now.</p>
   {% else %}
-  <p class="text-gray-500 dark:text-gray-300">No pending scans to review.</p>
+  <p class="text-muted">No pending scans to review.</p>
   {% endif %}
 </div>
 {% endblock %}

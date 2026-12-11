@@ -5,32 +5,32 @@
 
 {% block content %}
 <div class="mb-6">
-  <a href="{% url 'browse-index' %}" class="text-sm text-blue-600 dark:text-blue-400 hover:underline min-h-[44px] inline-flex items-center focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">&larr; Browse</a>
+  <a href="{% url 'browse-index' %}" class="text-sm text-link hover:underline min-h-[44px] inline-flex items-center">&larr; Browse</a>
 </div>
 
-<h1 class="text-2xl font-bold mb-6">Titles</h1>
+<h1 class="text-2xl font-semibold mb-6">Titles</h1>
 
 {% if page_obj %}
-<ul class="divide-y divide-gray-200 dark:divide-gray-700">
+<ul class="divide-y divide-line">
   {% for record in page_obj %}
   {% comment %}Each entry takes its title's direction: a Hebrew title
   starts on the right, with its date on the left.{% endcomment %}
   <li class="py-3"{{ record.title|dir_attr }}>
     <div class="flex items-baseline justify-between gap-4">
       <div>
-        <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/" class="font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:rounded">{{ record.title }}</a>
+        <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/" class="font-medium hover:underline">{{ record.title }}</a>
         {% if record.subtitle %}
-          <span class="text-gray-500 dark:text-gray-300 text-sm ms-1">: {{ record.subtitle|bdi }}</span>
+          <span class="text-muted text-sm ms-1">: {{ record.subtitle|bdi }}</span>
         {% endif %}
       </div>
       {% if record.date_of_publication %}
-      <span class="text-sm text-gray-500 dark:text-gray-300 whitespace-nowrap">
+      <span class="text-sm text-muted whitespace-nowrap">
         {{ record.get_date_display|bdi }}
       </span>
       {% endif %}
     </div>
     {% if record.title_romanized %}
-    <div class="text-sm text-gray-500 dark:text-gray-300 mt-0.5"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</div>
+    <div class="text-sm text-muted mt-0.5"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</div>
     {% endif %}
   </li>
   {% endfor %}
@@ -39,6 +39,6 @@
 {% include "catalog/browse/_pagination.html" %}
 
 {% else %}
-<p class="text-gray-500 dark:text-gray-300">No titles found.</p>
+<p class="text-muted">No titles found.</p>
 {% endif %}
 {% endblock %}

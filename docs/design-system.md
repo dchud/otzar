@@ -1,0 +1,185 @@
+# Design system
+
+The interface is built from a small set of named values: colours, type
+sizes, weights, radii and one shadow. This page says what each one is for.
+The values themselves are in `assets/input.css`, in its `@theme` block, and
+nowhere else.
+
+Each group in that block starts by clearing Tailwind's defaults. A class
+from outside the system, such as `text-gray-500` or `rounded-lg`, produces
+no style at all, and `tests/test_design_system.py` fails on any template,
+form or script that uses one.
+
+## Type
+
+The catalog is set in two families served from the site:
+
+- **Otzar Sans**, for everything: Source Sans 3 for Latin, Greek and
+  Cyrillic, and Assistant for Hebrew. The browser picks the face letter by
+  letter, so a Hebrew word inside an English line, or typed into a search
+  box, is set in Assistant without any markup.
+- **Otzar Mono**, for MARC and identifiers: Source Code Pro.
+
+Hebrew letters stand at about 95% of the height of a Latin capital. The
+Hebrew face carries the adjustment itself, through `size-adjust`, so the
+rule holds wherever Hebrew appears. Where each file comes from, and how to
+upgrade one, is in `static/vendor/SOURCES.md`.
+
+### Sizes
+
+| Class       | Size / line height | For                                              |
+|-------------|--------------------|--------------------------------------------------|
+| `text-2xl`  | 24 / 32 px         | The page heading; the title on a record page     |
+| `text-xl`   | 20 / 28 px         | The title of the record a screen is about, below the page heading |
+| `text-lg`   | 18 / 28 px         | Section headings; a title in a list of results   |
+| `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone |
+| `text-sm`   | 14 / 20 px         | Interface text: navigation, buttons, lists, tables, field labels |
+| `text-xs`   | 12 / 16 px         | Metadata, counts, badges, column headings        |
+
+A text field is 16px on a phone and 14px from the `sm` width up. iOS zooms
+the page into any field set smaller than 16px when it takes focus.
+
+### Weights
+
+- `font-normal` (400): running text and values.
+- `font-medium` (500): buttons, labels, a name that leads a line.
+- `font-semibold` (600): headings, and `<b>` and `<strong>`.
+
+A section label on the record page is `text-sm font-semibold uppercase
+tracking-wide text-muted`. Column headings in a table use the same pattern
+at `text-xs`.
+
+## Spacing
+
+Spacing uses Tailwind's 4px step. The same distances recur:
+
+- 1 to 2 (4 to 8px) inside a component: an icon and its label, a badge's
+  padding.
+- 3 to 4 (12 to 16px) between related items: a label and its field, the
+  rows of a list.
+- 6 (24px) between groups on a screen.
+- 8 (32px) between the sections of a page.
+
+Anything a person taps is at least 44px tall: buttons, fields, links in
+navigation. The page sits in a `max-w-7xl` column with `px-4 sm:px-6
+lg:px-8` at its sides.
+
+Templates use logical properties (`ms-`, `me-`, `ps-`, `pe-`,
+`text-start`) rather than left and right, so the layout follows the
+direction of the page.
+
+## Colour
+
+Colours are named for their role, never their hue. Each role has a light
+value and a dark value, and one class serves both modes: `text-muted` is
+the secondary text colour whichever mode is on, so templates carry no
+`dark:` colour classes.
+
+Three rules decide which role a thing takes:
+
+- **The accent means a person can act on it, or that it is selected.**
+  Links, the primary button, the focus outline and the current tab or page
+  are the accent. Nothing else is.
+- **A state colour reports the outcome or condition of something.**
+  Danger, warning and success mark an error, a gap or a completed step.
+  They never mark an action, with one exception: `btn-danger`, for an
+  action that removes or discards.
+- **A category is not a state.** A source catalog, a scan type or a
+  language takes a neutral badge, not a colour of its own.
+
+### Neutrals
+
+| Role       | For                                                        |
+|------------|------------------------------------------------------------|
+| `canvas`   | The page background behind panels                          |
+| `surface`  | The page, panels, cards and fields                         |
+| `subtle`   | A quiet fill: badges, an inset box, a table's detail row   |
+| `hover`    | The fill under a row or a secondary button the pointer is on |
+| `selected` | The fill of a selected row or a highlighted suggestion     |
+| `line`     | Dividers and the borders of panels and cards               |
+| `control`  | The borders of fields and secondary buttons                |
+| `ink`      | Text                                                       |
+| `muted`    | Secondary text: dates, counts, labels, help text           |
+
+### The accent
+
+| Role            | For                                            |
+|-----------------|------------------------------------------------|
+| `accent`        | The primary button, the focus outline, the marker of what is current |
+| `accent-strong` | The primary button under the pointer           |
+| `on-accent`     | Text set on the accent                         |
+| `link`          | Link text                                      |
+
+In light mode `link` and `accent` are the same blue. In dark mode `link` is
+lighter, to read as text on a dark page, and `accent` is the fill a button
+needs behind dark text.
+
+### States
+
+Each state has three roles: the colour itself, for text and icons; `-soft`,
+a tinted background; and `-line`, the border of a notice.
+
+| State     | For                                                       |
+|-----------|-----------------------------------------------------------|
+| `danger`  | Errors, failures, and actions that remove something       |
+| `warning` | Something to check: a gap in a set, a long-pending scan   |
+| `success` | Something done: a record saved, a set complete            |
+
+### Contrast
+
+Every pairing the interface uses meets WCAG AA, in both modes:
+
+- `ink`, `muted`, `link` and the three state colours reach 4.5:1 on
+  `surface`, `canvas`, `subtle`, `hover` and `selected`.
+- `on-accent` reaches 4.5:1 on `accent` and `accent-strong`.
+- Each state colour reaches 4.5:1 on its own `-soft` background.
+- `control` and `accent` reach 3:1 against `surface`, `canvas` and
+  `subtle`, so the edge of a field and the focus outline can be seen.
+
+`tests/test_design_system.py` reads the values from the stylesheet and
+checks each pairing, so a changed value that breaks one fails the tests.
+
+## Radius and shadow
+
+- `rounded-control` (6px): buttons, fields, badges, notices and small
+  boxes.
+- `rounded-panel` (8px): panels and cards.
+- `rounded-full`: a count beside a tab.
+- `shadow-overlay`: only for something that sits above the page, such as
+  a list of suggestions under a field.
+
+## Focus
+
+Everything that takes focus shows the same outline: 2px of the accent,
+2px out from the element. It is one rule in the stylesheet, on
+`:focus-visible`, so it appears for the keyboard and in text fields, and
+not after a mouse click on a button. Templates add no focus classes.
+
+## Components
+
+The stylesheet defines the pieces the templates repeat. Utilities come
+after them, so a template can still give one a width or a margin.
+
+| Component | Classes | What it is |
+|-----------|---------|------------|
+| Button    | `btn` with `btn-primary`, `btn-secondary` or `btn-danger` | Primary for the main action of a form or screen; secondary for the rest; danger for removing or discarding |
+| Busy button | `btn-idle` and `btn-busy` inside a `btn` | Swaps the button's label for a spinner while its htmx request runs |
+| Field     | `input`  | Text fields, selects and text areas. Django form widgets get it from `INPUT_CLASSES` in `ingest/forms.py` |
+| Notice    | `notice` with `notice-danger`, `notice-warning` or `notice-success` | A message about the state of something. Ingest messages use `ingest/templates/ingest/_notice.html` |
+| Badge     | `badge`, or with `badge-success` or `badge-warning` | A short label beside a value. Neutral unless it reports a state |
+
+Other components are patterns of utilities, each kept in one template or
+partial:
+
+| Component | Where | Notes |
+|-----------|-------|-------|
+| Page frame | `templates/base.html` | The header with the site name, navigation and search; the main column; the footer |
+| Page heading | each page | `h1` in `text-2xl font-semibold` |
+| Link | each page | `text-link hover:underline` inside content; navigation links are `ink` and underline on hover |
+| List of entries | the browse pages | `divide-y divide-line`, a title in `font-medium` and its details in `text-sm text-muted` |
+| Record fields | `catalog/templates/catalog/record_detail.html` | A section label above each group of values |
+| Pagination | `catalog/templates/catalog/browse/_pagination.html` | |
+| Tabs | `ingest/templates/ingest/_ingest_nav.html` | The current tab is `ink` over an accent underline |
+| Table | the candidate list and the review queue | Column headings in `text-xs uppercase text-muted`; rows divided by `line`, with `hover` under the pointer |
+| Candidate row | `ingest/templates/ingest/_candidate_row.html` | One candidate record in the list a person chooses from |
+| Catalog values | `catalog/templatetags/bidi.py` | `dir_attr` sets the direction of a block holding one value; `bdi` isolates a value inside other text |

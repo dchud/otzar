@@ -13,7 +13,7 @@
   {% csrf_token %}
 
   {% if form.errors %}
-  <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded p-4 text-sm text-red-800 dark:text-red-200">
+  <div class="notice notice-danger">
     Please correct the errors below.
   </div>
   {% endif %}
@@ -23,7 +23,7 @@
     <div>
       <label for="id_title" class="block text-sm font-medium mb-1">Title</label>
       {{ form.title }}
-      {% if form.title.errors %}<p class="text-red-600 dark:text-red-400 text-sm mt-1">{{ form.title.errors.0 }}</p>{% endif %}
+      {% if form.title.errors %}<p class="text-danger text-sm mt-1">{{ form.title.errors.0 }}</p>{% endif %}
     </div>
     <div>
       <label for="id_title_romanized" class="block text-sm font-medium mb-1">Title (romanized)</label>
@@ -42,13 +42,13 @@
         <label for="id_author_name" class="block text-sm font-medium mb-1">Author name</label>
         <input type="text" name="author_name" id="id_author_name"
                value="{{ form.author_name.value|default:'' }}"
-               class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+               class="input w-full" dir="auto">
       </div>
       <div>
         <label for="id_author_name_romanized" class="block text-sm font-medium mb-1">Author name (romanized)</label>
         <input type="text" name="author_name_romanized" id="id_author_name_romanized"
                value="{{ form.author_name_romanized.value|default:'' }}"
-               class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+               class="input w-full">
       </div>
     </div>
   </fieldset>
@@ -74,13 +74,13 @@
         <label for="id_publisher_name" class="block text-sm font-medium mb-1">Publisher</label>
         <input type="text" name="publisher_name" id="id_publisher_name"
                value="{{ form.publisher_name.value|default:'' }}"
-               class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+               class="input w-full" dir="auto">
       </div>
       <div>
         <label for="id_publisher_place" class="block text-sm font-medium mb-1">Publisher location</label>
         <input type="text" name="publisher_place" id="id_publisher_place"
                value="{{ form.publisher_place.value|default:'' }}"
-               class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+               class="input w-full">
       </div>
     </div>
     <div x-data="languageSearch('{{ form.language.value|default:''|escapejs }}', '{{ form.language.value|default:''|language_name|escapejs }}')" class="relative">
@@ -96,17 +96,17 @@
              @keydown.arrow-up.prevent="highlightPrev()"
              @keydown.enter.prevent="selectHighlighted()"
              :placeholder="selected ? selected : 'Type to search (e.g. heb, Hebrew, Aramaic)'"
-             class="w-full sm:w-64 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+             class="input w-full sm:w-64"
              autocomplete="off">
       <div x-show="open && results.length > 0" x-cloak
-           class="absolute z-10 mt-1 w-full sm:w-64 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-md max-h-48 overflow-y-auto">
+           class="absolute z-10 mt-1 w-full sm:w-64 bg-surface border border-line rounded-control shadow-overlay max-h-48 overflow-y-auto">
         <template x-for="(result, index) in results" :key="result.code">
           <button type="button"
                   @click="selectResult(result)"
                   @mouseenter="highlight = index"
-                  :class="{'bg-blue-50 dark:bg-blue-900/30': highlight === index}"
-                  class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800">
-            <span class="font-mono text-xs text-gray-500 dark:text-gray-300 mr-2" x-text="result.code"></span>
+                  :class="{'bg-selected': highlight === index}"
+                  class="block w-full text-left px-3 py-2 text-sm hover:bg-hover">
+            <span class="font-mono text-xs text-muted mr-2" x-text="result.code"></span>
             <span x-text="result.name"></span>
           </button>
         </template>
@@ -158,7 +158,7 @@
       <label for="id_location_label" class="block text-sm font-medium mb-1">Physical location</label>
       <input type="text" name="location_label" id="id_location_label"
              value="{{ form.location_label.value|default:'' }}"
-             class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+             class="input w-full"
              placeholder="e.g. Floor 1, Room B, Shelf 4a">
     </div>
   </fieldset>
@@ -174,33 +174,33 @@
     <div>
       <label for="id_provenance" class="block text-sm font-medium mb-1">Ownership history</label>
       {{ form.provenance }}
-      <p class="text-sm text-gray-500 dark:text-gray-300 mt-1">{{ form.provenance.help_text }}</p>
+      <p class="text-sm text-muted mt-1">{{ form.provenance.help_text }}</p>
     </div>
     <div>
       <label for="id_bookplate_text" class="block text-sm font-medium mb-1">Bookplate</label>
       {{ form.bookplate_text }}
-      <p class="text-sm text-gray-500 dark:text-gray-300 mt-1">{{ form.bookplate_text.help_text }}</p>
+      <p class="text-sm text-muted mt-1">{{ form.bookplate_text.help_text }}</p>
     </div>
     <div>
       <label for="id_dedication_text" class="block text-sm font-medium mb-1">Dedication</label>
       {{ form.dedication_text }}
-      <p class="text-sm text-gray-500 dark:text-gray-300 mt-1">{{ form.dedication_text.help_text }}</p>
+      <p class="text-sm text-muted mt-1">{{ form.dedication_text.help_text }}</p>
     </div>
     <div>
       <label for="id_stamp_text" class="block text-sm font-medium mb-1">Stamp</label>
       {{ form.stamp_text }}
-      <p class="text-sm text-gray-500 dark:text-gray-300 mt-1">{{ form.stamp_text.help_text }}</p>
+      <p class="text-sm text-muted mt-1">{{ form.stamp_text.help_text }}</p>
     </div>
   </fieldset>
 
   <div class="flex gap-4 pt-4">
     <button type="submit"
-            class="px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+            class="btn btn-primary">
       {% if record %}Save changes{% else %}Add record{% endif %}
     </button>
     {% if record %}
     <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
-       class="px-6 py-2 min-h-[44px] inline-flex items-center border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+       class="btn btn-secondary">
       Cancel
     </a>
     {% endif %}

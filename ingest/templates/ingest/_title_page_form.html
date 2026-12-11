@@ -8,7 +8,7 @@
 
   <div>
     <label for="image-input"
-           class="inline-flex items-center gap-2 px-6 py-2 min-h-[44px] bg-green-600 text-white rounded cursor-pointer hover:bg-green-700 focus-within:ring-2 focus-within:ring-green-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-gray-900">
+           class="btn btn-primary gap-2">
       <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h2l2-2h6l2 2h2a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
         <circle cx="12" cy="13" r="3.5"/>
@@ -25,22 +25,22 @@
 
   <p id="capture-error"
      role="alert"
-     class="hidden text-red-600 dark:text-red-400 text-sm"></p>
+     class="hidden text-danger text-sm"></p>
 
   <div id="preview-container" class="hidden">
-    <img id="preview-image" class="max-w-sm rounded border border-gray-200 dark:border-gray-700" alt="Preview of selected title page image">
+    <img id="preview-image" class="max-w-sm rounded-control border border-line" alt="Preview of selected title page image">
   </div>
 
   <button type="submit"
           id="upload-btn"
           disabled
-          class="px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+          class="btn btn-primary">
     Upload
   </button>
 
   <div id="upload-spinner" class="htmx-indicator mt-2">
-    <div class="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300 p-3 bg-gray-50 dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-      <svg class="animate-spin h-5 w-5 text-blue-600 dark:text-blue-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+    <div class="flex items-center gap-3 text-sm text-muted p-3 bg-subtle rounded-control border border-line">
+      <svg class="animate-spin h-5 w-5 text-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
       </svg>

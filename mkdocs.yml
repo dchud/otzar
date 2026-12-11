@@ -43,6 +43,7 @@ nav:
   - Administration: administration.md
   - Deployment: deployment.md
   - Development: development.md
+  - Design system: design-system.md
   - MARC in practice: marc-in-practice.md
   - Cataloging practice study:
     - Overview: practice-study/index.md

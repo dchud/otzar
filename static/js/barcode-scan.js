@@ -53,10 +53,8 @@
   function setStatus(msg, isWarning) {
     if (!statusEl) return;
     statusEl.textContent = msg;
-    statusEl.classList.toggle("text-amber-600", !!isWarning);
-    statusEl.classList.toggle("dark:text-amber-400", !!isWarning);
-    statusEl.classList.toggle("text-gray-600", !isWarning);
-    statusEl.classList.toggle("dark:text-gray-400", !isWarning);
+    statusEl.classList.toggle("text-warning", !!isWarning);
+    statusEl.classList.toggle("text-muted", !isWarning);
   }
 
   function flashSuccess() {

@@ -1,5 +1,5 @@
 {% load bidi language_names %}
-<div class="border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-3"
+<div class="border border-line rounded-panel p-4 space-y-3"
      x-data="{ open: null }"
      id="scan-{{ scan.pk }}">
 
@@ -7,19 +7,14 @@
   <div class="flex items-start justify-between gap-4">
     <div class="flex-1 min-w-0">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="inline-block text-xs px-2 py-0.5 rounded
-                     {% if scan.scan_type == 'isbn' %}
-                     bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200
-                     {% else %}
-                     bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200
-                     {% endif %}">
+        <span class="badge">
           {{ scan.get_scan_type_display }}
         </span>
-        <span class="text-xs text-gray-500 dark:text-gray-300">
+        <span class="text-xs text-muted">
           {{ scan.created_at|timesince }} ago{% if scan.scanned_by %} &middot; scanned by {{ scan.scanned_by.username }}{% endif %}
         </span>
         {% if scan.is_long_pending %}
-        <span class="inline-block text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+        <span class="badge badge-warning">
           Long pending
         </span>
         {% endif %}
@@ -40,7 +35,7 @@
       {% csrf_token %}
       {% if show_old_only %}<input type="hidden" name="age" value="old">{% endif %}
       <button type="submit" aria-describedby="discard-retention"
-              class="text-sm px-3 py-1 min-h-[44px] border border-red-300 dark:border-red-600 text-red-700 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-900/20 focus:outline-none focus:ring-2 focus:ring-red-500">
+              class="btn btn-danger">
         Discard
       </button>
     </form>
@@ -48,13 +43,13 @@
 
   {% if scan.ocr_output %}
   <details class="text-sm">
-    <summary class="cursor-pointer text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded">
+    <summary class="cursor-pointer text-muted rounded-control">
       Text read from the photo
     </summary>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 mt-2">
       {% for key, value in scan.ocr_output.items %}
       {% if value %}
-      <dt class="text-gray-500 dark:text-gray-300">{{ key }}</dt>
+      <dt class="text-muted">{{ key }}</dt>
       <dd>{{ value|bdi }}</dd>
       {% endif %}
       {% endfor %}
@@ -69,15 +64,15 @@
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <caption class="sr-only">Records matching this scan</caption>
-        <thead class="text-xs text-gray-500 dark:text-gray-400 uppercase">
-          <tr class="border-b border-gray-200 dark:border-gray-700">
+        <thead class="text-xs text-muted uppercase">
+          <tr class="border-b border-line">
             {% include "ingest/_candidate_headings.html" %}
           </tr>
         </thead>
         <tbody>
           {% for item in scan.candidates %}
           <tr id="scan-{{ scan.pk }}-row-{{ forloop.counter0 }}"
-              class="border-b border-gray-100 dark:border-gray-800 align-top cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50"
+              class="border-b border-line align-top cursor-pointer hover:bg-hover"
               @click="open = open === {{ forloop.counter0 }} ? null : {{ forloop.counter0 }}">
             {% include "ingest/_candidate_row.html" with item=item counter=forloop.counter %}
             <td class="py-2 text-right">
@@ -86,7 +81,7 @@
                       aria-expanded="false"
                       x-bind:aria-expanded="(open === {{ forloop.counter0 }}).toString()"
                       aria-controls="scan-{{ scan.pk }}-candidate-{{ forloop.counter0 }}"
-                      class="text-sm px-3 py-1 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                      class="btn btn-secondary">
                 <span x-text="open === {{ forloop.counter0 }} ? 'Close' : 'Details'">Details</span>
               </button>
             </td>
@@ -97,67 +92,67 @@
           Alpine takes over the row.{% endcomment %}
           <tr id="scan-{{ scan.pk }}-candidate-{{ forloop.counter0 }}"
               x-show="open === {{ forloop.counter0 }}" style="display: none"
-              class="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40">
+              class="border-b border-line bg-subtle">
             <td colspan="8" class="p-4">
               <div class="grid gap-x-8 gap-y-2 sm:grid-cols-2">
                 <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
-                  <dt class="text-gray-500 dark:text-gray-400">Title</dt>
+                  <dt class="text-muted">Title</dt>
                   <dd>{{ item.data.title|default:"—"|bdi }}</dd>
                   {% if item.data.title_alternate %}
-                  <dt class="text-gray-500 dark:text-gray-400">Also titled</dt>
+                  <dt class="text-muted">Also titled</dt>
                   <dd>{{ item.data.title_alternate|bdi }}</dd>
                   {% endif %}
-                  <dt class="text-gray-500 dark:text-gray-400">Author</dt>
+                  <dt class="text-muted">Author</dt>
                   <dd>{{ item.data.author|default:"—"|bdi }}</dd>
                   {% if item.data.additional_authors %}
-                  <dt class="text-gray-500 dark:text-gray-400">Also by</dt>
+                  <dt class="text-muted">Also by</dt>
                   <dd>{% for name in item.data.additional_authors %}{{ name|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
                   {% endif %}
-                  <dt class="text-gray-500 dark:text-gray-400">Date</dt>
+                  <dt class="text-muted">Date</dt>
                   <dd>{{ item.data.date|default:"—"|bdi }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Publisher</dt>
+                  <dt class="text-muted">Publisher</dt>
                   <dd>{{ item.data.publisher|default:"—"|bdi }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Place</dt>
+                  <dt class="text-muted">Place</dt>
                   <dd>{{ item.data.place|default:"—"|bdi }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Language</dt>
+                  <dt class="text-muted">Language</dt>
                   <dd>{% if item.data.language %}{{ item.data.language|language_name }}{% else %}—{% endif %}</dd>
                 </dl>
 
                 <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
-                  <dt class="text-gray-500 dark:text-gray-400">Series</dt>
+                  <dt class="text-muted">Series</dt>
                   <dd>
                     {% if item.data.series_title %}
                       {{ item.data.series_title|bdi }}{% if item.data.series_volume %}, vol. {{ item.data.series_volume|bdi }}{% endif %}
                     {% else %}—{% endif %}
                   </dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Subjects</dt>
+                  <dt class="text-muted">Subjects</dt>
                   <dd>
                     {% if item.data.subjects %}{% for heading in item.data.subjects %}{{ heading|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}—{% endif %}
                   </dd>
-                  <dt class="text-gray-500 dark:text-gray-400">ISBN</dt>
+                  <dt class="text-muted">ISBN</dt>
                   <dd>{{ item.data.isbn|default:"—" }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">LCCN</dt>
+                  <dt class="text-muted">LCCN</dt>
                   <dd>{{ item.data.lccn|default:"—" }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">OCLC</dt>
+                  <dt class="text-muted">OCLC</dt>
                   <dd>{{ item.data.oclc|default:"—" }}</dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Class.</dt>
+                  <dt class="text-muted">Class.</dt>
                   <dd>
                     {% if item.data.lc_classification %}LC {{ item.data.lc_classification }}{% endif %}
                     {% if item.data.dewey_classification %}<span class="ml-2">DDC {{ item.data.dewey_classification }}</span>{% endif %}
                     {% if not item.data.lc_classification and not item.data.dewey_classification %}—{% endif %}
                   </dd>
-                  <dt class="text-gray-500 dark:text-gray-400">Source</dt>
+                  <dt class="text-muted">Source</dt>
                   <dd>{{ item.data.source_catalog|default:"—" }}</dd>
                 </dl>
               </div>
 
-              <div class="flex flex-wrap items-center gap-3 mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
+              <div class="flex flex-wrap items-center gap-3 mt-4 pt-3 border-t border-line">
                 <form method="post" action="{% url 'confirm_scan' scan.pk %}">
                   {% csrf_token %}
                   <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
                   {% if show_old_only %}<input type="hidden" name="age" value="old">{% endif %}
                   <button type="submit"
-                          class="text-sm px-4 py-1 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
+                          class="btn btn-primary">
                     Confirm
                   </button>
                 </form>
@@ -167,12 +162,12 @@
                   <input type="hidden" name="scan_id" value="{{ scan.pk }}">
                   <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
                   <button type="submit"
-                          class="text-sm px-4 py-1 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                          class="btn btn-secondary">
                     See full record
                   </button>
                 </form>
 
-                <p class="text-xs text-gray-500 dark:text-gray-300">
+                <p class="text-xs text-muted">
                   Confirm catalogs this record now. See full record opens the review page,
                   where a physical location and notes can be added first.
                 </p>
@@ -185,7 +180,7 @@
     </div>
 
     {% else %}
-    <div class="rounded border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 space-y-3">
+    <div class="rounded-control border border-warning-line bg-warning-soft p-3 space-y-3">
       <p class="text-sm">
         <span class="font-medium">No matching records found.</span>
         The catalogs returned nothing for this scan.
@@ -200,7 +195,7 @@
         <input type="hidden" name="isbn" value="{{ scan.isbn }}">
         <input type="hidden" name="scan_id" value="{{ scan.pk }}">
         <button type="submit"
-                class="text-sm px-4 py-1 min-h-[44px] border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 rounded hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                class="btn btn-secondary">
           Search again
         </button>
       </form>
@@ -222,13 +217,13 @@
         <input type="hidden" name="title_romanized" value="{{ scan.ocr_output.title_romanized|default:'' }}">
         <input type="hidden" name="author_romanized" value="{{ scan.ocr_output.author_romanized|default:'' }}">
         <button type="submit"
-                class="text-sm px-4 py-1 min-h-[44px] border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 rounded hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                class="btn btn-secondary">
           Search again
         </button>
       </form>
       {% endif %}
 
-      <p class="text-xs text-gray-600 dark:text-gray-300">
+      <p class="text-xs text-muted">
         Searching again queries the catalogs with the same details and replaces
         this panel with whatever comes back. Discard removes the scan.
       </p>

@@ -1,6 +1,6 @@
-<div class="border-2 border-blue-300 dark:border-blue-700 rounded p-4 space-y-4 bg-blue-50/30 dark:bg-blue-900/10">
+<div class="border-2 border-accent rounded-control p-4 space-y-4">
   {% if ocr_failed %}
-  <div class="rounded border border-red-300 dark:border-red-700 bg-red-50/50 dark:bg-red-900/20 p-3 text-sm text-red-700 dark:text-red-300"
+  <div class="notice notice-danger"
        role="alert">
     This re-run did not produce a new reading. Showing the previous
     extraction below.
@@ -10,11 +10,11 @@
     <div class="min-w-0">
       <h2 class="text-lg font-medium">Extracted metadata</h2>
       {% if scan %}
-      <p class="text-xs text-gray-500 dark:text-gray-400">
+      <p class="text-xs text-muted">
         From scan #{{ scan.id }} &middot; uploaded {{ scan.created_at|timesince }} ago
       </p>
       {% endif %}
-      <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+      <p class="text-sm text-muted mt-1">
         Review and correct the fields against the photo on the left, then search library catalogs for matching records.
       </p>
     </div>
@@ -26,7 +26,7 @@
               hx-swap="innerHTML"
               hx-disabled-elt="this"
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-              class="inline-flex items-center justify-center text-sm px-3 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              class="btn btn-secondary"
               title="Discard this metadata and run OCR on the same image again">
         <span class="btn-idle">Re-run OCR</span>
         <span class="btn-busy items-center gap-2">
@@ -40,7 +40,7 @@
               hx-swap="innerHTML"
               hx-confirm="Discard this image and metadata? You'll need to take a new photo."
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-              class="text-sm px-3 py-2 min-h-[44px] border border-red-300 dark:border-red-600 text-red-700 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-900/20 focus:outline-none focus:ring-2 focus:ring-red-500"
+              class="btn btn-danger"
               title="Delete this scan and start over">
         Discard
       </button>
@@ -53,9 +53,9 @@
     <div class="sm:sticky sm:top-4 sm:self-start">
       <a href="{{ scan.image.url }}" target="_blank" rel="noopener" title="Open full-size image">
         <img src="{{ scan.image.url }}" alt="Source title page being edited"
-             class="w-full max-h-[28rem] object-contain rounded border-2 border-blue-300 dark:border-blue-700 bg-white">
+             class="w-full max-h-[28rem] object-contain rounded-control border-2 border-accent bg-surface">
       </a>
-      <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 text-center">Source photo</p>
+      <p class="text-xs text-muted mt-1 text-center">Source photo</p>
     </div>
     {% endif %}
 
@@ -78,56 +78,56 @@
           <label for="ocr-title" class="block text-sm font-medium mb-1">Title</label>
           <input type="text" id="ocr-title" name="title"
                  value="{{ metadata.title|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+                 class="input w-full" dir="auto">
         </div>
 
         <div>
           <label for="ocr-title-romanized" class="block text-sm font-medium mb-1">Title (romanized)</label>
           <input type="text" id="ocr-title-romanized" name="title_romanized"
                  value="{{ metadata.title_romanized|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                 class="input w-full">
         </div>
 
         <div>
           <label for="ocr-subtitle" class="block text-sm font-medium mb-1">Subtitle</label>
           <input type="text" id="ocr-subtitle" name="subtitle"
                  value="{{ metadata.subtitle|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+                 class="input w-full" dir="auto">
         </div>
 
         <div>
           <label for="ocr-author" class="block text-sm font-medium mb-1">Author</label>
           <input type="text" id="ocr-author" name="author"
                  value="{{ metadata.author|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+                 class="input w-full" dir="auto">
         </div>
 
         <div>
           <label for="ocr-author-romanized" class="block text-sm font-medium mb-1">Author (romanized)</label>
           <input type="text" id="ocr-author-romanized" name="author_romanized"
                  value="{{ metadata.author_romanized|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                 class="input w-full">
         </div>
 
         <div>
           <label for="ocr-publisher" class="block text-sm font-medium mb-1">Publisher</label>
           <input type="text" id="ocr-publisher" name="publisher"
                  value="{{ metadata.publisher|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+                 class="input w-full" dir="auto">
         </div>
 
         <div>
           <label for="ocr-place" class="block text-sm font-medium mb-1">Place</label>
           <input type="text" id="ocr-place" name="place"
                  value="{{ metadata.place|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="auto">
+                 class="input w-full" dir="auto">
         </div>
 
         <div>
           <label for="ocr-date" class="block text-sm font-medium mb-1">Date</label>
           <input type="text" id="ocr-date" name="date"
                  value="{{ metadata.date|default:'' }}"
-                 class="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                 class="input w-full">
         </div>
       </div>
 
@@ -139,14 +139,14 @@
          what will be queried, and counts real elapsed seconds.{% endcomment %}
       <div id="search-controls" class="flex items-center gap-4 pt-2 flex-wrap">
         <button type="submit"
-                class="inline-flex items-center justify-center px-6 py-2 min-h-[44px] bg-blue-600 text-white rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 disabled:opacity-50 disabled:cursor-not-allowed">
+                class="btn btn-primary">
           <span class="btn-idle">Search catalogs</span>
           <span class="btn-busy items-center gap-2">
             <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             Searching...
           </span>
         </button>
-        <span class="htmx-indicator text-sm text-gray-600 dark:text-gray-300" aria-live="polite">
+        <span class="htmx-indicator text-sm text-muted" aria-live="polite">
           Querying NLI, then Library of Congress<span data-search-elapsed></span>
         </span>
       </div>
