@@ -288,6 +288,15 @@ STAGING_SWEEP_PING_URL = os.environ.get("STAGING_SWEEP_PING_URL", "").strip()
 
 TAILWIND_CLI_SRC_CSS = "assets/input.css"
 TAILWIND_CLI_DIST_CSS = "css/tailwind.css"
+# Pinned so every build compiles the stylesheet with the same Tailwind
+# release. Left unset, django-tailwind-cli looks up the newest release
+# on GitHub at build time and, when that lookup fails, falls back to an
+# older default of its own, so the stylesheet could change with nothing
+# changed here. Dependabot cannot raise it, since the CLI is not a
+# Python dependency: raise it by hand after reading the release notes,
+# and compare the stylesheet built before and after. CI caches the CLI
+# under a key taken from this file.
+TAILWIND_CLI_VERSION = "4.3.5"
 
 AUTHENTICATION_BACKENDS = [
     # First, so a locked-out username and address are refused before
