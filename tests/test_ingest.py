@@ -192,7 +192,9 @@ class TestIngestModeNav:
         self, client_logged_in, url, label
     ):
         response = client_logged_in.get(url)
-        body = response.content.decode()
+        page = response.content.decode()
+        # The ingest bar's own marking, not the site navigation's.
+        body = page[page.index('id="ingest-mode-nav"') :]
 
         marker = 'aria-current="page"'
         assert marker in body

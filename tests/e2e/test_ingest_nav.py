@@ -2,9 +2,7 @@
 
 Cataloguing is item-by-item and the route changes with the book, so
 the three ways in belong on every ingest page rather than only on
-/ingest/. On a phone this is not a convenience: base.html hides the
-site nav below the sm breakpoint, so a phone that landed on a scan
-page previously had no navigation at all.
+/ingest/.
 """
 
 import pytest

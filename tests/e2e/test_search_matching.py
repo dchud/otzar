@@ -48,8 +48,9 @@ class TestSearchMatching:
         self, page, live_server, matching_records
     ):
         page.goto(live_server.url)
-        page.fill('main input[name="q"]', "כוזרי")
-        page.click('button[type="submit"]')
+        main = page.get_by_role("main")
+        main.get_by_label("Search the catalog").fill("כוזרי")
+        main.get_by_role("button", name="Search").click()
         expect(page.locator("text=ספר הכוזרי")).to_be_visible()
 
     def test_the_whole_word_is_listed_first(

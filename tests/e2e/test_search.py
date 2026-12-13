@@ -12,8 +12,9 @@ class TestCatalogSearch:
 
     def test_search_from_home(self, page, live_server, sample_record):
         page.goto(live_server.url)
-        page.fill('main input[name="q"]', "social life")
-        page.click('button[type="submit"]')
+        main = page.get_by_role("main")
+        main.get_by_label("Search the catalog").fill("social life")
+        main.get_by_role("button", name="Search").click()
         expect(
             page.locator("text=The social life of information")
         ).to_be_visible()

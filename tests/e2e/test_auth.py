@@ -4,7 +4,7 @@ import pytest
 from django.core.signing import TimestampSigner
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import login
+from tests.e2e.conftest import log_out, login, open_account_menu
 
 
 @pytest.mark.django_db(transaction=True)
@@ -18,13 +18,29 @@ class TestAuth:
 
     def test_login_works(self, page, live_server, staff_user):
         login(page, live_server)
-        # Should be on home page
-        expect(page.locator("text=testadmin")).to_be_visible()
-        expect(page.locator("text=Log out")).to_be_visible()
+        # Should be on home page, signed in
+        account = page.get_by_role("button", name="Account")
+        expect(account).to_contain_text("testadmin")
+        open_account_menu(page)
+        expect(page.get_by_role("button", name="Log out")).to_be_visible()
 
     def test_admin_link_visible_for_staff(self, page, live_server, staff_user):
         login(page, live_server)
-        expect(page.locator('a[href="/admin/"]')).to_be_visible()
+        open_account_menu(page)
+        expect(page.get_by_role("link", name="Admin")).to_be_visible()
+
+    def test_admin_link_absent_for_a_cataloger(
+        self, page, live_server, django_user_model
+    ):
+        django_user_model.objects.create_user(
+            username="cataloger", password="cat-pass-4821"
+        )
+        login(page, live_server, "cataloger", "cat-pass-4821")
+        open_account_menu(page)
+        expect(
+            page.get_by_role("link", name="Change password")
+        ).to_be_visible()
+        expect(page.get_by_role("link", name="Admin")).to_have_count(0)
 
     def test_ingest_accessible_after_login(
         self, page, live_server, staff_user
@@ -35,9 +51,9 @@ class TestAuth:
 
     def test_logout(self, page, live_server, staff_user):
         login(page, live_server)
-        page.click('button:text("Log out")')
-        page.wait_for_load_state("networkidle")
-        expect(page.locator("text=Log in")).to_be_visible()
+        log_out(page)
+        expect(page.get_by_role("link", name="Log in")).to_be_visible()
+        expect(page.get_by_role("button", name="Account")).to_have_count(0)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -79,7 +95,7 @@ class TestLoginThrottle:
         self._try(page, live_server, "second", "second-pass-123")
 
         expect(page).to_have_url(f"{live_server.url}/")
-        expect(page.get_by_role("button", name="Log out")).to_be_visible()
+        expect(page.get_by_role("button", name="Account")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -92,7 +108,8 @@ class TestPasswordChange:
         )
         login(page, live_server, "cataloger", "old-pass-4821")
 
-        page.get_by_role("link", name="cataloger").click()
+        open_account_menu(page)
+        page.get_by_role("link", name="Change password").click()
         page.get_by_label("Old password").fill("old-pass-4821")
         page.get_by_label("New password", exact=True).fill("new-pass-7395")
         page.get_by_label("New password confirmation").fill("new-pass-7395")
@@ -101,9 +118,9 @@ class TestPasswordChange:
             page.get_by_role("heading", name="Password changed")
         ).to_be_visible()
 
-        page.get_by_role("button", name="Log out").click()
+        log_out(page)
         login(page, live_server, "cataloger", "new-pass-7395")
-        expect(page.get_by_role("button", name="Log out")).to_be_visible()
+        expect(page.get_by_role("button", name="Account")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -120,7 +137,7 @@ class TestSitePasswordGate:
         page.get_by_label("Username").fill("testadmin")
         page.get_by_label("Password").fill("testpass123")
         page.get_by_role("button", name="Log in").click()
-        expect(page.get_by_role("button", name="Log out")).to_be_visible()
+        expect(page.get_by_role("button", name="Account")).to_be_visible()
 
     def test_gate_stays_open_across_logout(
         self, page, live_server, staff_user
@@ -137,7 +154,7 @@ class TestSitePasswordGate:
         self._log_in(page)
         expect(page).to_have_url(f"{live_server.url}/ingest/")
 
-        page.get_by_role("button", name="Log out").click()
+        log_out(page)
         expect(page.get_by_role("link", name="Log in")).to_be_visible()
 
         page.get_by_role("link", name="Log in").click()

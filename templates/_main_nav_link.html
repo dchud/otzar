@@ -1,0 +1,26 @@
+{% comment %}
+  One link of the main navigation: in the header, or with `bar` in the
+  phone's bottom bar, where it carries an icon above its label.
+
+  The link to the section the page belongs to carries aria-current:
+  "page" when it is that section's own page, "true" on any other page
+  in the section. `count`, given for the queue, is the number of scans
+  waiting; the badge is left out at zero, and the link's name says
+  how many are waiting.
+{% endcomment %}
+<a href="{{ href }}" class="{% if bar %}nav-bar-link{% else %}nav-link{% endif %}"{% if count %} aria-label="{{ label }}, {{ count }} waiting"{% endif %}{% if nav_section == section %} aria-current="{% if request.path == href %}page{% else %}true{% endif %}"{% endif %}>
+  {% if bar %}
+  <span class="relative inline-flex">
+    <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      {% if section == "search" %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
+      {% elif section == "browse" %}<path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.2 15.5-3.8 1z"/>
+      {% elif section == "add" %}<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>
+      {% else %}<path d="M4 6h16M4 12h16M4 18h10"/>{% endif %}
+    </svg>
+    {% if count %}<span class="count absolute -top-1.5 start-4">{{ count }}</span>{% endif %}
+  </span>
+  {{ label }}
+  {% else %}
+  {{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}
+  {% endif %}
+</a>
