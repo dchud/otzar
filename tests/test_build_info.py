@@ -3,6 +3,7 @@
 import subprocess
 
 import pytest
+from django.test import RequestFactory
 
 from otzar import build_info
 from otzar.context_processors import site_chrome
@@ -142,7 +143,7 @@ def test_an_invalid_git_commit_falls_back_to_the_checkout(repo):
 def test_context_carries_the_repository_url(settings):
     settings.BUILD_INFO = None
 
-    context = site_chrome(request=None)
+    context = site_chrome(RequestFactory().get("/"))
 
     assert context["github_url"] == "https://github.com/dchud/otzar"
     assert context["build_info"] is None
@@ -151,4 +152,5 @@ def test_context_carries_the_repository_url(settings):
 def test_context_carries_the_build_resolved_at_startup(settings):
     settings.BUILD_INFO = build_info.BuildInfo(commit="abc1234")
 
-    assert site_chrome(request=None)["build_info"].commit == "abc1234"
+    request = RequestFactory().get("/")
+    assert site_chrome(request)["build_info"].commit == "abc1234"

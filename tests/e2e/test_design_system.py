@@ -118,7 +118,7 @@ class TestFocus:
         self, page, live_server
     ):
         page.goto(live_server.url)
-        nav = page.get_by_role("navigation", name="Main navigation")
+        nav = page.get_by_role("navigation", name="Main")
         browse = nav.get_by_role("link", name="Browse", exact=True)
         for _ in range(10):
             page.keyboard.press("Tab")

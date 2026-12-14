@@ -1,12 +1,13 @@
 {% load static %}
 {% load static_version %}
+{% load ingest_extras %}
 <!DOCTYPE html>
 <html lang="en" x-data="{ darkMode: localStorage.getItem('darkMode') === 'true' || (!localStorage.getItem('darkMode') && window.matchMedia('(prefers-color-scheme: dark)').matches) }"
       x-init="$watch('darkMode', val => localStorage.setItem('darkMode', val))"
       :class="{ 'dark': darkMode }">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}otzar{% endblock %}</title>
   <link rel="stylesheet" href="{% versioned_static 'css/tailwind.css' %}">
   {% comment %}
@@ -28,77 +29,93 @@
   <script src="{% static 'vendor/htmx-2.0.4.min.js' %}" defer></script>
   <script src="{% static 'vendor/alpine-3.14.8.min.js' %}" defer></script>
 </head>
-<body class="min-h-screen bg-surface text-ink font-sans">
+<body class="min-h-screen bg-surface text-ink font-sans pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
   <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:text-ink">Skip to content</a>
 
-  <header class="border-b border-line">
-    <nav class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" aria-label="Main navigation">
-      <div class="flex h-16 items-center justify-between">
-        <div class="flex items-center gap-6">
-          <a href="/" class="text-lg font-semibold min-h-[44px] min-w-[44px] inline-flex items-center">otzar</a>
-          <div class="hidden sm:flex items-center gap-4 text-sm">
-            <a href="/" class="hover:underline min-h-[44px] inline-flex items-center">Home</a>
-            <a href="/browse/" class="hover:underline min-h-[44px] inline-flex items-center">Browse</a>
-            <a href="/search/" class="hover:underline min-h-[44px] inline-flex items-center">Search</a>
-            {% if user.is_authenticated %}
-            <a href="/ingest/" class="hover:underline min-h-[44px] inline-flex items-center">Ingest</a>
+  {% comment %}
+    The same header on every page: the site name, the search box, the
+    main navigation and the account controls. From md up the navigation
+    sits in the header; below md it moves to a bar fixed to the bottom
+    of the screen, where a thumb reaches it, and the header keeps only
+    the name, the search box and the account controls. The body's
+    bottom padding below md keeps the end of every page clear of that
+    bar.
+  {% endcomment %}
+  {% if user.is_authenticated %}{% pending_scan_count as queue_count %}{% endif %}
+  <header class="border-b border-line bg-surface">
+    <div class="flex items-center gap-2 sm:gap-4 px-3 sm:px-5 py-2.5">
+      <a href="/" class="text-xl font-semibold min-h-[44px] inline-flex items-center">otzar</a>
+      <form method="get" action="{% url 'catalog_search' %}" role="search" aria-label="Site search"
+            class="flex min-w-0 flex-1 gap-2 md:max-w-xl">
+        <label for="nav-search-input" class="sr-only">Search the catalog</label>
+        <input type="search" name="q" id="nav-search-input"
+               placeholder="Search the catalog"
+               dir="auto"
+               class="input min-w-0 flex-1">
+        <button type="submit" class="btn btn-primary hidden lg:inline-flex">Search</button>
+      </form>
+      <nav aria-label="Main" class="hidden md:flex items-center gap-1 ms-auto">
+        {% url 'catalog_search' as search_url %}{% url 'browse-index' as browse_url %}
+        {% include "_main_nav_link.html" with section="search" href=search_url label="Search" %}
+        {% include "_main_nav_link.html" with section="browse" href=browse_url label="Browse" %}
+        {% if user.is_authenticated %}
+        {% url 'isbn_scan' as add_url %}{% url 'review_queue' as queue_url %}
+        {% include "_main_nav_link.html" with section="add" href=add_url label="Add books" %}
+        {% include "_main_nav_link.html" with section="queue" href=queue_url label="Queue" count=queue_count %}
+        {% endif %}
+      </nav>
+      <div class="flex items-center gap-1 ms-auto md:ms-0">
+        <button @click="darkMode = !darkMode"
+                class="p-2 rounded-control hover:bg-hover min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+                aria-label="Toggle dark mode">
+          <span x-show="!darkMode">&#9790;</span>
+          <span x-show="darkMode">&#9788;</span>
+        </button>
+        {% if user.is_authenticated %}
+        {% comment %}
+          The account's pages and actions sit behind one control, which
+          keeps the header to one row down to a 320px phone. Its name is
+          "Account" at every width; from lg the username is shown too.
+        {% endcomment %}
+        <div class="relative" x-data="{ open: false }"
+             @keydown.escape.window="open = false" @click.outside="open = false">
+          <button type="button" @click="open = !open"
+                  aria-expanded="false" :aria-expanded="open.toString()" aria-controls="account-menu"
+                  class="px-2 rounded-control hover:bg-hover min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-2 text-sm">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>
+            </svg>
+            <span class="sr-only">Account</span>
+            <span class="hidden lg:inline">{{ user.username }}</span>
+          </button>
+          <div id="account-menu" x-show="open" x-cloak
+               class="absolute end-0 top-full z-40 mt-1 w-56 rounded-panel border border-line bg-surface py-1 shadow-overlay">
+            <p class="px-4 py-2 text-xs text-muted">Signed in as <b class="text-ink">{{ user.username }}</b></p>
+            <a href="{% url 'password_change' %}" class="menu-item">Change password</a>
+            {% if user.is_staff %}
+            <a href="/admin/" class="menu-item">Admin</a>
             {% endif %}
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="menu-item">Log out</button>
+            </form>
           </div>
         </div>
-        <div class="flex items-center gap-4 text-sm">
-          <a href="{{ github_url }}" target="_blank" rel="noopener"
-             class="p-2 rounded-control hover:bg-hover min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
-             aria-label="otzar on GitHub, opens in a new tab">
-            <svg viewBox="0 0 16 16" class="h-5 w-5" fill="currentColor" aria-hidden="true" focusable="false">
-              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
-            </svg>
-          </a>
-          <button @click="darkMode = !darkMode"
-                  class="p-2 rounded-control hover:bg-hover min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
-                  aria-label="Toggle dark mode">
-            <span x-show="!darkMode">&#9790;</span>
-            <span x-show="darkMode">&#9788;</span>
-          </button>
-          {% if user.is_authenticated %}
-          {% if user.is_staff %}
-          <a href="/admin/" class="hover:underline min-h-[44px] inline-flex items-center">Admin</a>
-          {% endif %}
-          {% comment %}
-            The username links to the password change page. Below `sm`
-            the row has no room to spare, so this is the child that
-            gives way: the page stays reachable at
-            /accounts/password_change/, and a signed-in
-            user still has Admin and Log out to show they are signed
-            in, even without their name spelled out.
-          {% endcomment %}
-          <a href="{% url 'password_change' %}" title="Change password"
-             class="hidden sm:inline-flex hover:underline min-h-[44px] items-center">{{ user.username }}</a>
-          <form method="post" action="{% url 'logout' %}" class="inline">
-            {% csrf_token %}
-            <button type="submit" class="hover:underline min-h-[44px] inline-flex items-center">Log out</button>
-          </form>
-          {% else %}
-          <a href="{% url 'login' %}" class="hover:underline min-h-[44px] inline-flex items-center">Log in</a>
-          {% endif %}
-        </div>
+        {% else %}
+        <a href="{% url 'login' %}" class="px-2 text-sm hover:underline min-h-[44px] inline-flex items-center">Log in</a>
+        {% endif %}
       </div>
-      {% comment %}
-        Its own row at every width, not tucked inside the `hidden
-        sm:flex` block above: those links disappear below `sm` with no
-        menu to collapse behind, and a phone user still needs to reach
-        search from wherever they landed.
-      {% endcomment %}
-      <div class="pb-3">
-        <form method="get" action="{% url 'catalog_search' %}" role="search" aria-label="Site search" class="max-w-sm">
-          <label for="nav-search-input" class="sr-only">Search the catalog</label>
-          <input type="search" name="q" id="nav-search-input"
-                 placeholder="Search the catalog"
-                 dir="auto"
-                 class="input w-full">
-        </form>
-      </div>
-    </nav>
+    </div>
   </header>
+
+  <nav aria-label="Main" class="nav-bar md:hidden">
+    {% include "_main_nav_link.html" with section="search" href=search_url label="Search" bar=True %}
+    {% include "_main_nav_link.html" with section="browse" href=browse_url label="Browse" bar=True %}
+    {% if user.is_authenticated %}
+    {% include "_main_nav_link.html" with section="add" href=add_url label="Add" bar=True %}
+    {% include "_main_nav_link.html" with section="queue" href=queue_url label="Queue" count=queue_count bar=True %}
+    {% endif %}
+  </nav>
 
   <main id="main-content" role="main" class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
     {% block content %}{% endblock %}
@@ -107,6 +124,13 @@
   <footer class="border-t border-line mt-auto">
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 text-sm text-muted flex flex-wrap items-center gap-4">
       <span>otzar</span>
+      <a href="{{ github_url }}" target="_blank" rel="noopener"
+         class="rounded-control hover:bg-hover hover:text-ink min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+         aria-label="otzar on GitHub, opens in a new tab">
+        <svg viewBox="0 0 16 16" class="h-5 w-5" fill="currentColor" aria-hidden="true" focusable="false">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+        </svg>
+      </a>
       {% if build_info %}
       <span class="flex flex-wrap items-center gap-4 text-xs">
         <a href="{{ build_info.commit_url }}" target="_blank" rel="noopener"

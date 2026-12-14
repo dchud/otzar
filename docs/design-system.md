@@ -167,15 +167,20 @@ after them, so a template can still give one a width or a margin.
 | Field     | `input`  | Text fields, selects and text areas. Django form widgets get it from `INPUT_CLASSES` in `ingest/forms.py` |
 | Notice    | `notice` with `notice-danger`, `notice-warning` or `notice-success` | A message about the state of something. Ingest messages use `ingest/templates/ingest/_notice.html` |
 | Badge     | `badge`, or with `badge-success` or `badge-warning` | A short label beside a value. Neutral unless it reports a state |
+| Count     | `count` | A number waiting for someone, such as the scans in the queue: `on-accent` on the accent |
+| Navigation link | `nav-link` | The main navigation in the header. The link to the page's section carries `aria-current` and is `ink` on `subtle` |
+| Navigation bar | `nav-bar` holding `nav-bar-link`s | The main navigation below md, fixed to the bottom of the screen: an icon over each label, the current section in the accent |
+| Menu item | `menu-item` | An entry in a menu that opens from a button, such as the account menu: a link, or a button in a form |
 
 Other components are patterns of utilities, each kept in one template or
 partial:
 
 | Component | Where | Notes |
 |-----------|-------|-------|
-| Page frame | `templates/base.html` | The header with the site name, navigation and search; the main column; the footer |
+| Page frame | `templates/base.html` | The header with the site name, the search box, the main navigation and the account menu; the main column; the footer. Below md the navigation moves to the navigation bar |
+| Main navigation link | `templates/_main_nav_link.html` | One link, in the header or in the navigation bar, with the section marking and the queue's count |
 | Page heading | each page | `h1` in `text-2xl font-semibold` |
-| Link | each page | `text-link hover:underline` inside content; navigation links are `ink` and underline on hover |
+| Link | each page | `text-link hover:underline` inside content; the main navigation uses `nav-link` and `nav-bar-link` |
 | List of entries | the browse pages | `divide-y divide-line`, a title in `font-medium` and its details in `text-sm text-muted` |
 | Record fields | `catalog/templates/catalog/record_detail.html` | A section label above each group of values |
 | Pagination | `catalog/templates/catalog/browse/_pagination.html` | |

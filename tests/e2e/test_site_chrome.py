@@ -54,10 +54,11 @@ def _overflow_offenders(page):
 
 @pytest.mark.django_db(transaction=True)
 class TestRepositoryLink:
-    def test_header_links_to_the_repository(self, page, live_server):
+    def test_the_footer_links_to_the_repository(self, page, live_server):
         page.goto(live_server.url)
 
-        link = page.get_by_role("link", name=REPO_LINK)
+        footer = page.get_by_role("contentinfo")
+        link = footer.get_by_role("link", name=REPO_LINK)
         expect(link).to_have_attribute("href", GITHUB_URL)
         expect(link).to_have_attribute("target", "_blank")
         expect(link).to_have_attribute("rel", "noopener")
@@ -128,9 +129,8 @@ class TestHeaderSearch:
         ).to_be_visible()
 
     def test_search_box_is_reachable_at_phone_width(self, page, live_server):
-        """base.html hides the Home/Browse/Ingest links below sm with
-        no menu to reveal them again, so the search box does not live
-        inside that same hidden block -- it stays visible here too."""
+        """Below md the main navigation moves to the bar at the bottom
+        of the screen; the search box stays in the header."""
         page.set_viewport_size({"width": 375, "height": 812})
         page.goto(live_server.url)
 
@@ -204,11 +204,10 @@ class TestNothingScrollsSideways:
     320px is an iPhone SE, which is current hardware, not a museum
     piece.
 
-    Signed in as staff, not anonymous: the header's utility row grows
-    an Admin link, a username and a Log out control only for a
-    signed-in staff user, and that row is the widest the header ever
-    gets. An anonymous visitor's header is a strict subset of it, so
-    covering the signed-in case covers the anonymous one too.
+    Signed in as staff, not anonymous: a signed-in user's header has
+    the account menu's button where an anonymous visitor's has a Log in
+    link, and its menu holds an Admin link only for staff, so this is
+    the widest the header and its menu get.
     """
 
     PAGES = ("/", "/search/?q=test")

@@ -131,7 +131,18 @@ def login(
 ):
     """Log in via the login page."""
     page.goto(f"{live_server.url}/accounts/login/")
-    page.fill("#id_username", username)
-    page.fill("#id_password", password)
-    page.click('button[type="submit"]')
+    page.get_by_label("Username").fill(username)
+    page.get_by_label("Password").fill(password)
+    page.get_by_role("button", name="Log in").click()
     page.wait_for_url(f"{live_server.url}/")
+
+
+def open_account_menu(page: Page):
+    """Open the header's account menu: Change password, Admin, Log out."""
+    page.get_by_role("button", name="Account").click()
+
+
+def log_out(page: Page):
+    """Log out through the account menu."""
+    open_account_menu(page)
+    page.get_by_role("button", name="Log out").click()
