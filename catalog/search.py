@@ -326,7 +326,8 @@ def _rank_expression():
 def search(query, limit=50):
     """Search the FTS index. Returns a list of (record_id, rank) tuples.
 
-    Lower rank is better, as with FTS5's own ``rank`` column.
+    Lower rank is better, as with FTS5's own ``rank`` column. A limit of
+    None returns every match.
     """
     ensure_fts_table()
     if not query or not query.strip():
@@ -336,6 +337,7 @@ def search(query, limit=50):
     if not sanitized:
         return []
 
+    # SQLite reads a negative LIMIT as no limit at all.
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
@@ -345,9 +347,35 @@ def search(query, limit=50):
             ORDER BY score
             LIMIT %s
             """,
-            [sanitized, limit],
+            [sanitized, -1 if limit is None else limit],
         )
         return cursor.fetchall()
+
+
+def ranked_record_ids(query):
+    """Every record id the query matches, best match first."""
+    return [record_id for record_id, _ in search(query, limit=None)]
+
+
+def filter_matching(records, query):
+    """Narrow a Record queryset to the records the query matches.
+
+    The match runs inside the database as a subquery, so it holds
+    however many records match. A query with no word to match matches
+    nothing.
+    """
+    from django.db.models.expressions import RawSQL
+
+    ensure_fts_table()
+    sanitized = _sanitize_query(query)
+    if not sanitized:
+        return records.none()
+    return records.filter(
+        record_id__in=RawSQL(
+            f"SELECT record_id FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH %s",
+            [sanitized],
+        )
+    )
 
 
 def search_records(query, limit=50):

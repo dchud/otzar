@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
+from tests.e2e.conftest import search_results
 
 
 @pytest.fixture
@@ -42,20 +43,24 @@ class TestSearchMatching:
         self, page, live_server, matching_records
     ):
         page.goto(search_url(live_server, "Ramb"))
-        expect(page.locator("text=Guide for the Perplexed")).to_be_visible()
+        expect(
+            search_results(page).get_by_text("Guide for the Perplexed")
+        ).to_be_visible()
 
     def test_a_hebrew_base_word_reaches_the_prefixed_form(
         self, page, live_server, matching_records
     ):
         page.goto(live_server.url)
-        main = page.get_by_role("main")
-        main.get_by_label("Search the catalog").fill("כוזרי")
-        main.get_by_role("button", name="Search").click()
-        expect(page.locator("text=ספר הכוזרי")).to_be_visible()
+        box = page.locator("header").get_by_label("Search the catalog")
+        box.fill("כוזרי")
+        box.press("Enter")
+        expect(search_results(page).get_by_text("ספר הכוזרי")).to_be_visible()
 
     def test_the_whole_word_is_listed_first(
         self, page, live_server, matching_records
     ):
         page.goto(search_url(live_server, "Torah"))
         expect(page.locator("text=2 results")).to_be_visible()
-        expect(page.locator("ul li h2").first).to_have_text("Torah commentary")
+        expect(
+            search_results(page).get_by_role("heading", level=2).first
+        ).to_have_text("Torah commentary")

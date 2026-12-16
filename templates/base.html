@@ -49,6 +49,7 @@
             class="flex min-w-0 flex-1 gap-2 md:max-w-xl">
         <label for="nav-search-input" class="sr-only">Search the catalog</label>
         <input type="search" name="q" id="nav-search-input"
+               value="{{ search_query|default:'' }}"
                placeholder="Search the catalog"
                dir="auto"
                class="input min-w-0 flex-1">
@@ -117,7 +118,9 @@
     {% endif %}
   </nav>
 
-  <main id="main-content" role="main" class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+  {% comment %}A page that lays out its own columns, such as the
+  catalog's frame, replaces the main column's width and padding.{% endcomment %}
+  <main id="main-content" role="main" class="{% block main_class %}mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8{% endblock %}">
     {% block content %}{% endblock %}
   </main>
 

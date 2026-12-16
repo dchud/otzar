@@ -1,27 +1,36 @@
-from django.core.paginator import Paginator
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
-from catalog.search import search_records
+from catalog import results
+from catalog.models import Record
 
 
 def catalog_search(request):
-    """Search the catalog using FTS5 full-text search."""
-    query = request.GET.get("q", "").strip()
-    page_number = request.GET.get("page", 1)
+    """The catalog: every record, or those a search matches, in the
+    frame of filters, results and preview.
 
-    if not query:
-        return render(request, "catalog/search.html", {"query": ""})
+    With nothing typed the page is the catalog's front page, newest
+    additions first, under the collection's totals and its browse lists.
+    """
+    selection = results.Selection.from_request(request)
+    found = results.find(selection)
+    context = {
+        "selection": selection,
+        "results": found,
+        "preview": results.preview_record(selection, found.rows),
+        "search_query": selection.query,
+    }
+    if not selection.query:
+        context["totals"] = results.catalog_totals()
+        context["browse_lists"] = results.browse_lists()
+    return render(request, "catalog/search.html", context)
 
-    results = search_records(query, limit=500)
-    paginator = Paginator(results, 25)
-    page_obj = paginator.get_page(page_number)
 
-    return render(
-        request,
-        "catalog/search.html",
-        {
-            "query": query,
-            "page_obj": page_obj,
-            "result_count": len(results),
-        },
+def record_preview(request, record_id):
+    """One record as the preview pane beside the results shows it."""
+    record = get_object_or_404(
+        Record.objects.prefetch_related(
+            "authors", "subjects", "publishers", "locations", "series"
+        ),
+        record_id=record_id,
     )
+    return render(request, "catalog/_record_preview.html", {"preview": record})

@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Publisher, Record
 from catalog.search import ensure_fts_table, index_record
+from tests.e2e.conftest import search_results
 
 HEBREW_TITLE = "תורה נביאים וכתובים"
 ROMANIZED_TITLE = "Torah, Neviʼim u-Khetuvim"
@@ -112,7 +113,9 @@ class TestLists:
         self, page, live_server, hebrew_record, sample_record
     ):
         page.goto(f"{live_server.url}/search/?q=תורה")
-        result = page.get_by_role("heading", level=2, name=HEBREW_TITLE)
+        result = search_results(page).get_by_role(
+            "heading", level=2, name=HEBREW_TITLE
+        )
         expect(result).to_have_css("direction", "rtl")
 
     def test_title_browse_gives_each_entry_its_own_direction(

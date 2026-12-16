@@ -1,6 +1,7 @@
 """Shared fixtures for end-to-end Playwright tests."""
 
 import os
+import re
 from unittest.mock import patch
 
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
@@ -135,6 +136,16 @@ def login(
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Log in").click()
     page.wait_for_url(f"{live_server.url}/")
+
+
+def search_results(page: Page):
+    """The list of results on a catalog page, named by the heading over
+    it: how many results a search found, or "Catalog" with nothing
+    typed. A wide screen shows the picked record's title again in the
+    preview beside the list, so a result is looked for inside it."""
+    return page.get_by_role("main").get_by_role(
+        "list", name=re.compile(r"results? for|^Catalog$")
+    )
 
 
 def open_account_menu(page: Page):

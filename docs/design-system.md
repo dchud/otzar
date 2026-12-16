@@ -31,8 +31,8 @@ upgrade one, is in `static/vendor/SOURCES.md`.
 |-------------|--------------------|--------------------------------------------------|
 | `text-2xl`  | 24 / 32 px         | The page heading; the title on a record page     |
 | `text-xl`   | 20 / 28 px         | The title of the record a screen is about, below the page heading |
-| `text-lg`   | 18 / 28 px         | Section headings; a title in a list of results   |
-| `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone |
+| `text-lg`   | 18 / 28 px         | Section headings                                 |
+| `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone; a title in a row of results |
 | `text-sm`   | 14 / 20 px         | Interface text: navigation, buttons, lists, tables, field labels |
 | `text-xs`   | 12 / 16 px         | Metadata, counts, badges, column headings        |
 
@@ -171,6 +171,12 @@ after them, so a template can still give one a width or a margin.
 | Navigation link | `nav-link` | The main navigation in the header. The link to the page's section carries `aria-current` and is `ink` on `subtle` |
 | Navigation bar | `nav-bar` holding `nav-bar-link`s | The main navigation below md, fixed to the bottom of the screen: an icon over each label, the current section in the accent |
 | Menu item | `menu-item` | An entry in a menu that opens from a button, such as the account menu: a link, or a button in a form |
+| Catalog frame | `frame` holding `frame-filters`, `frame-results` and `frame-preview` | The filters, the results and the picked record side by side. Below 68.75rem the preview drops out; below md the filters open as a sheet from a link to `#filters` |
+| Facet value | `facet-value`, with `facet-check`, `facet-label`, `facet-count` and `facet-bar` | A link that adds a value to the search or, carrying `aria-current`, takes it out. The bar is the count against the largest in its group, in the accent |
+| Chip | `chips` holding `chip`, or `chip-chosen` | A short link set as a pill: a browse list on the catalog's front page, or a chosen filter that the link removes |
+| Segmented links | `segmented` holding `segmented-option` | Two or three links of which one, carrying `aria-current`, is in force |
+| Result row | `result`, with `result-title`, `result-line` and `result-meta` | One record in the results, as a single link: its title and byline, then its shelf, year and language, in columns from md up |
+| Record preview | `preview`, with `preview-shelf` and `preview-fields` | The picked record beside the results; where the record came from is its last field |
 
 Other components are patterns of utilities, each kept in one template or
 partial:

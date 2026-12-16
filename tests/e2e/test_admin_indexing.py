@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
-from tests.e2e.conftest import login
+from tests.e2e.conftest import login, search_results
 
 
 @pytest.fixture
@@ -49,10 +49,12 @@ class TestAdminEditsReachSearch:
         page.wait_for_url(f"{live_server.url}/admin/catalog/record/")
 
         page.goto(f"{live_server.url}/search/?q=Zohar")
-        expect(page.locator("text=Sefer ha-Zohar")).to_be_visible()
+        expect(
+            search_results(page).get_by_text("Sefer ha-Zohar")
+        ).to_be_visible()
 
         page.goto(f"{live_server.url}/search/?q=Kuzari")
-        expect(page.locator("text=No results")).to_be_visible()
+        expect(page.get_by_text("No records match")).to_be_visible()
 
     def test_a_renamed_author_is_searchable_on_their_records(
         self, page, live_server, indexed_record
@@ -67,4 +69,6 @@ class TestAdminEditsReachSearch:
         page.wait_for_url(f"{live_server.url}/admin/catalog/author/")
 
         page.goto(f"{live_server.url}/search/?q=Judah")
-        expect(page.locator("text=Sefer ha-Kuzari")).to_be_visible()
+        expect(
+            search_results(page).get_by_text("Sefer ha-Kuzari")
+        ).to_be_visible()

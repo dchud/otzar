@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from catalog.search import ensure_fts_table
-from tests.e2e.conftest import login
+from tests.e2e.conftest import login, search_results
 
 MARKS = {
     "bookplate_text": "Ex libris David Solomon Sassoon",
@@ -60,7 +60,9 @@ class TestOwnershipMarks:
 
         page.goto(f"{live_server.url}/search/?q={term}")
 
-        expect(page.get_by_text("Sefer ha-Kuzari")).to_be_visible()
+        expect(
+            search_results(page).get_by_text("Sefer ha-Kuzari")
+        ).to_be_visible()
 
     def test_marks_can_be_added_when_editing_a_record(
         self, page, live_server, sample_record
