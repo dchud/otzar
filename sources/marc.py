@@ -474,6 +474,51 @@ def _subject_headings(record: mrrc.Record) -> list[str]:
     return headings
 
 
+# How much of a coded year is known. A Date 1 of ``195u`` places the
+# record in a decade and ``19uu`` in a century; the stored year is the
+# first of that span.
+YEAR, DECADE, CENTURY = "year", "decade", "century"
+
+_DATE_1 = re.compile(r"(\d{4})|(\d{3})u|(\d{2})uu")
+
+
+def coded_year(f008: str | None) -> tuple[int | None, str]:
+    """The year in 008 Date 1, and how much of it is known.
+
+    Date 1 is positions 07-10, four characters with ``u`` for each
+    digit the cataloger could not supply. It is read as four positions,
+    not for its digits: ``195u`` is the 1950s and ``0195`` the year 195,
+    and a year before 1000 is written with leading zeros (``0950``,
+    ``09uu``). Nothing here limits the range, since manuscripts are
+    cataloged in the same records and their dates are real.
+
+    Anything else -- ``uuuu``, blanks, the fill character, a malformed
+    value, or the blank Date 1 that type of date ``b`` (B.C.) leaves --
+    gives no year.
+    """
+    if not f008 or len(f008) < 11:
+        return None, YEAR
+    match = _DATE_1.fullmatch(f008[7:11])
+    if match is None:
+        return None, YEAR
+    year, decade, century = match.groups()
+    if year is not None:
+        return int(year), YEAR
+    if decade is not None:
+        return int(decade) * 10, DECADE
+    return int(century) * 100, CENTURY
+
+
+def stored_control_field(source_marc: dict | None, tag: str) -> str | None:
+    """A control field's value from a record stored as MARC-in-JSON."""
+    if not source_marc:
+        return None
+    for entry in source_marc.get("fields", []):
+        if isinstance(entry, dict) and isinstance(entry.get(tag), str):
+            return entry[tag]
+    return None
+
+
 def parse_record(marc_record: mrrc.Record) -> dict:
     """Extract key bibliographic fields from an mrrc Record.
 
@@ -493,7 +538,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
       if the primary author already contains Hebrew
     - ``publisher`` -- from 260$b or 264$b
     - ``place`` -- from 260$a or 264$a
-    - ``date`` -- from 260$c or 264$c, falling back to 008 positions 7--10
+    - ``date`` -- from 260$c or 264$c, the date as printed
     - ``language`` -- from 008 positions 35--37
     - ``isbn`` -- from 020$a
     - ``subjects`` -- list of 650 headings, each its $a followed by any
@@ -569,13 +614,13 @@ def parse_record(marc_record: mrrc.Record) -> dict:
         place = get_field_value(marc_record, "264", ["a"])
     result["place"] = place
 
+    # The date as printed, for display. The year a record sorts and
+    # files by is the coded one in 008 (see ``coded_year``), never this:
+    # $c carries Hebrew-calendar years, brackets, ranges and corrections
+    # that no reading of its digits can be trusted with.
     date = get_field_value(marc_record, "260", ["c"])
     if date is None:
         date = get_field_value(marc_record, "264", ["c"])
-    if date is None:
-        f008 = get_field_value(marc_record, "008")
-        if f008 and len(f008) >= 11:
-            date = f008[7:11]
     result["date"] = date
 
     # --- Language ---

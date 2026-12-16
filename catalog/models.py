@@ -46,9 +46,26 @@ class Record(models.Model):
             "what."
         ),
     )
+    # The year a record sorts and files by, and how much of it is known.
+    # For a decade or a century the year is the first of the span, so
+    # 1950 with DECADE is the 1950s. Any year is valid, one before 1000
+    # included: manuscripts are cataloged here too.
+    YEAR, DECADE, CENTURY = "year", "decade", "century"
+    DATE_PRECISIONS: ClassVar[list[tuple[str, str]]] = [
+        (YEAR, "Year"),
+        (DECADE, "Decade"),
+        (CENTURY, "Century"),
+    ]
     date_of_publication = models.IntegerField(
         null=True, blank=True, db_index=True
     )
+    date_of_publication_precision = models.CharField(
+        max_length=10,
+        choices=DATE_PRECISIONS,
+        default=YEAR,
+        help_text="How much of the year is known.",
+    )
+    # The date as printed: MARC 260/264 $c, or what a cataloger typed.
     date_of_publication_display = NFCCharField(max_length=100, blank=True)
     place_of_publication = NFCCharField(max_length=255, blank=True)
     language = models.CharField(max_length=50, blank=True)
@@ -148,14 +165,46 @@ class Record(models.Model):
         if not self.slug:
             source = self.title_romanized or self.title
             self.slug = slugify(source, allow_unicode=True)[:255]
+        # A decade or a century is stored as the first year of its span,
+        # whichever path the year came in by.
+        span = {self.DECADE: 10, self.CENTURY: 100}.get(
+            self.date_of_publication_precision
+        )
+        if span and self.date_of_publication is not None:
+            self.date_of_publication -= self.date_of_publication % span
         super().save(*args, **kwargs)
 
+    @property
+    def year_display(self):
+        """The year as lists show it: 1950, 1950s or 20th century."""
+        year = self.date_of_publication
+        if year is None:
+            return ""
+        if self.date_of_publication_precision == self.DECADE:
+            return f"{year}s"
+        if self.date_of_publication_precision == self.CENTURY:
+            return f"{ordinal(year // 100 + 1)} century"
+        return str(year)
+
     def get_date_display(self):
-        if self.date_of_publication_display:
-            return self.date_of_publication_display
-        if self.date_of_publication:
-            return str(self.date_of_publication)
-        return ""
+        """The date as a record shows it: as printed, or else the year."""
+        return self.date_of_publication_display or self.year_display
+
+
+def ordinal(n):
+    """1st, 2nd, 3rd, 4th, 11th, 21st."""
+    if 10 <= n % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+# Records that belong to a decade: a year is known to the year or the
+# decade. One known only to the century has no decade to file under.
+IN_A_DECADE = models.Q(date_of_publication__isnull=False) & ~models.Q(
+    date_of_publication_precision=Record.CENTURY
+)
 
 
 class Author(models.Model):

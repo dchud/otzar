@@ -23,9 +23,9 @@
           <span class="text-muted text-sm ms-1">: {{ record.subtitle|bdi }}</span>
         {% endif %}
       </div>
-      {% if record.date_of_publication %}
+      {% if record.year_display %}
       <span class="text-sm text-muted whitespace-nowrap">
-        {{ record.get_date_display|bdi }}
+        {{ record.year_display }}
       </span>
       {% endif %}
     </div>

@@ -46,6 +46,7 @@ from ingest.series_workflow import (
 )
 from sources.cascade import isbn_lookup, search_lc, search_nli
 from sources.covers import fetch_cover
+from sources.marc import coded_year, stored_control_field
 from sources.score import rank_candidates
 
 logger = logging.getLogger(__name__)
@@ -227,6 +228,14 @@ def _scan_for_repeat_search(scan_id):
     return ScanResult.objects.filter(pk=scan_id, status="pending").first()
 
 
+def candidate_year(candidate):
+    """The year a candidate's record files by, and how much of it is
+    known, from 008 Date 1 in its MARC."""
+    return coded_year(
+        stored_control_field(candidate.get("source_marc"), "008")
+    )
+
+
 def _create_record_from_candidate(
     candidate, user, notes="", location_label="", author_choice=None
 ):
@@ -239,11 +248,10 @@ def _create_record_from_candidate(
     as an integer ("1994-2003", "c1999", "[1999]") was kept by one path
     and dropped outright by the other. One function, one record.
 
-    The year is taken from the first four digits found anywhere in the
-    date rather than by parsing the whole string, because catalog dates
-    routinely carry brackets, copyright marks and ranges. Whatever the
-    string was is preserved in the display field when no year parses out
-    of it, so nothing is lost on the way in.
+    The year comes from 008 Date 1 in the candidate's MARC, with how
+    much of it is known; the date as printed (260/264 $c) is kept as
+    the displayed date. Reading a year out of $c is never safe: it
+    carries Hebrew-calendar years, brackets, ranges and corrections.
 
     Being the one place a candidate becomes a record, it is also the one
     place the candidate's author heading is reconciled against the
@@ -257,15 +265,7 @@ def _create_record_from_candidate(
     statement is read as a work in parts or as a publisher's line, since
     only the first of those has positions to hand out.
     """
-    date_str = candidate.get("date", "")
-    date_int = None
-    if date_str:
-        try:
-            date_int = int(
-                "".join(c for c in str(date_str) if c.isdigit())[:4]
-            )
-        except (ValueError, IndexError):
-            pass
+    year, precision = candidate_year(candidate)
 
     record = Record(
         title=strip_marc_punctuation(candidate.get("title")),
@@ -281,10 +281,11 @@ def _create_record_from_candidate(
         statement_of_responsibility=strip_marc_punctuation(
             candidate.get("statement_of_responsibility")
         ),
-        date_of_publication=date_int,
-        date_of_publication_display=strip_marc_punctuation(str(date_str))
-        if date_str and not date_int
-        else "",
+        date_of_publication=year,
+        date_of_publication_precision=precision,
+        date_of_publication_display=strip_marc_punctuation(
+            candidate.get("date")
+        ),
         place_of_publication=strip_marc_punctuation(candidate.get("place")),
         language=candidate.get("language") or "",
         source_marc=candidate.get("source_marc"),
@@ -490,14 +491,12 @@ def manual_entry(request):
             initial["publisher_name"] = candidate.get("publisher", "")
             initial["place_of_publication"] = candidate.get("place", "")
             initial["language"] = candidate.get("language", "")
-            date = candidate.get("date", "")
-            if date:
-                try:
-                    initial["date_of_publication"] = int(
-                        "".join(c for c in str(date) if c.isdigit())[:4]
-                    )
-                except (ValueError, IndexError):
-                    initial["date_of_publication_display"] = str(date)
+            year, precision = candidate_year(candidate)
+            initial["date_of_publication"] = year
+            initial["date_of_publication_precision"] = precision
+            initial["date_of_publication_display"] = strip_marc_punctuation(
+                candidate.get("date")
+            )
 
         # Also accept GET params for simple pre-fill.
         for field_name in _PREFILL_FIELDS:

@@ -55,16 +55,21 @@
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Publication</legend>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <div>
         <label for="id_date_of_publication" class="block text-sm font-medium mb-1">Year</label>
         {{ form.date_of_publication }}
       </div>
       <div>
-        <label for="id_date_of_publication_display" class="block text-sm font-medium mb-1">Date display</label>
+        <label for="id_date_of_publication_precision" class="block text-sm font-medium mb-1">Known to the</label>
+        {{ form.date_of_publication_precision }}
+      </div>
+      <div>
+        <label for="id_date_of_publication_display" class="block text-sm font-medium mb-1">Date as printed</label>
         {{ form.date_of_publication_display }}
       </div>
     </div>
+    <p class="text-sm text-muted">For a decade or a century, any year in it will do: 1957 known to the decade is the 1950s.</p>
     <div>
       <label for="id_place_of_publication" class="block text-sm font-medium mb-1">Place of publication</label>
       {{ form.place_of_publication }}

@@ -13,7 +13,7 @@
 <ul class="divide-y divide-line">
   {% for decade, count in page_obj %}
   <li class="py-3 flex items-baseline justify-between gap-4">
-    <a href="/search/?q={{ decade }}" class="font-medium hover:underline">{{ decade }}</a>
+    <a href="{% url 'home' %}?decade={{ decade }}" class="font-medium hover:underline">{{ decade }}s</a>
     <span class="text-sm text-muted whitespace-nowrap">
       {{ count }} record{{ count|pluralize }}
     </span>
