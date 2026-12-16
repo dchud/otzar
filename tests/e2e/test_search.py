@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from catalog.models import Author, Record
+from catalog.models import Author, Record, Subject
 from catalog.search import ensure_fts_table, index_record
 from tests.e2e.conftest import search_results
 
@@ -20,6 +20,10 @@ LONG_TITLE = (
     "Hidushe ha-Ramban : Masekhet Yevamot : le-rabenu Mosheh bar Nahman "
     "al-pi kitve-yad be-tseruf mavo, tsiyune mekorot, mekabilot, he'arot "
     "u-be'urim"
+)
+LONG_SUBJECT = (
+    "Jewish women -- Religious life -- History -- Talmudic period, "
+    "10-425 -- Sources"
 )
 
 # Nothing in the element is clipped: no ellipsis on one line, and no
@@ -159,6 +163,24 @@ class TestFilters:
 
         assert bar_width(english) > 0
         assert bar_width(english) == bar_width(german)
+
+    @pytest.mark.parametrize("viewport", [DESK, PHONE], ids=["desk", "phone"])
+    def test_a_long_value_is_shown_in_full_beside_its_count(
+        self, page, live_server, sample_record, viewport
+    ):
+        heading = LONG_SUBJECT
+        sample_record.subjects.add(Subject.objects.create(heading=heading))
+        page.set_viewport_size(viewport)
+        page.goto(f"{live_server.url}/#filters")
+
+        subject = filters(page).get_by_role("region", name="Subject")
+        value = subject.get_by_text(heading, exact=True)
+        count = subject.get_by_role(
+            "link", name=re.compile(re.escape(heading))
+        ).get_by_text("1", exact=True)
+        expect(value).to_be_visible()
+        assert value.evaluate(NOTHING_CUT_OFF)
+        assert value.bounding_box()["y"] == count.bounding_box()["y"]
 
     def test_on_a_phone_filters_open_as_a_sheet(
         self, page, live_server, sample_record, german_record
