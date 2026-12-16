@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from catalog.models import Record
+from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
 from tests.e2e.conftest import search_results
 
@@ -16,6 +16,16 @@ PHONE = {"width": 390, "height": 844}
 
 TITLE = "The social life of information"
 GERMAN = "Der Zauberberg"
+LONG_TITLE = (
+    "Hidushe ha-Ramban : Masekhet Yevamot : le-rabenu Mosheh bar Nahman "
+    "al-pi kitve-yad be-tseruf mavo, tsiyune mekorot, mekabilot, he'arot "
+    "u-be'urim"
+)
+
+# Nothing in the element is clipped: no ellipsis on one line, and no
+# lines cut off below.
+NOTHING_CUT_OFF = """el => el.scrollWidth <= el.clientWidth
+    && el.scrollHeight <= el.clientHeight"""
 
 
 def header_search(page):
@@ -192,6 +202,48 @@ class TestResults:
         expect(row).to_contain_text("Floor 1, Shelf A")
         expect(row).to_contain_text("Brown, John Seely; Duguid, Paul")
 
+    @pytest.mark.parametrize("viewport", [DESK, PHONE], ids=["desk", "phone"])
+    def test_a_long_title_and_byline_are_shown_in_full(
+        self, page, live_server, db, viewport
+    ):
+        ensure_fts_table()
+        author = Author.objects.create(name="Ramban; Chavel, Charles B.")
+        record = Record.objects.create(title=LONG_TITLE)
+        record.authors.add(author)
+        index_record(record)
+        page.set_viewport_size(viewport)
+        page.goto(live_server.url)
+
+        row = search_results(page).get_by_role("listitem").first
+        for part in (
+            row.get_by_role("heading", name=LONG_TITLE),
+            row.get_by_text("Ramban; Chavel, Charles B."),
+        ):
+            expect(part).to_be_visible()
+            assert part.evaluate(NOTHING_CUT_OFF), part
+
+    def test_year_language_and_shelf_line_up_from_row_to_row(
+        self, page, live_server, sample_record, german_record
+    ):
+        page.set_viewport_size(DESK)
+        page.goto(live_server.url)
+        rows = search_results(page)
+        social = rows.get_by_role("link", name=re.compile(TITLE))
+        german = rows.get_by_role("link", name=re.compile(GERMAN))
+        expect(social).to_contain_text("Floor 1, Shelf A")
+        expect(german).not_to_contain_text("Shelf")
+
+        years = [
+            row.get_by_text(year, exact=True).bounding_box()
+            for row, year in ((social, "2000"), (german, "1924"))
+        ]
+        titles = [
+            row.get_by_role("heading", level=2).bounding_box()
+            for row in (social, german)
+        ]
+        assert years[0]["x"] == years[1]["x"]
+        assert titles[0]["width"] == titles[1]["width"]
+
     def test_sorting_by_year(
         self, page, live_server, sample_record, german_record
     ):
@@ -205,7 +257,9 @@ class TestResults:
             search_results(page).get_by_role("heading", level=2).first
         ).to_have_text(GERMAN)
 
-    def test_full_rows_add_the_romanized_title(self, page, live_server, db):
+    def test_full_rows_add_the_romanized_title_and_brief_rows_drop_it(
+        self, page, live_server, db
+    ):
         ensure_fts_table()
         record = Record.objects.create(
             title="ספר הכוזרי", title_romanized="Sefer ha-Kuzari"
@@ -217,10 +271,19 @@ class TestResults:
             search_results(page).get_by_text("Sefer ha-Kuzari")
         ).to_have_count(0)
 
+        expect(
+            page.get_by_role("link", name="Brief", exact=True)
+        ).to_have_attribute("aria-current", "true")
+
         page.get_by_role("link", name="Full").click()
         expect(
             search_results(page).get_by_text("Sefer ha-Kuzari")
         ).to_be_visible()
+
+        page.get_by_role("link", name="Brief", exact=True).click()
+        expect(
+            search_results(page).get_by_text("Sefer ha-Kuzari")
+        ).to_have_count(0)
 
     def test_results_run_on_to_further_pages(self, page, live_server, db):
         ensure_fts_table()

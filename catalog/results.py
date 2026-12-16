@@ -170,7 +170,7 @@ class Selection:
         return f"{self.path}?{urlencode(pairs)}" if pairs else self.path
 
     @property
-    def two_lines_url(self):
+    def brief_url(self):
         return self.url(full=False)
 
     @property
