@@ -4,6 +4,8 @@ import pytest
 from playwright.sync_api import expect
 
 from catalog.models import Record
+from catalog.search import index_record
+from tests.e2e.conftest import search_results
 
 
 @pytest.mark.django_db(transaction=True)
@@ -14,7 +16,11 @@ class TestHomePage:
 
     def test_search_bar_present(self, page, live_server):
         page.goto(live_server.url)
-        expect(page.locator('main input[name="q"]')).to_be_visible()
+        expect(
+            page.locator("header").get_by_role(
+                "searchbox", name="Search the catalog"
+            )
+        ).to_be_visible()
 
     def test_browse_links_present(self, page, live_server):
         page.goto(live_server.url)
@@ -22,12 +28,15 @@ class TestHomePage:
         expect(page.get_by_role("link", name="Titles")).to_be_visible()
         expect(page.get_by_role("link", name="Subjects")).to_be_visible()
 
-    def test_recent_additions_shown(self, page, live_server, sample_record):
+    def test_records_are_listed_newest_first(
+        self, page, live_server, sample_record
+    ):
+        newer = Record.objects.create(title="Added later")
+        index_record(newer)
         page.goto(live_server.url)
-        expect(page.locator("text=Recent additions")).to_be_visible()
-        expect(
-            page.locator("text=The social life of information")
-        ).to_be_visible()
+        titles = search_results(page).get_by_role("heading", level=2)
+        expect(titles.first).to_have_text("Added later")
+        expect(titles.nth(1)).to_have_text("The social life of information")
 
 
 @pytest.mark.django_db(transaction=True)

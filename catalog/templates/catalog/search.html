@@ -1,113 +1,172 @@
 {% extends "base.html" %}
-{% load bidi %}
+{% load bidi humanize %}
 
-{% block title %}{% if query %}Search: {{ query }} - {% endif %}Search - otzar{% endblock %}
+{% block title %}{% if selection.query %}{{ selection.query }} — Search{% else %}Catalog{% endif %} — otzar{% endblock %}
+
+{% block main_class %}frame{% endblock %}
 
 {% block content %}
-<div class="max-w-3xl mx-auto">
-  <h1 class="text-2xl font-semibold mb-6">Search the Catalog</h1>
-
-  <form method="get" action="{% url 'catalog_search' %}" class="mb-8" role="search" aria-label="Catalog search">
-    <div class="flex gap-2">
-      <label for="search-input" class="sr-only">Search the catalog</label>
-      <input
-        type="text"
-        name="q"
-        id="search-input"
-        value="{{ query }}"
-        placeholder="Search by title, author, subject..."
-        dir="auto"
-        class="input min-w-0 flex-1"
-        autofocus
-      >
-      <button
-        type="submit"
-        class="btn btn-primary"
-      >
-        Search
-      </button>
-    </div>
-  </form>
-
-  {% if query %}
-    {% if page_obj and result_count %}
-      <p class="text-sm text-muted mb-4">
-        {{ result_count }} result{{ result_count|pluralize }} for
-        <span class="font-medium text-ink">"{{ query|bdi }}"</span>
-      </p>
-
-      {% comment %}Each result takes its title's direction, so a Hebrew
-      entry, title, names and date together, starts on the right.{% endcomment %}
-      <ul class="divide-y divide-line">
-        {% for record in page_obj %}
-        <li class="py-4"{{ record.title|dir_attr }}>
-          <a href="/catalog/{{ record.record_id }}/"
-             class="block group">
-            <h2 class="text-lg font-medium text-link group-hover:underline">
-              {{ record.title }}
-            </h2>
-            {% if record.subtitle %}
-              <p class="text-sm text-muted mt-0.5"{{ record.subtitle|dir_attr }}>
-                {{ record.subtitle }}
-              </p>
-            {% endif %}
-          </a>
-          <div class="mt-1 text-sm text-muted flex flex-wrap gap-x-4">
-            {% for author in record.authors.all %}
-              <span>{{ author.name|bdi }}{% if author.name_romanized %} / {{ author.name_romanized|bdi }}{% endif %}</span>
-            {% endfor %}
-            {% if record.date_of_publication_display or record.date_of_publication %}
-              <span>{{ record.get_date_display|bdi }}</span>
-            {% endif %}
-            <span class="text-muted">{{ record.record_id }}</span>
-          </div>
-        </li>
-        {% endfor %}
-      </ul>
-
-      {% if page_obj.has_other_pages %}
-      <nav class="mt-8 flex items-center justify-center gap-2 text-sm" aria-label="Search results pagination">
-        {% if page_obj.has_previous %}
-          <a href="?q={{ query|urlencode }}&page={{ page_obj.previous_page_number }}"
-             class="btn btn-secondary">
-            Previous
-          </a>
-        {% endif %}
-
-        {% for num in page_obj.paginator.page_range %}
-          {% if page_obj.number == num %}
-            <span class="rounded-control px-3 py-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center bg-accent text-on-accent font-medium" aria-current="page">{{ num }}</span>
-          {% elif num > page_obj.number|add:"-3" and num < page_obj.number|add:"3" %}
-            <a href="?q={{ query|urlencode }}&page={{ num }}"
-               class="btn btn-secondary min-w-[44px]">
-              {{ num }}
-            </a>
-          {% elif num == 1 or num == page_obj.paginator.num_pages %}
-            <a href="?q={{ query|urlencode }}&page={{ num }}"
-               class="btn btn-secondary min-w-[44px]">
-              {{ num }}
-            </a>
-          {% elif num == 2 or num == page_obj.paginator.num_pages|add:"-1" %}
-            <span class="px-1 text-muted" aria-hidden="true">&hellip;</span>
-          {% endif %}
-        {% endfor %}
-
-        {% if page_obj.has_next %}
-          <a href="?q={{ query|urlencode }}&page={{ page_obj.next_page_number }}"
-             class="btn btn-secondary">
-            Next
-          </a>
-        {% endif %}
-      </nav>
-      {% endif %}
-
-    {% else %}
-      <p class="text-muted">
-        No results found for
-        <span class="font-medium text-ink">"{{ query|bdi }}"</span>.
-        Try a different search term.
-      </p>
+{% comment %}
+  The frame: filters on the left, results in the middle, the picked
+  record on the right. Below md the filters open as a sheet from the
+  Filters link, through :target, so they work without script; below
+  the preview's width a row simply opens its record.
+{% endcomment %}
+{% with found=results %}
+<aside id="filters" class="frame-filters" aria-labelledby="filters-heading">
+  <div class="frame-filters-head">
+    <h2 id="filters-heading" class="text-lg font-semibold md:sr-only">Filters</h2>
+    {% if selection.filtered %}
+    <a href="{{ selection.clear_url }}" class="text-link text-base md:hidden min-h-[44px] inline-flex items-center">Clear all</a>
     {% endif %}
+    <a href="#results-heading" class="md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-control hover:bg-hover" aria-label="Close filters">
+      <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </a>
+  </div>
+  {% for facet in found.facets %}
+  <section class="facet" aria-labelledby="facet-{{ facet.key }}">
+    <h3 id="facet-{{ facet.key }}" class="text-sm font-semibold">{{ facet.label }}</h3>
+    <ul>
+      {% for value in facet.shown %}{% include "catalog/_facet_value.html" %}{% endfor %}
+    </ul>
+    {% if facet.more %}
+    <details class="facet-more"{% if facet.more_selected %} open{% endif %}>
+      <summary class="text-link text-sm">Show {{ facet.more|length }} more</summary>
+      <ul>
+        {% for value in facet.more %}{% include "catalog/_facet_value.html" %}{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+</aside>
+
+<section class="frame-results" aria-labelledby="results-heading"
+         x-data="{
+           selected: '{{ preview.record_id|default:'' }}',
+           wide: false,
+           init() {
+             const query = window.matchMedia('(min-width: 68.75rem)');
+             this.wide = query.matches;
+             query.addEventListener('change', (event) => { this.wide = event.matches; });
+           },
+           show(event, link) {
+             if (!this.wide || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+             event.preventDefault();
+             this.selected = link.dataset.recordId;
+             htmx.ajax('GET', link.dataset.previewUrl, { target: '#preview', swap: 'innerHTML' });
+             const url = new URL(window.location.href);
+             url.searchParams.set('selected', this.selected);
+             window.history.replaceState(null, '', url);
+           },
+         }">
+  <div class="results-head">
+    {% if selection.query %}
+    <h1 id="results-heading" tabindex="-1" class="text-xl font-semibold">
+      {{ found.count|intcomma }} result{{ found.count|pluralize }} for “{{ selection.query|bdi }}”
+    </h1>
+    {% else %}
+    <h1 id="results-heading" tabindex="-1" class="text-xl font-semibold">Catalog</h1>
+    <p class="text-sm text-muted">
+      {{ totals.records|intcomma }} record{{ totals.records|pluralize }} · {{ totals.authors|intcomma }} author{{ totals.authors|pluralize }} · {{ totals.languages|intcomma }} language{{ totals.languages|pluralize }}
+    </p>
+    <nav aria-label="Browse lists" class="chips">
+      {% for name, href, count in browse_lists %}
+      <a href="{{ href }}" class="chip">{{ name }}{% if count is not None %} <span class="text-muted">{{ count|intcomma }}</span>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </div>
+
+  <div class="results-toolbar">
+    {% if found.count %}
+    <p class="text-sm text-muted">{{ found.page.start_index|intcomma }}–{{ found.page.end_index|intcomma }} of {{ found.count|intcomma }}</p>
+    {% endif %}
+    {% for label, value in found.chosen %}
+    <a href="{{ value.url }}" class="chip chip-chosen"><span class="sr-only">Remove filter: {{ label }}, </span>{{ value.label|bdi }} <span aria-hidden="true">×</span></a>
+    {% endfor %}
+    {% if found.chosen %}
+    <a href="{{ selection.clear_url }}" class="text-link text-sm hover:underline">Clear filters</a>
+    {% endif %}
+    <span class="flex-1"></span>
+    <a href="#filters" class="btn btn-secondary md:hidden">
+      <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+      Filters{% if found.chosen %} <span class="count">{{ found.chosen|length }}</span>{% endif %}
+    </a>
+    <form method="get" action="{{ selection.path }}" class="flex items-center gap-2">
+      {% for key, value in selection.params %}{% if key != "sort" %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endif %}{% endfor %}
+      <label for="sort" class="text-sm text-muted">Sort</label>
+      <select id="sort" name="sort" class="input w-auto" @change="$el.form.requestSubmit()">
+        {% for value, label in selection.sorts %}
+        <option value="{{ value }}"{% if value == selection.sort %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit" class="btn btn-secondary">Sort</button></noscript>
+    </form>
+    <div class="segmented hidden md:flex" role="group" aria-label="Rows">
+      <a href="{{ selection.two_lines_url }}" class="segmented-option"{% if not selection.full %} aria-current="true"{% endif %}>Two lines</a>
+      <a href="{{ selection.full_url }}" class="segmented-option"{% if selection.full %} aria-current="true"{% endif %}>Full</a>
+    </div>
+  </div>
+
+  {% if found.rows %}
+  <div class="results-columns" aria-hidden="true">
+    <span>Title · author · published</span><span class="text-end">Year</span><span>Language</span><span>Shelf</span>
+  </div>
+  <ol class="results" aria-labelledby="results-heading">
+    {% for row in found.rows %}
+    <li>
+      <a href="{{ row.url }}" class="result"
+         data-record-id="{{ row.record_id }}" data-preview-url="{{ row.preview_url }}"
+         @click="show($event, $el)"
+         :aria-current="wide && selected === $el.dataset.recordId ? 'true' : null">
+        <div class="result-text">
+          <h2 class="result-title"{{ row.record.title|dir_attr }}>{{ row.record.title }}</h2>
+          {% if selection.full %}
+          {% if row.record.subtitle %}<p class="result-line"{{ row.record.subtitle|dir_attr }}>{{ row.record.subtitle }}</p>{% endif %}
+          {% if row.romanized_title %}<p class="result-line"{{ row.romanized_title|dir_attr }}>{{ row.romanized_title }}</p>{% endif %}
+          {% endif %}
+          {% if row.byline %}
+          <p class="result-line"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>
+          {% endif %}
+        </div>
+        <span class="result-meta">
+          <span class="result-shelf">{% if row.shelves %}<svg viewBox="0 0 24 24" class="h-4 w-4 md:hidden" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{{ row.shelves|bdi }}{% endif %}</span>
+          <span class="result-year">{{ row.record.date_of_publication|default_if_none:"" }}</span>
+          <span class="result-language">{{ row.language }}</span>
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if found.page.has_other_pages %}
+  <nav class="results-pages" aria-label="Pages of results">
+    {% if found.page.has_previous %}
+    <a href="{{ found.previous_url }}" class="btn btn-secondary">Previous page</a>
+    {% endif %}
+    <span class="text-sm text-muted">Page {{ found.page.number|intcomma }} of {{ found.page.paginator.num_pages|intcomma }}</span>
+    {% if found.page.has_next %}
+    <a href="{{ found.next_url }}" class="btn btn-secondary">Next page</a>
+    {% endif %}
+  </nav>
   {% endif %}
-</div>
+
+  {% elif selection.query %}
+  <p class="results-empty">
+    No records match “{{ selection.query|bdi }}”{% if found.chosen %} with these filters. <a href="{{ selection.clear_url }}" class="text-link hover:underline">Clear the filters</a>{% endif %}.
+  </p>
+  {% elif found.chosen %}
+  <p class="results-empty">No records match these filters. <a href="{{ selection.clear_url }}" class="text-link hover:underline">Clear the filters</a>.</p>
+  {% else %}
+  <p class="results-empty">The catalog has no records yet.{% if user.is_authenticated %} <a href="{% url 'isbn_scan' %}" class="text-link hover:underline">Add books</a>.{% endif %}</p>
+  {% endif %}
+</section>
+
+<aside id="preview" class="frame-preview" aria-label="Preview">
+  {% include "catalog/_record_preview.html" %}
+</aside>
+{% endwith %}
 {% endblock %}

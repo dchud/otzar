@@ -8,6 +8,7 @@ from otzar.build_info import GITHUB_URL
 # Browse is matched by path instead, since every page under /browse/ is
 # part of it.
 _SECTIONS = {
+    "home": "search",
     "catalog_search": "search",
     "isbn_scan": "add",
     "title_page_scan": "add",

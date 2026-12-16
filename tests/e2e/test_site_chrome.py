@@ -5,7 +5,7 @@ from playwright.sync_api import expect
 
 from ingest.models import ScanResult
 from otzar.build_info import GITHUB_URL, BuildInfo
-from tests.e2e.conftest import login
+from tests.e2e.conftest import login, search_results
 
 REPO_LINK = "otzar on GitHub, opens in a new tab"
 
@@ -125,7 +125,7 @@ class TestHeaderSearch:
 
         expect(page).to_have_url(f"{live_server.url}/search/?q=social+life")
         expect(
-            page.locator("text=The social life of information")
+            search_results(page).get_by_text("The social life of information")
         ).to_be_visible()
 
     def test_search_box_is_reachable_at_phone_width(self, page, live_server):

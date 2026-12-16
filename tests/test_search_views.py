@@ -18,17 +18,47 @@ def fts_index():
 @pytest.mark.django_db
 class TestCatalogSearchView:
     def test_search_page_loads(self, client):
-        """GET /search/ returns 200 with the search form."""
+        """GET /search/ with nothing typed is the catalog itself."""
         response = client.get("/search/")
         assert response.status_code == 200
-        assert b"Search the Catalog" in response.content
+        assert b">Catalog</h1>" in response.content
 
-    def test_empty_query_shows_form_only(self, client):
-        """Empty query shows search form without results section."""
+    def test_empty_query_lists_every_record(self, client, fts_index):
+        """Nothing typed matches every record, newest first."""
+        older = Record.objects.create(title="Older record")
+        newer = Record.objects.create(title="Newer record")
+        for record in (older, newer):
+            index_record(record)
+
         response = client.get("/search/?q=")
+        content = response.content.decode()
+        assert ">Catalog</h1>" in content
+        assert "1–2 of 2" in content
+        assert content.index("Newer record") < content.index("Older record")
+
+    def test_the_front_page_is_the_catalog(self, client, fts_index):
+        record = Record.objects.create(title="On the front page")
+        index_record(record)
+
+        response = client.get("/")
+        content = response.content.decode()
+        assert ">Catalog</h1>" in content
+        assert "On the front page" in content
+        assert 'aria-label="Browse lists"' in content
+
+    def test_search_no_matches(self, client, fts_index):
+        """Search with no matches says so and names the query."""
+        response = client.get("/search/?q=xyznonexistent")
         assert response.status_code == 200
-        assert b"Search the Catalog" in response.content
-        assert b"result" not in response.content.lower()
+        content = response.content.decode()
+        assert "No records match" in content
+        assert "xyznonexistent" in content
+
+    def test_the_header_box_holds_the_query(self, client, fts_index):
+        response = client.get("/search/?q=Mishneh")
+        content = response.content.decode()
+        assert 'id="nav-search-input"' in content
+        assert 'value="Mishneh"' in content
 
     def test_search_with_results(self, client, fts_index):
         """Search with matching query returns results."""
@@ -45,14 +75,6 @@ class TestCatalogSearchView:
         assert "1 result" in content
         assert "Mishneh Torah" in content
         assert record.record_id in content
-
-    def test_search_no_matches(self, client, fts_index):
-        """Search with no matches shows 'no results' message."""
-        response = client.get("/search/?q=xyznonexistent")
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "No results found" in content
-        assert "xyznonexistent" in content
 
     def test_search_hebrew_title(self, client, fts_index):
         """Search finds records by Hebrew title."""

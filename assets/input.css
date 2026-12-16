@@ -459,4 +459,503 @@
   .menu-item:hover {
     background-color: var(--color-hover);
   }
+
+  /* The catalog's frame: the filters, the results and the picked record
+     side by side. Below 68.75rem the preview drops out and a result
+     opens its record; below md the filters leave the page and open as
+     a sheet from the results' Filters link, through :target. */
+  .frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    background-color: var(--color-canvas);
+  }
+
+  .frame-results {
+    align-self: stretch;
+    min-width: 0;
+    min-height: 70vh;
+    background-color: var(--color-surface);
+  }
+
+  .frame-filters {
+    display: none;
+  }
+
+  .frame-filters:target {
+    position: fixed;
+    inset: 2.5rem 0 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 4);
+    padding: 0 calc(var(--spacing) * 4) calc(var(--spacing) * 8);
+    overflow-y: auto;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    background-color: var(--color-surface);
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45);
+  }
+
+  .frame-filters-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    min-height: 3.5rem;
+    margin-inline: calc(var(--spacing) * -4);
+    padding-inline: calc(var(--spacing) * 4) calc(var(--spacing) * 2);
+    border-bottom: 1px solid var(--color-line);
+    background-color: var(--color-surface);
+  }
+
+  .frame-filters-head h2 {
+    flex: 1;
+  }
+
+  .frame-preview {
+    display: none;
+  }
+
+  @media (width >= 48rem) {
+    .frame {
+      grid-template-columns: 15rem minmax(0, 1fr);
+    }
+
+    .frame-results {
+      border-inline: 1px solid var(--color-line);
+    }
+
+    .frame-filters,
+    .frame-filters:target {
+      position: static;
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--spacing) * 5);
+      padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4)
+        calc(var(--spacing) * 6) calc(var(--spacing) * 5);
+      overflow: visible;
+      border-radius: 0;
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    .frame-filters-head {
+      display: contents;
+    }
+  }
+
+  @media (width >= 68.75rem) {
+    .frame {
+      grid-template-columns: 15rem minmax(0, 1fr) minmax(20rem, 25rem);
+    }
+
+    .frame-preview {
+      position: sticky;
+      top: 0;
+      display: block;
+      max-height: 100vh;
+      overflow-y: auto;
+      padding: calc(var(--spacing) * 4) calc(var(--spacing) * 5)
+        calc(var(--spacing) * 6);
+    }
+  }
+
+  /* One facet value: a link that adds it to the search or, once
+     chosen, takes it out. The bar under it shows its count against the
+     largest in its group. */
+  .facet h3 {
+    margin-bottom: calc(var(--spacing) * 1);
+  }
+
+  .facet-value {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: calc(var(--spacing) * 2);
+    row-gap: calc(var(--spacing) * 0.75);
+    padding-block: calc(var(--spacing) * 1);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .facet-value:hover .facet-label {
+    text-decoration: underline;
+  }
+
+  .facet-check {
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--color-control);
+    border-radius: calc(var(--radius-control) * 0.66);
+    background-color: var(--color-surface);
+  }
+
+  .facet-value[aria-current] .facet-check {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+  }
+
+  .facet-value[aria-current] .facet-check::after {
+    content: "";
+    display: block;
+    width: 0.3rem;
+    height: 0.55rem;
+    margin: 0.1rem auto 0;
+    border: solid var(--color-on-accent);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .facet-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+  }
+
+  .facet-count {
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .facet-bar {
+    grid-column: 2 / 4;
+    height: 4px;
+    min-width: 3px;
+    border-radius: 0 2px 2px 0;
+    background-color: var(--color-accent);
+  }
+
+  .facet-more > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .facet-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  @media (width < 48rem) {
+    .facet-value {
+      min-height: 3rem;
+      font-size: var(--text-base);
+      line-height: var(--text-base--line-height);
+    }
+
+    .facet-more > summary {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* A short link set as a pill: a browse list on the catalog's front
+     page, or a chosen filter, which the link removes. */
+  .chips {
+    display: flex;
+    gap: calc(var(--spacing) * 1.5);
+    margin-top: calc(var(--spacing) * 2);
+    overflow-x: auto;
+  }
+
+  .chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--spacing) * 1.5);
+    min-height: 2.75rem;
+    padding: 0 calc(var(--spacing) * 3);
+    border-radius: calc(infinity * 1px);
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+
+  .chip:hover {
+    background-color: var(--color-selected);
+  }
+
+  .chip-chosen {
+    background-color: var(--color-selected);
+  }
+
+  .chip-chosen:hover {
+    background-color: var(--color-subtle);
+  }
+
+  @media (width >= 48rem) {
+    .chips {
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
+
+    .chip {
+      min-height: 2rem;
+    }
+  }
+
+  /* A row of two or three links of which one is in force, such as two
+     lines or full results. */
+  .segmented {
+    overflow: hidden;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-control);
+  }
+
+  .segmented-option {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0 calc(var(--spacing) * 2.5);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .segmented-option + .segmented-option {
+    border-inline-start: 1px solid var(--color-control);
+  }
+
+  .segmented-option[aria-current] {
+    background-color: var(--color-selected);
+    color: var(--color-ink);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  /* The results: a heading, a toolbar, and a row per record. A row is
+     one link. Its title and byline come first; the shelf, year and
+     language follow, under the byline on a phone and in columns of
+     their own from md up. */
+  .results-head {
+    display: grid;
+    gap: calc(var(--spacing) * 0.5);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4)
+      calc(var(--spacing) * 3.5);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .results-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 4);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .results-columns {
+    display: none;
+  }
+
+  .result {
+    display: grid;
+    gap: calc(var(--spacing) * 1);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    border-bottom: 1px solid var(--color-line);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .result:hover {
+    background-color: var(--color-hover);
+  }
+
+  .result[aria-current] {
+    background-color: var(--color-selected);
+    box-shadow: inset 3px 0 0 var(--color-accent);
+  }
+
+  .result-text {
+    min-width: 0;
+  }
+
+  .result-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-weight: var(--font-weight-semibold);
+    text-align: start;
+  }
+
+  .result-line {
+    overflow: hidden;
+    color: var(--color-muted);
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .result-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: calc(var(--spacing) * 1);
+  }
+
+  .result-shelf:not(:empty) {
+    margin-inline-end: calc(var(--spacing) * 2.5);
+  }
+
+  .result-shelf {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    min-width: 0;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .result-year {
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .result-language {
+    color: var(--color-muted);
+  }
+
+  .result-shelf:empty,
+  .result-year:empty,
+  .result-language:empty {
+    display: none;
+  }
+
+  .result-year:not(:empty) + .result-language::before {
+    content: "\00a0·\00a0";
+  }
+
+  @media (width >= 48rem) {
+    .results-columns,
+    .result {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 4.5rem 7.5rem 9rem;
+      column-gap: calc(var(--spacing) * 4);
+      padding-inline: calc(var(--spacing) * 4);
+    }
+
+    .results-columns {
+      padding-block: calc(var(--spacing) * 1.5);
+      border-bottom: 1px solid var(--color-line);
+      color: var(--color-muted);
+      font-size: var(--text-xs);
+      line-height: var(--text-xs--line-height);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .result {
+      grid-template-areas: "text year language shelf";
+      align-items: center;
+      padding-block: calc(var(--spacing) * 2);
+    }
+
+    .result-title {
+      display: block;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .result-meta {
+      display: contents;
+    }
+
+    .result-text {
+      grid-area: text;
+    }
+
+    .result-shelf {
+      grid-area: shelf;
+    }
+
+    .result-year {
+      grid-area: year;
+    }
+
+    .result-language {
+      grid-area: language;
+    }
+
+    .result-year:not(:empty) + .result-language::before {
+      content: none;
+    }
+
+    .result-shelf,
+    .result-shelf:not(:empty),
+    .result-year,
+    .result-language,
+    .result-shelf:empty,
+    .result-year:empty,
+    .result-language:empty {
+      display: block;
+      overflow: hidden;
+      margin-inline-end: 0;
+      font-weight: var(--font-weight-normal);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .result-year {
+      color: var(--color-ink);
+      text-align: end;
+    }
+  }
+
+  .results-pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 4);
+  }
+
+  .results-empty {
+    padding: calc(var(--spacing) * 6) calc(var(--spacing) * 4);
+    color: var(--color-muted);
+  }
+
+  /* The picked record beside the results. */
+  .preview {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 1);
+  }
+
+  .preview-shelf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2.5);
+    margin-block: calc(var(--spacing) * 2.5);
+    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+    border-radius: var(--radius-control);
+    background-color: var(--color-subtle);
+  }
+
+  .preview-fields {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    margin-bottom: calc(var(--spacing) * 3);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .preview-fields > dt,
+  .preview-fields > dd {
+    min-width: 0;
+    padding-block: calc(var(--spacing) * 1.75);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .preview-fields > dt {
+    color: var(--color-muted);
+  }
 }

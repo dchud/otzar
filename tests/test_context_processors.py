@@ -16,6 +16,7 @@ def _request(path):
 @pytest.mark.parametrize(
     "path,section",
     [
+        ("/", "search"),
         ("/search/", "search"),
         ("/browse/", "browse"),
         ("/browse/authors/", "browse"),
@@ -25,7 +26,6 @@ def _request(path):
         ("/ingest/new/", "add"),
         ("/ingest/", "queue"),
         ("/ingest/queue/", "queue"),
-        ("/", None),
         ("/accounts/login/", None),
         ("/ingest/edit/otzar-V2/", None),
     ],
