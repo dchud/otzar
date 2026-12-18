@@ -8,6 +8,7 @@ and NLI's pattern (Hebrew directly in primary fields like 245, 100).
 import json
 import logging
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 
 import mrrc
@@ -33,6 +34,21 @@ _HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
 # convert to U+0098 and U+009C. Browsers render the range as nothing, so
 # a heading that carries it reads as though it had stray whitespace.
 _C1_CONTROL_RE = re.compile(r"[\u0080-\u009F]")
+
+# How the Unicode names of letters used in writing Latin script begin.
+# The modifier letters are the half rings and apostrophes romanization
+# uses for ayin and alef.
+_LATIN_LETTER_NAMES = (
+    "LATIN ",
+    "FULLWIDTH LATIN ",
+    "MODIFIER LETTER ",
+    "FEMININE ORDINAL ",
+    "MASCULINE ORDINAL ",
+)
+
+# The note a cataloger puts in 246 $i to say the variant title is a
+# romanization: "Transliterated title:", "Title in Transliteration:".
+_TRANSLITERATION_NOTE_RE = re.compile(r"translit", re.IGNORECASE)
 
 # Subfields that make up a subject heading: the topical term ($a) and
 # the form ($v), general ($x), chronological ($y) and geographic ($z)
@@ -107,6 +123,15 @@ def has_hebrew(text: str | None) -> bool:
     if not text:
         return False
     return bool(_HEBREW_RE.search(text))
+
+
+def _non_latin_letters(text: str | None) -> int:
+    """How many letters of *text* belong to a script other than Latin."""
+    return sum(
+        char.isalpha()
+        and not unicodedata.name(char, "").startswith(_LATIN_LETTER_NAMES)
+        for char in text or ""
+    )
 
 
 def _subfield_values(field: mrrc.Field, codes: list[str]) -> list[str]:
@@ -394,32 +419,83 @@ def _isbns(record: mrrc.Record) -> tuple[list[dict], list[str]]:
     return valid, invalid
 
 
+def _linked_880(
+    record: mrrc.Record,
+    tag: str,
+    subfield_codes: list[str],
+) -> mrrc.Field | None:
+    """The first 880 linked to *tag* that has any of *subfield_codes*.
+
+    An 880 holds another field over again in a second script, and names
+    that field in ``$6``: "245-01/(2/r" is the tag, an occurrence number
+    and the script.
+    """
+    for f880 in record.get_fields("880"):
+        linkage = f880.get_subfields("6")
+        if (
+            linkage
+            and linkage[0].startswith(f"{tag}-")
+            and _subfield_values(f880, subfield_codes)
+        ):
+            return f880
+    return None
+
+
 def _linked_880_value(
     record: mrrc.Record,
     tag: str,
     subfield_codes: list[str],
 ) -> str | None:
-    """Get the alternate-script (880) value linked to *tag*.
-
-    LC cataloging stores vernacular script in 880 fields with ``$6``
-    linkage back to the original tag (e.g. ``245-01``).  This helper
-    walks all 880 fields looking for one whose ``$6`` starts with the
-    target tag.
-    """
-    fields_880 = record.get_fields("880")
-    if not fields_880:
+    """Get the alternate-script (880) value linked to *tag*."""
+    f880 = _linked_880(record, tag, subfield_codes)
+    if f880 is None:
         return None
+    return " ".join(_subfield_values(f880, subfield_codes))
 
-    for f880 in fields_880:
-        linkage = f880.get_subfields("6")
-        if not linkage:
-            continue
-        # Linkage format: "TAG-OCCURRENCE/(script)" e.g. "245-01/(2"
-        if linkage[0].startswith(f"{tag}-"):
-            parts = _subfield_values(f880, subfield_codes)
-            if parts:
-                return " ".join(parts)
-    return None
+
+def _title_fields(
+    record: mrrc.Record,
+) -> tuple[mrrc.Field | None, str | None]:
+    """The field transcribing the title from the item, and its romanization.
+
+    Where a 245 has a linked 880, the two are one title statement in two
+    scripts. The one in the item's own script is the transcription and
+    the one in Latin letters is the romanization, whichever field each
+    is in: most catalogs romanize in 245, and a few records do it in the
+    880.
+
+    Without an 880 the 245 is the transcription. A title in another
+    script then has a romanization only where a 246 is labelled as one.
+    Other Latin-script 246s are parallel and cover titles, often in
+    English, and say nothing about how the title is read.
+    """
+    main = record.get_field("245")
+    if main is None:
+        return None, None
+    main_title = " ".join(_subfield_values(main, ["a", "b"]))
+    linked = _linked_880(record, "245", ["a", "b"])
+    if linked is not None:
+        linked_title = " ".join(_subfield_values(linked, ["a", "b"]))
+        difference = _non_latin_letters(linked_title) - _non_latin_letters(
+            main_title
+        )
+        if difference > 0:
+            return linked, main_title or None
+        if difference < 0:
+            return main, linked_title
+        return main, None
+
+    if _non_latin_letters(main_title):
+        for variant in record.get_fields("246"):
+            note = " ".join(_subfield_values(variant, ["i"]))
+            title = " ".join(_subfield_values(variant, ["a", "b"]))
+            if (
+                title
+                and _TRANSLITERATION_NOTE_RE.search(note)
+                and not _non_latin_letters(title)
+            ):
+                return main, title
+    return main, None
 
 
 def _subject_heading(field: mrrc.Field) -> str | None:
@@ -524,15 +600,18 @@ def parse_record(marc_record: mrrc.Record) -> dict:
 
     Returns a dict with the following keys:
 
-    - ``title`` -- from 245$a + 245$b
-    - ``title_alternate`` -- from 880 linked to 245, or from 245 itself
-      if the primary title already contains Hebrew (NLI pattern)
-    - ``volume_part_number`` -- from 245$n, the designation of a part
-      within the title ("Volume 2", "Bd. 4, T. 2")
-    - ``volume_part_title`` -- from 245$p, the name of that part
-      ("Sefer Mishpatim")
-    - ``statement_of_responsibility`` -- from 245$c, transcribed as the
-      cataloger wrote it
+    - ``title`` -- $a + $b of the title statement in the item's own
+      script: the 245, or the 880 linked to it where the 245 is the
+      romanization
+    - ``title_romanized`` -- the same title in Latin letters, from
+      whichever of those two fields holds it, or from a 246 labelled as
+      a transliteration
+    - ``volume_part_number`` -- $n of the title statement, the
+      designation of a part within the title ("Volume 2", "Bd. 4, T. 2")
+    - ``volume_part_title`` -- $p of the title statement, the name of
+      that part ("Sefer Mishpatim")
+    - ``statement_of_responsibility`` -- $c of the title statement,
+      transcribed as the cataloger wrote it
     - ``author`` -- from 100$a
     - ``author_alternate`` -- from 880 linked to 100, or from 100 itself
       if the primary author already contains Hebrew
@@ -564,34 +643,31 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     result: dict = {}
 
     # --- Title ---
-    title = get_field_value(marc_record, "245", ["a", "b"])
-    result["title"] = title
+    title_field, romanized = _title_fields(marc_record)
 
-    # Alternate title: try 880 linkage first (LC pattern), then check
-    # whether the primary title itself is in Hebrew (NLI pattern).
-    alt_title = _linked_880_value(marc_record, "245", ["a", "b"])
-    if alt_title is None and has_hebrew(title):
-        # NLI pattern: Hebrew is already in the primary field;
-        # there is no separate alternate.
-        alt_title = title
-    result["title_alternate"] = alt_title
+    def title_part(*codes: str) -> str | None:
+        if title_field is None:
+            return None
+        return " ".join(_subfield_values(title_field, list(codes))) or None
 
-    # The rest of the title statement. $n designates a part of this
-    # title and $p names it; both are repeatable, so a nested part
-    # ("Seder 1, Masekhet 2") arrives as several subfields and is joined
-    # in the order the field carries them. They are kept out of ``title``
-    # so the part is a datum of its own, which is what lets a display
-    # put it where a reader looks for it.
-    result["volume_part_number"] = get_field_value(marc_record, "245", ["n"])
-    result["volume_part_title"] = get_field_value(marc_record, "245", ["p"])
+    result["title"] = title_part("a", "b")
+    result["title_romanized"] = romanized
+
+    # The rest of the title statement, from the same field so that all
+    # of it is in one script. $n designates a part of this title and $p
+    # names it; both are repeatable, so a nested part ("Seder 1,
+    # Masekhet 2") arrives as several subfields and is joined in the
+    # order the field carries them. They are kept out of ``title`` so
+    # the part is a datum of its own, which is what lets a display put
+    # it where a reader looks for it.
+    result["volume_part_number"] = title_part("n")
+    result["volume_part_title"] = title_part("p")
 
     # $c is the statement of responsibility, transcribed from the item.
     # Where the 700 fields carry no $e relator term and no $4 relator
     # code -- common in LC copy -- it is the only place the record says
     # which contributor did what, so it is kept whole and unparsed.
-    result["statement_of_responsibility"] = get_field_value(
-        marc_record, "245", ["c"]
-    )
+    result["statement_of_responsibility"] = title_part("c")
 
     # --- Author ---
     author = get_field_value(marc_record, "100", ["a"])

@@ -222,8 +222,8 @@ NLI_AUTHOR = "שניאור זלמן מלאדי"
 def lc_candidate(**overrides):
     """A candidate as the LC path builds it: romanized 100, Hebrew 880."""
     candidate = {
-        "title": "Likute amarim (Tanya) /",
-        "title_alternate": "לקוטי אמרים",
+        "title": "לקוטי אמרים",
+        "title_romanized": "Likute amarim (Tanya) /",
         "author": f"{LC_AUTHOR}, 1745-1812.",
         "author_alternate": NLI_AUTHOR,
         "source_catalog": "LC",
@@ -236,7 +236,7 @@ def nli_candidate(**overrides):
     """A candidate as the NLI path builds it: Hebrew 100, romanized 880."""
     candidate = {
         "title": "לקוטי אמרים",
-        "title_alternate": "לקוטי אמרים",
+        "title_romanized": None,
         "author": f"{NLI_AUTHOR}.",
         "author_alternate": LC_AUTHOR,
         "source_catalog": "NLI",

@@ -469,7 +469,7 @@ class TestScore:
     def test_record_values_may_be_none(self):
         record = {
             "title": "איש ההלכה",
-            "title_alternate": None,
+            "title_romanized": None,
             "author": None,
             "additional_authors": [],
             "publisher": None,

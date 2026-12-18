@@ -120,7 +120,7 @@ class TestCandidateRanking:
         page.click('button:text("Add to catalog")')
         page.wait_for_url("**/catalog/**", timeout=5000)
 
-        record = Record.objects.get(title__contains="Halakhic man")
+        record = Record.objects.get(title_romanized__contains="Halakhic man")
         assert record.source_catalog == "LC"
         scan.refresh_from_db()
         assert scan.status == "confirmed"

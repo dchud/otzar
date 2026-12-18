@@ -17,7 +17,7 @@ MOCK_ISBN_RESULT = {
     "nli_records": [
         {
             "title": "The social life of information /",
-            "title_alternate": None,
+            "title_romanized": None,
             "author": "Brown, John Seely",
             "author_alternate": None,
             "publisher": "Harvard Business School Press,",
@@ -46,7 +46,7 @@ MOCK_GERMAN_ISBN_RESULT = {
     "nli_records": [
         {
             "title": "Der Zauberberg",
-            "title_alternate": None,
+            "title_romanized": None,
             "author": "Mann, Thomas",
             "author_alternate": None,
             "publisher": "S. Fischer,",

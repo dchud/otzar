@@ -352,13 +352,12 @@ class TestParseRecordLC:
         return parse_record(records[0])
 
     def test_title(self, parsed):
-        assert "Halakhic man" in parsed["title"]
-        assert "philosophical essay" in parsed["title"]
+        assert parsed["title"] == "איש ההלכה / מסה פילוסופי."
 
-    def test_title_alternate_hebrew(self, parsed):
-        alt = parsed["title_alternate"]
-        assert alt is not None
-        assert has_hebrew(alt)
+    def test_title_romanized_is_the_245(self, parsed):
+        assert parsed["title_romanized"] == (
+            "Halakhic man / a philosophical essay."
+        )
 
     def test_author(self, parsed):
         assert "Soloveitchik" in parsed["author"]
@@ -408,9 +407,8 @@ class TestParseRecordNLI:
     def test_title_is_hebrew(self, parsed):
         assert has_hebrew(parsed["title"])
 
-    def test_title_alternate_equals_title(self, parsed):
-        # NLI pattern: no separate 880, so alternate = primary.
-        assert parsed["title_alternate"] == parsed["title"]
+    def test_a_title_with_no_romanization_has_none(self, parsed):
+        assert parsed["title_romanized"] is None
 
     def test_author_is_hebrew(self, parsed):
         assert has_hebrew(parsed["author"])
@@ -910,7 +908,7 @@ class TestParseRecordStatementOfResponsibility:
         _, records = extract_marc_records(LC_SRU_XML)
         parsed = parse_record(records[0])
         assert parsed["statement_of_responsibility"] is None
-        assert "Halakhic man" in parsed["title"]
+        assert "Halakhic man" in parsed["title_romanized"]
 
 
 def _record_with_020s(fields: list[str]) -> mrrc.Record:

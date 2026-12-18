@@ -15,8 +15,8 @@ alignment.
 <td class="py-2 pr-2 text-muted">{{ counter }}</td>
 <td class="py-2 pr-3 min-w-0">
   <div class="font-medium"{{ item.data.title|dir_attr }}>{{ item.data.title|default:"[No title]" }}</div>
-  {% if item.data.title_alternate and item.data.title_alternate != item.data.title %}
-  <div class="text-xs text-muted"{{ item.data.title_alternate|dir_attr }}>{{ item.data.title_alternate }}</div>
+  {% if item.data.title_romanized %}
+  <div class="text-xs text-muted"{{ item.data.title_romanized|dir_attr }}>{{ item.data.title_romanized }}</div>
   {% endif %}
   {% comment %}The part designation sits with the title because that is
   what it belongs to: 245 $n and $p name a part of this title, while the

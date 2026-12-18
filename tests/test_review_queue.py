@@ -79,7 +79,7 @@ def rich_scan(user):
         candidate_records=[
             {
                 "title": "Biblia Hebraica Stuttgartensia",
-                "title_alternate": "Torah, Neviim u-Khetuvim",
+                "title_romanized": "Torah, Neviim u-Khetuvim",
                 "author": "Elliger, Karl",
                 "additional_authors": ["Rudolph, Wilhelm"],
                 "date": "1994-2003",
