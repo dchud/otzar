@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 import mrrc
 
+from catalog.relators import OWNERS, read_roles, unique
 from catalog.utils import strip_marc_punctuation
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,10 @@ ET.register_namespace("", MARC_NS)
 
 # Hebrew Unicode block range.
 _HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
+
+# The invisible characters that steer text direction: marks, embeddings,
+# overrides and isolates.
+_DIRECTION_MARK_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 # The C1 control range. MARC-8 brackets a leading article that sorting
 # should skip between a non-sorting begin and end character, and those
@@ -49,6 +54,56 @@ _LATIN_LETTER_NAMES = (
 # The note a cataloger puts in 246 $i to say the variant title is a
 # romanization: "Transliterated title:", "Title in Transliteration:".
 _TRANSLITERATION_NOTE_RE = re.compile(r"translit", re.IGNORECASE)
+
+# What ties a field to the 880 holding it in another script: "880-01" in
+# the one, "245-01/(2/r" in the other. 00 is an 880 with no counterpart.
+_LINKAGE_RE = re.compile(r"^(\d{3})-(\d\d)")
+_NO_COUNTERPART = "00"
+
+# The ISBD punctuation before each element of an area, by subfield. A
+# catalog may leave it to be supplied.
+_PUBLICATION_PUNCTUATION = {"a": " ; ", "b": " : ", "c": ", "}
+_DESCRIPTION_PUNCTUATION = {"b": " : ", "c": " ; ", "e": " + "}
+_EDITION_PUNCTUATION = {"b": " / "}
+_ELEMENT_END_RE = re.compile(r"\s*[:;,+/\u060c\u061b]?\s*$")
+
+# The 5XX notes that describe the edition, and so any copy of it. The
+# rest are about the holding library: access and use (506, 540), how it
+# got its copy and from whom (541, 561), that copy's binding and repair
+# (562, 563, 583), where the originals are (535), its own reproduction
+# (533), how to cite or find its archives (524, 544, 555), how its
+# record was made (588), and the local notes (59X). 520 is the summary.
+_EDITION_NOTES = (
+    "500",
+    "501",
+    "502",
+    "504",
+    "505",
+    "508",
+    "511",
+    "513",
+    "515",
+    "516",
+    "518",
+    "521",
+    "522",
+    "525",
+    "530",
+    "534",
+    "538",
+    "545",
+    "546",
+    "547",
+    "550",
+    "556",
+    "580",
+    "581",
+    "586",
+)
+# Control subfields, which hold links and identifiers rather than words:
+# the vocabulary ($2), the institution ($5), linkage ($6, $8), language
+# ($9), addresses ($u) and authority numbers ($0, $1, $7, $w, $x, $z).
+_NOTE_CONTROL_CODES = frozenset("012567890uwxz")
 
 # Subfields that make up a subject heading: the topical term ($a) and
 # the form ($v), general ($x), chronological ($y) and geographic ($z)
@@ -500,6 +555,124 @@ def _title_fields(
     return [main], None
 
 
+def _subfield_text(field: mrrc.Field, leave_out=frozenset()) -> str:
+    """Every subfield's value in the order given, but for *leave_out*."""
+    values = (
+        strip_control_characters(subfield.value).strip()
+        for subfield in field.subfields()
+        if subfield.code not in leave_out
+    )
+    return " ".join(filter(None, values))
+
+
+def _isbd(field: mrrc.Field, codes: str, punctuation: dict) -> str:
+    """The field's *codes* as one ISBD area: "Place : Publisher, date".
+
+    Each element is set off by its own punctuation whether or not the
+    catalog wrote it in, and never by both.
+    """
+    area = ""
+    for subfield in field.subfields():
+        value = strip_control_characters(subfield.value) or ""
+        value = _DIRECTION_MARK_RE.sub("", value).strip()
+        if subfield.code not in codes or not value:
+            continue
+        mark = punctuation.get(subfield.code, " ")
+        if area and mark != " ":
+            area = _ELEMENT_END_RE.sub("", area)
+        area = f"{area}{mark}{value}" if area else value
+    return area
+
+
+def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
+    """The record's fields with any of *tags*, in the item's own script.
+
+    Where a field has an 880 giving it again in another script, the one
+    with more letters outside the Latin alphabet stands for both. An 880
+    with no counterpart is a field of its own, and follows the rest.
+    """
+    linked, alone = {}, []
+    for f880 in record.get_fields("880"):
+        link = _LINKAGE_RE.match("".join(f880.get_subfields("6")[:1]))
+        if not link or link[1] not in tags:
+            continue
+        if link[2] == _NO_COUNTERPART:
+            alone.append(f880)
+        else:
+            linked[link[1], link[2]] = f880
+
+    fields = []
+    for field in record.fields():
+        if field.tag not in tags:
+            continue
+        link = _LINKAGE_RE.match("".join(field.get_subfields("6")[:1]))
+        other = linked.pop((field.tag, link[2]), None) if link else None
+        if other is not None and _non_latin_letters(
+            _subfield_text(other)
+        ) > _non_latin_letters(_subfield_text(field)):
+            field = other
+        fields.append(field)
+    return [*fields, *linked.values(), *alone]
+
+
+def _publication_statement(record: mrrc.Record) -> str | None:
+    """Place, publisher and date as printed, where the record also
+    romanizes them.
+
+    ``place``, ``publisher`` and ``date`` hold 260 or 264, which most
+    catalogs romanize; the 880 linked to it has the statement in the
+    item's own script. A record that gives it in one script only has
+    nothing to add here.
+    """
+    for f880 in record.get_fields("880"):
+        link = "".join(f880.get_subfields("6")[:1])
+        if link.startswith(("260-", "264-")):
+            statement = _isbd(f880, "abc", _PUBLICATION_PUNCTUATION)
+            if _non_latin_letters(statement):
+                return statement
+    return None
+
+
+def _edition_notes(record: mrrc.Record) -> list[str]:
+    """The notes that are about the edition, in the order given.
+
+    $5 names the institution a note applies to, so a note carrying one
+    is about that institution's copy whatever its tag.
+    """
+    notes = (
+        _subfield_text(field, _NOTE_CONTROL_CODES)
+        for field in _in_own_script(record, *_EDITION_NOTES)
+        if not field.get_subfields("5")
+    )
+    return unique(filter(None, notes))
+
+
+def names_with_roles(
+    record: mrrc.Record, tag: str
+) -> list[tuple[str, list[str]]]:
+    """Each name in the fields with *tag*, and its roles.
+
+    A name given twice is one person, with the roles of both.
+    """
+    names: dict[str, list[str]] = {}
+    for field in record.get_fields(tag):
+        name = next(iter(_subfield_values(field, ["a"])), None)
+        if name:
+            names[name] = unique(
+                [
+                    *names.get(name, []),
+                    *read_roles(
+                        field.get_subfields("e"), field.get_subfields("4")
+                    ),
+                ]
+            )
+    return list(names.items())
+
+
+def _roles_in_the_book(roles: list[str]) -> list[str]:
+    return [role for role in roles if role not in OWNERS]
+
+
 def _subject_heading(field: mrrc.Field) -> str | None:
     """Assemble one full subject heading from a 650 field.
 
@@ -617,9 +790,21 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     - ``author`` -- from 100$a
     - ``author_alternate`` -- from 880 linked to 100, or from 100 itself
       if the primary author already contains Hebrew
+    - ``author_roles`` -- what that author did, from 100$4 or $e, as
+      MARC relator codes
+    - ``additional_authors`` -- the names in 700, each a dict of its
+      ``name`` and its ``roles``
     - ``publisher`` -- from 260$b or 264$b
     - ``place`` -- from 260$a or 264$a
     - ``date`` -- from 260$c or 264$c, the date as printed
+    - ``publication_statement`` -- place, publisher and date in the
+      item's own script, from the 880 linked to 260 or 264, where those
+      are romanized
+    - ``edition`` -- list of 250 statements, in the item's own script
+    - ``physical_description`` -- list of 300 statements
+    - ``summary`` -- list of 520 summaries
+    - ``catalog_notes`` -- list of the 5XX notes about the edition,
+      without those about the holding library's copy or its record
     - ``language`` -- from 008 positions 35--37
     - ``isbn`` -- from 020$a
     - ``subjects`` -- list of 650 headings, each its $a followed by any
@@ -660,12 +845,14 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     # The rest of the title statement, in the title's own script where
     # the record gives it in two. A part only one field has is there
     # because it needed no second script: an English $c under a Yiddish
-    # title is in the 245 alone, as the item prints it. $n designates a part of this title and $p
-    # names it; both are repeatable, so a nested part ("Seder 1,
-    # Masekhet 2") arrives as several subfields and is joined in the
-    # order the field carries them. They are kept out of ``title`` so
-    # the part is a datum of its own, which is what lets a display put
-    # it where a reader looks for it.
+    # title is in the 245 alone, as the item prints it.
+    #
+    # $n designates a part of this title and $p names it; both are
+    # repeatable, so a nested part ("Seder 1, Masekhet 2") arrives as
+    # several subfields and is joined in the order the field carries
+    # them. They are kept out of ``title`` so the part is a datum of its
+    # own, which is what lets a display put it where a reader looks for
+    # it.
     result["volume_part_number"] = title_part("n")
     result["volume_part_title"] = title_part("p")
 
@@ -683,6 +870,9 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     if alt_author is None and has_hebrew(author):
         alt_author = author
     result["author_alternate"] = alt_author
+    result["author_roles"] = _roles_in_the_book(
+        dict(names_with_roles(marc_record, "100")).get(author, [])
+    )
 
     # --- Publisher / Place / Date ---
     # Try 260 first, fall back to 264.
@@ -704,6 +894,26 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     if date is None:
         date = get_field_value(marc_record, "264", ["c"])
     result["date"] = date
+    result["publication_statement"] = _publication_statement(marc_record)
+
+    # --- Edition, physical description, summary and notes ---
+    # Each is a list, one entry to a field, since all of them repeat.
+    result["edition"] = [
+        text
+        for field in _in_own_script(marc_record, "250")
+        if (text := _isbd(field, "ab", _EDITION_PUNCTUATION))
+    ]
+    result["physical_description"] = [
+        text
+        for field in marc_record.get_fields("300")
+        if (text := _isbd(field, "abcefg", _DESCRIPTION_PUNCTUATION))
+    ]
+    result["summary"] = unique(
+        text
+        for field in _in_own_script(marc_record, "520")
+        if (text := _subfield_text(field, _NOTE_CONTROL_CODES))
+    )
+    result["catalog_notes"] = _edition_notes(marc_record)
 
     # --- Language ---
     f008 = get_field_value(marc_record, "008")
@@ -719,12 +929,12 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     result["isbn"] = isbns[0]["value"] if isbns else None
 
     # --- Additional authors (700 fields) ---
-    additional_authors: list[str] = []
-    for field in marc_record.get_fields("700"):
-        vals = _subfield_values(field, ["a"])
-        if vals:
-            additional_authors.append(vals[0])
-    result["additional_authors"] = additional_authors
+    # A name listed only for owning the library's copy is left out.
+    result["additional_authors"] = [
+        {"name": name, "roles": _roles_in_the_book(roles)}
+        for name, roles in names_with_roles(marc_record, "700")
+        if not roles or _roles_in_the_book(roles)
+    ]
 
     # --- Subjects ---
     result["subjects"] = _subject_headings(marc_record)
@@ -794,6 +1004,12 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     return result
 
 
+def record_from_marcjson(source_marc: dict) -> mrrc.Record:
+    """The record ``record_to_marcjson`` was given, from what it made."""
+    entries = [{"leader": source_marc["leader"]}, *source_marc["fields"]]
+    return mrrc.marcjson_to_record(json.dumps(entries, ensure_ascii=False))
+
+
 def record_to_marcjson(marc_record: mrrc.Record) -> dict:
     """Convert an mrrc Record to a MARC-in-JSON dict.
 
@@ -803,12 +1019,8 @@ def record_to_marcjson(marc_record: mrrc.Record) -> dict:
     their value directly; data fields hold their two indicators and an
     ordered list of subfields.
 
-    The result is JSON-serializable and suitable for a JSONField.  mrrc
-    reads the flat field list rather than the wrapper, so the way back
-    to a Record is::
-
-        entries = [{"leader": d["leader"]}, *d["fields"]]
-        mrrc.marcjson_to_record(json.dumps(entries, ensure_ascii=False))
+    The result is JSON-serializable and suitable for a JSONField.
+    ``record_from_marcjson`` is the way back.
 
     Nothing is cleaned or normalized here.  This is the archival copy of
     what the catalog sent, and the cleaning that display needs happens

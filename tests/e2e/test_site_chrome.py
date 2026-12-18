@@ -240,7 +240,9 @@ class TestNothingScrollsSideways:
                 {
                     "title": "The social life of information /",
                     "author": "Brown, John Seely",
-                    "additional_authors": ["Duguid, Paul,"],
+                    "additional_authors": [
+                        {"name": "Duguid, Paul,", "roles": []}
+                    ],
                     "publisher": "Harvard Business School Press,",
                     "place": "Boston :",
                     "date": "c2000.",

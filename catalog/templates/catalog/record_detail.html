@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load bidi %}
 {% load language_names %}
+{% load relators %}
 
 {% block title %}{{ record.title }} — otzar{% endblock %}
 
@@ -64,16 +65,17 @@
     <div class="md:col-span-2 space-y-4">
 
       {# Authors #}
-      {% if record.authors.all %}
+      {% if record.contributions.all %}
       <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Author{{ record.authors.count|pluralize }}</h2>
+        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Author{{ record.contributions.all|length|pluralize }}</h2>
         <ul class="mt-1 space-y-1">
-          {% for author in record.authors.all %}
+          {% for contribution in record.contributions.all %}
           <li>
-            <a href="/browse/authors/{{ author.pk }}/" class="text-link hover:underline">{{ author.name|bdi }}</a>
-            {% if author.name_romanized %}
-            <span class="text-muted">/ {{ author.name_romanized|bdi }}</span>
+            <a href="/browse/authors/{{ contribution.author.pk }}/" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>
+            {% if contribution.author.name_romanized %}
+            <span class="text-muted">/ {{ contribution.author.name_romanized|bdi }}</span>
             {% endif %}
+            {% if contribution.roles %}<span class="text-muted">· {{ contribution.roles|role_names|bdi }}</span>{% endif %}
           </li>
           {% endfor %}
         </ul>
@@ -84,6 +86,9 @@
       <div>
         <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Publication</h2>
         <div class="mt-1 space-y-1">
+          {% if record.publication_statement %}
+          <p>{{ record.publication_statement|bdi }}</p>
+          {% endif %}
           {% if record.publishers.all %}
           {% for publisher in record.publishers.all %}
           <p>{{ publisher.name|bdi }}{% if publisher.place %} <span class="text-muted">({{ publisher.place|bdi }})</span>{% endif %}</p>
@@ -97,6 +102,33 @@
           {% endif %}
         </div>
       </div>
+
+      {% comment %}What the catalog says of the edition. Each holds one
+      statement to a line, and a line takes its own direction.{% endcomment %}
+      {% if record.edition %}
+      <div>
+        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Edition</h2>
+        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.edition }}</p>
+      </div>
+      {% endif %}
+      {% if record.physical_description %}
+      <div>
+        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Physical description</h2>
+        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.physical_description }}</p>
+      </div>
+      {% endif %}
+      {% if record.summary %}
+      <div>
+        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Summary</h2>
+        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.summary }}</p>
+      </div>
+      {% endif %}
+      {% if record.catalog_notes %}
+      <div>
+        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Catalog notes</h2>
+        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.catalog_notes }}</p>
+      </div>
+      {% endif %}
 
       {# Language #}
       {% if record.language %}

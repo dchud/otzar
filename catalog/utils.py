@@ -38,6 +38,9 @@ _ABBREVIATIONS = frozenset(
     }
 )
 
+# Abbreviations that end a physical description: "xv, 323 p."
+_DESCRIPTION_ABBREVIATIONS = _ABBREVIATIONS | {"p", "pp", "v", "ill", "col"}
+
 # The left-to-right and right-to-left marks. Catalogs put them beside
 # punctuation in Hebrew and Arabic fields, at the end of a value as well
 # as inside it. They are invisible and are not whitespace.
@@ -54,7 +57,9 @@ def _trim_end(text: str) -> str:
     return _TRAILING_BLANK_RE.sub("", text)
 
 
-def strip_marc_punctuation(value: str | None) -> str:
+def strip_marc_punctuation(
+    value: str | None, abbreviations: frozenset[str] = _ABBREVIATIONS
+) -> str:
     """Strip common trailing MARC punctuation from a field value.
 
     Removes:
@@ -62,7 +67,7 @@ def strip_marc_punctuation(value: str | None) -> str:
     - Trailing ` :`, ` ;`, ` /`, ` =`, `,`
     - Trailing `.` unless it follows:
       - A single uppercase letter (initial, e.g. "John A.")
-      - A known abbreviation (Jr., Sr., Inc., etc.)
+      - One of *abbreviations* (Jr., Sr., Inc., etc.)
       - An ellipsis (...)
 
     Returns an empty string for None or empty input.
@@ -88,10 +93,35 @@ def strip_marc_punctuation(value: str | None) -> str:
             return text
 
         # Known abbreviation
-        if last_word in _ABBREVIATIONS:
+        if last_word in abbreviations:
             return text
 
         # Otherwise strip the trailing period
         text = _trim_end(without_dot)
 
     return text
+
+
+def description_text(candidate: dict) -> dict[str, str]:
+    """The descriptive fields of a Record, from what the parser read.
+
+    The parser gives a list of statements for each field that repeats,
+    and the record holds them one to a line. Notes and summaries are
+    sentences, so they keep the punctuation they end with.
+    """
+
+    def lines(name, clean=str.strip):
+        return "\n".join(filter(None, map(clean, candidate.get(name) or [])))
+
+    def description(text):
+        return strip_marc_punctuation(text, _DESCRIPTION_ABBREVIATIONS)
+
+    return {
+        "publication_statement": strip_marc_punctuation(
+            candidate.get("publication_statement")
+        ),
+        "edition": lines("edition", strip_marc_punctuation),
+        "physical_description": lines("physical_description", description),
+        "summary": lines("summary"),
+        "catalog_notes": lines("catalog_notes"),
+    }

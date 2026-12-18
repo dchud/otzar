@@ -25,7 +25,7 @@ MOCK_ISBN_RESULT = {
             "date": "c2000.",
             "language": "eng",
             "isbn": "0875847625",
-            "additional_authors": ["Duguid, Paul,"],
+            "additional_authors": [{"name": "Duguid, Paul,", "roles": []}],
             "subjects": ["Information society", "Information technology"],
             "lccn": "99049068",
             "oclc": "42475952",

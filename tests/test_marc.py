@@ -878,12 +878,12 @@ class TestParseRecordStatementOfResponsibility:
 
     def test_the_added_entries_carry_no_role(self, parsed):
         # The 700 fields have neither $e nor $4, so the added entries
-        # are a flat list of names and the roles survive only as prose.
+        # have none and what each person did survives only as prose.
         assert parsed["additional_authors"] == [
-            "Herczeg, Yisrael Isser Zvi.",
-            "Petroff, Yaakov.",
-            "Kamenetzky, Yosef.",
-            "Gold, Avie.",
+            {"name": "Herczeg, Yisrael Isser Zvi.", "roles": []},
+            {"name": "Petroff, Yaakov.", "roles": []},
+            {"name": "Kamenetzky, Yosef.", "roles": []},
+            {"name": "Gold, Avie.", "roles": []},
         ]
 
     def test_absent_when_the_field_has_no_c(self):

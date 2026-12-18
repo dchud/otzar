@@ -288,7 +288,7 @@ def _author_forms(record: dict) -> list[str | None]:
     return [
         record.get("author"),
         record.get("author_alternate"),
-        *(record.get("additional_authors") or []),
+        *(name["name"] for name in record.get("additional_authors") or []),
         record.get("statement_of_responsibility"),
     ]
 

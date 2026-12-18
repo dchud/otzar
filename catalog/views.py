@@ -11,7 +11,7 @@ def record_detail(request, record_id, slug=None):
     """Display a single bibliographic record."""
     try:
         record = Record.objects.prefetch_related(
-            "authors",
+            "contributions__author",
             "subjects",
             "publishers",
             "locations",

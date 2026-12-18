@@ -9,6 +9,7 @@ from django.utils.text import slugify
 
 from catalog.fields import NFCCharField, NFCTextField
 from catalog.id_generation import generate_record_id
+from catalog.relators import role_names, unique
 
 
 class Record(models.Model):
@@ -68,6 +69,32 @@ class Record(models.Model):
     # The date as printed: MARC 260/264 $c, or what a cataloger typed.
     date_of_publication_display = NFCCharField(max_length=100, blank=True)
     place_of_publication = NFCCharField(max_length=255, blank=True)
+    publication_statement = NFCTextField(
+        blank=True,
+        help_text=(
+            "Place, publisher and date as printed, when the fields above "
+            "romanize them."
+        ),
+    )
+    # One statement to a line in each of these: a catalog can give
+    # several, and a second edition statement is not part of the first.
+    edition = NFCTextField(
+        blank=True, help_text="The edition, as the item states it."
+    )
+    physical_description = NFCTextField(
+        blank=True,
+        help_text='Extent, illustrations and size: "xv, 323 pages ; 24 cm".',
+    )
+    summary = NFCTextField(
+        blank=True, help_text="What the book is about, in a paragraph or so."
+    )
+    catalog_notes = NFCTextField(
+        blank=True,
+        help_text=(
+            "Notes about the edition, one per line: a bibliography, the "
+            "languages of the text, an earlier title."
+        ),
+    )
     language = models.CharField(max_length=50, blank=True)
     source_marc = models.JSONField(null=True, blank=True)
     source_catalog = models.CharField(
@@ -79,7 +106,9 @@ class Record(models.Model):
         ],
         blank=True,
     )
-    notes = NFCTextField(blank=True)
+    notes = NFCTextField(
+        blank=True, help_text="Your own notes about this copy."
+    )
     provenance = NFCTextField(
         blank=True,
         help_text=(
@@ -127,7 +156,7 @@ class Record(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     authors = models.ManyToManyField(
-        "Author", blank=True, related_name="records"
+        "Author", through="Contribution", blank=True, related_name="records"
     )
     subjects = models.ManyToManyField(
         "Subject", blank=True, related_name="records"
@@ -173,6 +202,12 @@ class Record(models.Model):
         if span and self.date_of_publication is not None:
             self.date_of_publication -= self.date_of_publication % span
         super().save(*args, **kwargs)
+
+    def add_contributor(self, author, roles=()):
+        """Name *author* on this record, adding to any roles they have."""
+        contribution, _ = self.contributions.get_or_create(author=author)
+        contribution.roles = unique([*contribution.roles, *(roles or [])])
+        contribution.save()
 
     @property
     def year_display(self):
@@ -220,6 +255,39 @@ class Author(models.Model):
         if self.name_romanized:
             return f"{self.name} / {self.name_romanized}"
         return self.name
+
+
+class Contribution(models.Model):
+    """One person's part in one book.
+
+    What somebody did belongs here and not on the person: the same
+    person edits one book and writes another. A catalog often gives no
+    role, and then there is none to show.
+    """
+
+    record = models.ForeignKey(
+        Record, on_delete=models.CASCADE, related_name="contributions"
+    )
+    author = models.ForeignKey(
+        Author, on_delete=models.CASCADE, related_name="contributions"
+    )
+    # MARC relator codes ("edt"), or the catalog's own word for a role
+    # that has no code. See catalog.relators.
+    roles = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        # The order they were added in, which for an imported record is
+        # the catalog's: the main author and then the rest.
+        ordering: ClassVar[list[str]] = ["pk"]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["record", "author"], name="one_contribution_each"
+            )
+        ]
+
+    def __str__(self):
+        roles = role_names(self.roles)
+        return f"{self.author}, {roles}" if roles else str(self.author)
 
 
 class Subject(models.Model):

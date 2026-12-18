@@ -17,6 +17,7 @@ FTS_TEXT_COLUMNS = {
     "title_romanized": "title_romanized",
     "subtitle": "subtitle",
     "place": "place_of_publication",
+    "publication": "publication_statement",
     "notes": "notes",
     "provenance": "provenance",
     "bookplate": "bookplate_text",

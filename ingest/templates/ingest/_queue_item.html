@@ -1,4 +1,4 @@
-{% load bidi language_names %}
+{% load bidi language_names relators %}
 <div class="border border-line rounded-panel p-4 space-y-3"
      x-data="{ open: null }"
      id="scan-{{ scan.pk }}">
@@ -103,10 +103,10 @@
                   <dd>{{ item.data.title_romanized|bdi }}</dd>
                   {% endif %}
                   <dt class="text-muted">Author</dt>
-                  <dd>{{ item.data.author|default:"—"|bdi }}</dd>
+                  <dd>{{ item.data.author|default:"—"|bdi }}{% if item.data.author_roles %} <span class="text-muted">({{ item.data.author_roles|role_names|bdi }})</span>{% endif %}</dd>
                   {% if item.data.additional_authors %}
                   <dt class="text-muted">Also by</dt>
-                  <dd>{% for name in item.data.additional_authors %}{{ name|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
+                  <dd>{% for added in item.data.additional_authors %}{{ added.name|bdi }}{% if added.roles %} <span class="text-muted">({{ added.roles|role_names|bdi }})</span>{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
                   {% endif %}
                   <dt class="text-muted">Date</dt>
                   <dd>{{ item.data.date|default:"—"|bdi }}</dd>
