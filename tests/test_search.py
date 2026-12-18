@@ -347,6 +347,7 @@ RECORD_FORM_DEFAULTS = {
     "title_romanized": "",
     "subtitle": "",
     "date_of_publication": "",
+    "date_of_publication_precision": "year",
     "date_of_publication_display": "",
     "place_of_publication": "",
     "language": "",

@@ -19,8 +19,8 @@
   <div class="border-b border-line pb-3"{{ record.title|dir_attr }}>
     <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
        class="font-medium hover:underline">{{ record.title }}</a>
-    {% if record.date_of_publication %}
-    <span class="text-sm text-muted">({{ record.get_date_display|bdi }})</span>
+    {% if record.year_display %}
+    <span class="text-sm text-muted">({{ record.year_display }})</span>
     {% endif %}
   </div>
   {% endfor %}
