@@ -87,7 +87,20 @@ class TestLinked880:
             ("245", "$6880-01$a2007 /"), ("880", "$6245-01$a2007 /")
         ) == ("2007 /", None)
 
-    def test_the_whole_title_statement_comes_from_one_field(self):
+    @pytest.mark.parametrize("holder", ["245", "880"])
+    def test_a_part_only_one_field_has_is_kept(self, holder):
+        """An English $c needs no second script, so one field has it."""
+        c = "$cby Teacher Toby."
+        parsed = parse_record(
+            _record(
+                ("245", f"$6880-01$a{ROMANIZED}{c * (holder == '245')}"),
+                ("880", f"$6245-01$a{HEBREW}{c * (holder == '880')}"),
+            )
+        )
+        assert parsed["title"] == HEBREW
+        assert parsed["statement_of_responsibility"] == "by Teacher Toby."
+
+    def test_the_title_statement_is_in_the_titles_script(self):
         parsed = parse_record(
             _record(
                 ("245", "$6880-01$aMikraʼot$n1,$pBereshit /$cRashi."),
@@ -188,6 +201,19 @@ class TestReadingStoredTitlesAgain:
         assert record.title_romanized == ROMANIZED
         assert record.statement_of_responsibility == "יהודה הלוי"
         assert record.slug == "sefer-ha-kuzari"
+
+    def test_a_responsibility_only_the_245_has_is_kept(self):
+        record = self._read_again(
+            title=ROMANIZED,
+            title_romanized=HEBREW,
+            statement_of_responsibility="by Teacher Toby",
+            source_marc=_marc(
+                ("245", f"$6880-01$a{ROMANIZED} /$cby Teacher Toby."),
+                ("880", f"$6245-01$a{HEBREW}."),
+            ),
+        )
+        assert record.title == HEBREW
+        assert record.statement_of_responsibility == "by Teacher Toby"
 
     def test_a_repeated_title_is_dropped(self):
         record = self._read_again(

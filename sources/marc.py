@@ -455,8 +455,10 @@ def _linked_880_value(
 
 def _title_fields(
     record: mrrc.Record,
-) -> tuple[mrrc.Field | None, str | None]:
-    """The field transcribing the title from the item, and its romanization.
+) -> tuple[list[mrrc.Field], str | None]:
+    """The fields holding the title statement, and the romanized title.
+
+    The field transcribing the title from the item comes first.
 
     Where a 245 has a linked 880, the two are one title statement in two
     scripts. The one in the item's own script is the transcription and
@@ -471,7 +473,7 @@ def _title_fields(
     """
     main = record.get_field("245")
     if main is None:
-        return None, None
+        return [], None
     main_title = " ".join(_subfield_values(main, ["a", "b"]))
     linked = _linked_880(record, "245", ["a", "b"])
     if linked is not None:
@@ -480,10 +482,10 @@ def _title_fields(
             main_title
         )
         if difference > 0:
-            return linked, main_title or None
+            return [linked, main], main_title or None
         if difference < 0:
-            return main, linked_title
-        return main, None
+            return [main, linked], linked_title
+        return [main, linked], None
 
     if _non_latin_letters(main_title):
         for variant in record.get_fields("246"):
@@ -494,8 +496,8 @@ def _title_fields(
                 and _TRANSLITERATION_NOTE_RE.search(note)
                 and not _non_latin_letters(title)
             ):
-                return main, title
-    return main, None
+                return [main], title
+    return [main], None
 
 
 def _subject_heading(field: mrrc.Field) -> str | None:
@@ -643,18 +645,22 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     result: dict = {}
 
     # --- Title ---
-    title_field, romanized = _title_fields(marc_record)
+    title_fields, romanized = _title_fields(marc_record)
 
     def title_part(*codes: str) -> str | None:
-        if title_field is None:
-            return None
-        return " ".join(_subfield_values(title_field, list(codes))) or None
+        for field in title_fields:
+            value = " ".join(_subfield_values(field, list(codes)))
+            if value:
+                return value
+        return None
 
     result["title"] = title_part("a", "b")
     result["title_romanized"] = romanized
 
-    # The rest of the title statement, from the same field so that all
-    # of it is in one script. $n designates a part of this title and $p
+    # The rest of the title statement, in the title's own script where
+    # the record gives it in two. A part only one field has is there
+    # because it needed no second script: an English $c under a Yiddish
+    # title is in the 245 alone, as the item prints it. $n designates a part of this title and $p
     # names it; both are repeatable, so a nested part ("Seder 1,
     # Masekhet 2") arrives as several subfields and is joined in the
     # order the field carries them. They are kept out of ``title`` so

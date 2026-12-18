@@ -6,8 +6,9 @@ as the title and the form on the item as its romanization, and repeated
 a Hebrew title that has no romanization. A record whose title statement
 is still what that reading gave is read again: the title, its part and
 the statement of responsibility from the field in the item's own script,
-the romanized title from the one in Latin letters. A record a cataloger
-has changed since is left as it is.
+or from the other where only that one has it, and the romanized title
+from the one in Latin letters. A record a cataloger has changed since is
+left as it is.
 
 The search index holds both titles. Rebuild it afterwards with
 ``manage.py reindex``.
@@ -75,7 +76,8 @@ def linked_880(marc):
 
 
 def title_fields(marc, main):
-    """The field transcribing the title, and the romanized title."""
+    """The fields holding the title statement, the one transcribing the
+    title first, and the romanized title."""
     main_title = text(main, "ab")
     linked = linked_880(marc)
     if linked is not None:
@@ -84,10 +86,10 @@ def title_fields(marc, main):
             main_title
         )
         if difference > 0:
-            return linked, main_title
+            return [linked, main], main_title
         if difference < 0:
-            return main, linked_title
-        return main, ""
+            return [main, linked], linked_title
+        return [main, linked], ""
     if non_latin_letters(main_title):
         for variant in data_fields(marc, "246"):
             title = text(variant, "ab")
@@ -96,8 +98,8 @@ def title_fields(marc, main):
                 and "translit" in text(variant, "i").lower()
                 and not non_latin_letters(title)
             ):
-                return main, title
-    return main, ""
+                return [main], title
+    return [main], ""
 
 
 def old_reading(marc, main):
@@ -115,11 +117,15 @@ def old_reading(marc, main):
 
 
 def new_reading(marc, main):
-    field, romanized = title_fields(marc, main)
+    fields, romanized = title_fields(marc, main)
+
+    def part(codes):
+        return next(filter(None, (text(f, codes) for f in fields)), "")
+
     return {
-        "title": clean(text(field, "ab")),
+        "title": clean(part("ab")),
         "title_romanized": clean(romanized),
-        **{name: clean(text(field, code)) for name, code in PARTS.items()},
+        **{name: clean(part(code)) for name, code in PARTS.items()},
     }
 
 
