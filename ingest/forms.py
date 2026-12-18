@@ -2,6 +2,7 @@ from typing import ClassVar
 
 from django import forms
 
+from catalog.forms import RolesField
 from catalog.models import Record
 
 INPUT_CLASSES = "input w-full"
@@ -14,6 +15,7 @@ class RecordForm(forms.ModelForm):
 
     author_name = forms.CharField(max_length=500, required=False)
     author_name_romanized = forms.CharField(max_length=500, required=False)
+    author_roles = RolesField()
     publisher_name = forms.CharField(max_length=500, required=False)
     publisher_place = forms.CharField(max_length=255, required=False)
     location_label = forms.CharField(
@@ -42,6 +44,11 @@ class RecordForm(forms.ModelForm):
             "date_of_publication_precision",
             "date_of_publication_display",
             "place_of_publication",
+            "publication_statement",
+            "edition",
+            "physical_description",
+            "summary",
+            "catalog_notes",
             "language",
             "notes",
             "provenance",
@@ -72,6 +79,22 @@ class RecordForm(forms.ModelForm):
             ),
             "place_of_publication": forms.TextInput(
                 attrs={"class": INPUT_CLASSES, "dir": "auto"}
+            ),
+            "publication_statement": forms.TextInput(
+                attrs={"class": INPUT_CLASSES, "dir": "auto"}
+            ),
+            # One statement to a line, and there is seldom a second.
+            "edition": forms.Textarea(
+                attrs={"class": INPUT_CLASSES, "rows": 1, "dir": "auto"}
+            ),
+            "physical_description": forms.Textarea(
+                attrs={"class": INPUT_CLASSES, "rows": 1, "dir": "auto"}
+            ),
+            "summary": forms.Textarea(
+                attrs={"class": INPUT_CLASSES, "rows": 4, "dir": "auto"}
+            ),
+            "catalog_notes": forms.Textarea(
+                attrs={"class": INPUT_CLASSES, "rows": 4, "dir": "auto"}
             ),
             "language": forms.HiddenInput(),
             "notes": forms.Textarea(attrs={"class": INPUT_CLASSES, "rows": 3}),

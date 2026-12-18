@@ -19,7 +19,7 @@ CANDIDATE = {
     "title": "Biblia Hebraica Stuttgartensia",
     "title_romanized": "Torah, Neviim u-Khetuvim",
     "author": "Elliger, Karl",
-    "additional_authors": ["Rudolph, Wilhelm"],
+    "additional_authors": [{"name": "Rudolph, Wilhelm", "roles": []}],
     "date": "1994-2003",
     "publisher": "Deutsche Bibelgesellschaft",
     "place": "Stuttgart",

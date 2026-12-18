@@ -29,7 +29,11 @@ def record_preview(request, record_id):
     """One record as the preview pane beside the results shows it."""
     record = get_object_or_404(
         Record.objects.prefetch_related(
-            "authors", "subjects", "publishers", "locations", "series"
+            "contributions__author",
+            "subjects",
+            "publishers",
+            "locations",
+            "series",
         ),
         record_id=record_id,
     )

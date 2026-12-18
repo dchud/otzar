@@ -456,7 +456,11 @@ def find(selection):
 def preview_record(selection, rows):
     """The record the preview shows: the one picked, or the first row."""
     queryset = Record.objects.prefetch_related(
-        "authors", "subjects", "publishers", "locations", "series"
+        "contributions__author",
+        "subjects",
+        "publishers",
+        "locations",
+        "series",
     )
     if selection.selected:
         record = queryset.filter(record_id=selection.selected).first()

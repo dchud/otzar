@@ -51,6 +51,13 @@
                class="input w-full">
       </div>
     </div>
+    <div>
+      <label for="id_author_roles" class="block text-sm font-medium mb-1">Role</label>
+      <input type="text" name="author_roles" id="id_author_roles"
+             value="{{ form.author_roles.value|default:'' }}"
+             class="input w-full" dir="auto">
+      <p class="text-sm text-muted mt-1">{{ form.author_roles.help_text }}</p>
+    </div>
   </fieldset>
 
   <fieldset class="space-y-4">
@@ -87,6 +94,11 @@
                value="{{ form.publisher_place.value|default:'' }}"
                class="input w-full">
       </div>
+    </div>
+    <div>
+      <label for="id_publication_statement" class="block text-sm font-medium mb-1">Publication statement in the original script</label>
+      {{ form.publication_statement }}
+      <p class="text-sm text-muted mt-1">{{ form.publication_statement.help_text }}</p>
     </div>
     <div x-data="languageSearch('{{ form.language.value|default:''|escapejs }}', '{{ form.language.value|default:''|language_name|escapejs }}')" class="relative">
       <label for="language-search" class="block text-sm font-medium mb-1">Language</label>
@@ -158,6 +170,30 @@
   </fieldset>
 
   <fieldset class="space-y-4">
+    <legend class="text-lg font-medium mb-2">Description</legend>
+    <div>
+      <label for="id_edition" class="block text-sm font-medium mb-1">Edition</label>
+      {{ form.edition }}
+      <p class="text-sm text-muted mt-1">{{ form.edition.help_text }}</p>
+    </div>
+    <div>
+      <label for="id_physical_description" class="block text-sm font-medium mb-1">Physical description</label>
+      {{ form.physical_description }}
+      <p class="text-sm text-muted mt-1">{{ form.physical_description.help_text }}</p>
+    </div>
+    <div>
+      <label for="id_summary" class="block text-sm font-medium mb-1">Summary</label>
+      {{ form.summary }}
+      <p class="text-sm text-muted mt-1">{{ form.summary.help_text }}</p>
+    </div>
+    <div>
+      <label for="id_catalog_notes" class="block text-sm font-medium mb-1">Catalog notes</label>
+      {{ form.catalog_notes }}
+      <p class="text-sm text-muted mt-1">{{ form.catalog_notes.help_text }}</p>
+    </div>
+  </fieldset>
+
+  <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Location</legend>
     <div>
       <label for="id_location_label" class="block text-sm font-medium mb-1">Physical location</label>
@@ -172,6 +208,7 @@
     <legend class="text-lg font-medium mb-2">Notes</legend>
     <label for="id_notes" class="sr-only">Notes</label>
     {{ form.notes }}
+    <p class="text-sm text-muted mt-1">{{ form.notes.help_text }}</p>
   </fieldset>
 
   <fieldset class="space-y-4">
