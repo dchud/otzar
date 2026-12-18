@@ -104,7 +104,6 @@ class Selection:
     subject: tuple = ()
     shelf: tuple = ()
     sort: str = "added"
-    full: bool = False
     page: str = "1"
     selected: str = ""
 
@@ -123,7 +122,6 @@ class Selection:
             subject=_ints(data.getlist("subject")),
             shelf=_ints(data.getlist("shelf")),
             sort=sort,
-            full=data.get("rows") == "full",
             page=data.get("page", "1"),
             selected=data.get("selected", "").strip(),
         )
@@ -158,8 +156,6 @@ class Selection:
             pairs += [(key, str(value)) for value in getattr(state, key)]
         if state.sort != state.default_sort:
             pairs.append(("sort", state.sort))
-        if state.full:
-            pairs.append(("rows", "full"))
         if state.page != "1":
             pairs.append(("page", state.page))
         if state.selected:
@@ -169,14 +165,6 @@ class Selection:
     def url(self, **changes):
         pairs = self.params(**changes)
         return f"{self.path}?{urlencode(pairs)}" if pairs else self.path
-
-    @property
-    def brief_url(self):
-        return self.url(full=False)
-
-    @property
-    def full_url(self):
-        return self.url(full=True)
 
     def toggle_url(self, facet, value):
         """The page with *value* added to *facet*, or taken out of it."""
