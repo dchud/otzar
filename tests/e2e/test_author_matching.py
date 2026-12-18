@@ -26,7 +26,7 @@ def isbn_result(author, author_alternate, title="Likute amarim (Tanya) /"):
         "nli_records": [
             {
                 "title": title,
-                "title_alternate": None,
+                "title_romanized": None,
                 "author": author,
                 "author_alternate": author_alternate,
                 "publisher": "Kehot,",

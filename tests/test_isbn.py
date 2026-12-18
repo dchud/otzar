@@ -22,8 +22,8 @@ def client_logged_in(user):
 MOCK_RESULTS = {
     "nli_records": [
         {
-            "title": "Test Book",
-            "title_alternate": "ספר מבחן",
+            "title": "ספר מבחן",
+            "title_romanized": "Test Book",
             "author": "Test Author",
             "author_alternate": None,
             "publisher": "Test Press",
@@ -39,7 +39,7 @@ MOCK_RESULTS = {
     "lc_records": [
         {
             "title": "Test Book (LC)",
-            "title_alternate": None,
+            "title_romanized": None,
             "author": "Test Author",
             "author_alternate": None,
             "publisher": "LC Press",
@@ -55,7 +55,7 @@ MOCK_RESULTS = {
     "dnb_records": [
         {
             "title": "Test Book (DNB)",
-            "title_alternate": None,
+            "title_romanized": None,
             "author": "Test Author",
             "author_alternate": None,
             "publisher": "DNB Verlag",

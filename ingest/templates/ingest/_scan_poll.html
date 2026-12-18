@@ -29,8 +29,8 @@
         <h3 class="text-xl font-semibold text-ink"{{ candidate.title|dir_attr }}>
           {{ candidate.title|default:"[No title]" }}
         </h3>
-        {% if candidate.title_alternate %}
-        <p class="text-lg text-ink"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
+        {% if candidate.title_romanized %}
+        <p class="text-lg text-ink"{{ candidate.title_romanized|dir_attr }}>{{ candidate.title_romanized }}</p>
         {% endif %}
 
         {% comment %}The part designation and its name, straight from the

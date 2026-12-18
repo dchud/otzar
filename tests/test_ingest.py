@@ -257,7 +257,7 @@ class TestCandidateRecordCreation:
 
     CANDIDATE: ClassVar[dict[str, Any]] = {
         "title": "Biblia Hebraica Stuttgartensia /",
-        "title_alternate": "Torah, Nevi'im u-Khetuvim",
+        "title_romanized": "Torah, Nevi'im u-Khetuvim",
         "author": "Elliger, Karl",
         "date": "1994-2003",
         "publisher": "Deutsche Bibelgesellschaft",
@@ -756,8 +756,8 @@ class TestConfirmOffersExistingAuthors:
 
     def candidate(self, **overrides):
         candidate = {
-            "title": "Likute amarim (Tanya) /",
-            "title_alternate": "לקוטי אמרים",
+            "title": "לקוטי אמרים",
+            "title_romanized": "Likute amarim (Tanya) /",
             "author": f"{self.LC_AUTHOR}, 1745-1812.",
             "author_alternate": self.NLI_AUTHOR,
             "date": "1984",
@@ -845,7 +845,7 @@ class TestConfirmOffersExistingAuthors:
         )
 
         assert response.status_code == 302
-        record = Record.objects.get(title__startswith="Likute")
+        record = Record.objects.get(title="לקוטי אמרים")
         assert list(record.authors.all()) == [existing]
         assert Author.objects.count() == 1
 
@@ -858,7 +858,7 @@ class TestConfirmOffersExistingAuthors:
 
         client_logged_in.post("/ingest/confirm/", {"author_choice": "new"})
 
-        record = Record.objects.get(title__startswith="Likute")
+        record = Record.objects.get(title="לקוטי אמרים")
         assert record.authors.first() != existing
         assert Author.objects.count() == 2
 

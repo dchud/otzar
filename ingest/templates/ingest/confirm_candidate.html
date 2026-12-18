@@ -12,8 +12,8 @@
 
     <div>
       <h2 class="text-xl font-medium"{{ candidate.title|dir_attr }}>{{ candidate.title }}</h2>
-      {% if candidate.title_alternate and candidate.title_alternate != candidate.title %}
-      <p class="text-muted mt-1"{{ candidate.title_alternate|dir_attr }}>{{ candidate.title_alternate }}</p>
+      {% if candidate.title_romanized %}
+      <p class="text-muted mt-1"{{ candidate.title_romanized|dir_attr }}>{{ candidate.title_romanized }}</p>
       {% endif %}
     </div>
 

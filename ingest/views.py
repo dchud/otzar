@@ -270,7 +270,7 @@ def _create_record_from_candidate(
     record = Record(
         title=strip_marc_punctuation(candidate.get("title")),
         title_romanized=strip_marc_punctuation(
-            candidate.get("title_alternate")
+            candidate.get("title_romanized")
         ),
         volume_part_number=strip_marc_punctuation(
             candidate.get("volume_part_number")
@@ -486,7 +486,7 @@ def manual_entry(request):
         candidate = request.session.get("candidate")
         if candidate:
             initial["title"] = candidate.get("title", "")
-            initial["title_romanized"] = candidate.get("title_alternate", "")
+            initial["title_romanized"] = candidate.get("title_romanized", "")
             initial["author_name"] = candidate.get("author", "")
             initial["publisher_name"] = candidate.get("publisher", "")
             initial["place_of_publication"] = candidate.get("place", "")

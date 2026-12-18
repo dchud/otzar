@@ -17,6 +17,31 @@ class TestStripMarcPunctuation:
     def test_trailing_slash(self):
         assert strip_marc_punctuation("Some title /") == "Some title"
 
+    def test_trailing_equals_sign(self):
+        """ISBD puts it before a parallel title, which may be missing."""
+        assert strip_marc_punctuation("Some title =") == "Some title"
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "ספר /\u200f",
+            "ספר \u200f/\u200f",
+            "\u200fספר :\u200f ",
+            "ספר\u200f =",
+            "ספר.\u200f",
+            "ספר,\u200e",
+        ],
+    )
+    def test_directional_marks_do_not_hide_punctuation(self, value):
+        assert strip_marc_punctuation(value) == "ספר"
+
+    def test_marks_inside_a_value_stay(self):
+        value = "ספר :\u200f \u200fחלק א"
+        assert strip_marc_punctuation(value) == value
+
+    def test_only_marks_is_empty(self):
+        assert strip_marc_punctuation("\u200f \u200e") == ""
+
     def test_trailing_comma(self):
         assert strip_marc_punctuation("Harvard Business School Press,") == (
             "Harvard Business School Press"

@@ -270,7 +270,7 @@ def _title_forms(record: dict) -> list[str]:
     """
     part = record.get("volume_part_title")
     forms = []
-    for key in ("title", "title_alternate"):
+    for key in ("title", "title_romanized"):
         value = record.get(key)
         if value:
             forms.append(f"{value} {part}" if part else value)
