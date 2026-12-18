@@ -703,34 +703,6 @@
     }
   }
 
-  /* A row of two or three links of which one is in force, such as two
-     lines or full results. */
-  .segmented {
-    overflow: hidden;
-    border: 1px solid var(--color-control);
-    border-radius: var(--radius-control);
-  }
-
-  .segmented-option {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2rem;
-    padding: 0 calc(var(--spacing) * 2.5);
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-  }
-
-  .segmented-option + .segmented-option {
-    border-inline-start: 1px solid var(--color-control);
-  }
-
-  .segmented-option[aria-current] {
-    background-color: var(--color-selected);
-    color: var(--color-ink);
-    font-weight: var(--font-weight-semibold);
-  }
-
   /* The results: a heading, a toolbar, and a row per record. A row is
      one link. Its title and byline come first, in full, wrapping as
      they need; the shelf, year and language follow, under the byline on
@@ -785,10 +757,20 @@
     overflow-wrap: break-word;
   }
 
+  /* The subtitle and the romanized title: lighter than the title, and
+     darker than the byline so the two do not read as one. */
+  .result-subtitle,
   .result-line {
-    color: var(--color-muted);
     text-align: start;
     overflow-wrap: break-word;
+  }
+
+  .result-subtitle {
+    color: var(--color-ink);
+  }
+
+  .result-line {
+    color: var(--color-muted);
   }
 
   .result-meta {

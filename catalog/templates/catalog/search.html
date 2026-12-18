@@ -105,10 +105,6 @@
       </select>
       <noscript><button type="submit" class="btn btn-secondary">Sort</button></noscript>
     </form>
-    <div class="segmented hidden md:flex" role="group" aria-label="Rows">
-      <a href="{{ selection.brief_url }}" class="segmented-option"{% if not selection.full %} aria-current="true"{% endif %}>Brief</a>
-      <a href="{{ selection.full_url }}" class="segmented-option"{% if selection.full %} aria-current="true"{% endif %}>Full</a>
-    </div>
   </div>
 
   {% if found.rows %}
@@ -121,10 +117,8 @@
          :aria-current="wide && selected === $el.dataset.recordId ? 'true' : null">
         <div class="result-text">
           <h2 class="result-title"{{ row.record.title|dir_attr }}>{{ row.record.title }}</h2>
-          {% if selection.full %}
-          {% if row.record.subtitle %}<p class="result-line"{{ row.record.subtitle|dir_attr }}>{{ row.record.subtitle }}</p>{% endif %}
-          {% if row.romanized_title %}<p class="result-line"{{ row.romanized_title|dir_attr }}>{{ row.romanized_title }}</p>{% endif %}
-          {% endif %}
+          {% if row.record.subtitle %}<p class="result-subtitle"{{ row.record.subtitle|dir_attr }}>{{ row.record.subtitle }}</p>{% endif %}
+          {% if row.romanized_title %}<p class="result-subtitle"{{ row.romanized_title|dir_attr }}>{{ row.romanized_title }}</p>{% endif %}
           {% if row.byline %}
           <p class="result-line"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>
           {% endif %}

@@ -279,33 +279,40 @@ class TestResults:
             search_results(page).get_by_role("heading", level=2).first
         ).to_have_text(GERMAN)
 
-    def test_full_rows_add_the_romanized_title_and_brief_rows_drop_it(
-        self, page, live_server, db
+    @pytest.mark.parametrize("viewport", [DESK, PHONE], ids=["desk", "phone"])
+    def test_the_romanized_title_is_under_a_title_in_another_script(
+        self, page, live_server, db, viewport
     ):
         ensure_fts_table()
         record = Record.objects.create(
             title="ספר הכוזרי", title_romanized="Sefer ha-Kuzari"
         )
         index_record(record)
+        page.set_viewport_size(viewport)
+        page.goto(f"{live_server.url}/?q=kuzari")
+
+        row = search_results(page).get_by_role("listitem")
+        title = row.get_by_role("heading", name="ספר הכוזרי")
+        romanized = row.get_by_text("Sefer ha-Kuzari", exact=True)
+        expect(title).to_be_visible()
+        expect(romanized).to_be_visible()
+        below = title.bounding_box()["y"] + title.bounding_box()["height"]
+        assert romanized.bounding_box()["y"] >= below
+
+    def test_a_romanized_title_the_same_as_the_title_is_not_repeated(
+        self, page, live_server, db
+    ):
+        ensure_fts_table()
+        record = Record.objects.create(
+            title="The Kuzari", title_romanized="The Kuzari"
+        )
+        index_record(record)
         page.set_viewport_size(DESK)
         page.goto(live_server.url)
-        expect(
-            search_results(page).get_by_text("Sefer ha-Kuzari")
-        ).to_have_count(0)
 
         expect(
-            page.get_by_role("link", name="Brief", exact=True)
-        ).to_have_attribute("aria-current", "true")
-
-        page.get_by_role("link", name="Full").click()
-        expect(
-            search_results(page).get_by_text("Sefer ha-Kuzari")
-        ).to_be_visible()
-
-        page.get_by_role("link", name="Brief", exact=True).click()
-        expect(
-            search_results(page).get_by_text("Sefer ha-Kuzari")
-        ).to_have_count(0)
+            search_results(page).get_by_text("The Kuzari", exact=True)
+        ).to_have_count(1)
 
     def test_results_run_on_to_further_pages(self, page, live_server, db):
         ensure_fts_table()
