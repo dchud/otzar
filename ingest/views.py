@@ -11,8 +11,14 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseBadRequest,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -31,7 +37,6 @@ from catalog.search import ensure_fts_table, index_record
 from catalog.utils import description_text, strip_marc_punctuation
 from ingest.authority import (
     candidate_author_forms,
-    find_author_matches,
     find_candidate_author_matches,
     resolve_candidate_author,
     single_strong_match,
@@ -44,6 +49,7 @@ from ingest.series_workflow import (
     detect_series_from_marc,
     link_record_to_series,
 )
+from ingest.suggestions import KINDS, suggest
 from sources.cascade import isbn_lookup, search_lc, search_nli
 from sources.covers import fetch_cover
 from sources.marc import coded_year, stored_control_field
@@ -336,18 +342,6 @@ def _create_record_from_candidate(
     return record
 
 
-# Fields that can be pre-filled from ISBN lookup query params.
-_PREFILL_FIELDS = [
-    "title",
-    "title_romanized",
-    "author_name",
-    "date_of_publication",
-    "place_of_publication",
-    "publisher_name",
-    "language",
-]
-
-
 @login_required
 def select_candidate(request):
     """Resolve the candidate a "Use" or "See full record" button
@@ -452,66 +446,30 @@ def confirm_candidate(request):
     )
 
 
+def _record_form(request, record=None):
+    """The form for a new record, or for changing *record*."""
+    form = RecordForm(request.POST or None, instance=record)
+    if request.method == "POST" and form.is_valid():
+        if record is None:
+            form.instance.created_by = request.user
+        with transaction.atomic():
+            record = form.save()
+        ensure_fts_table()
+        index_record(record)
+        return redirect(
+            "catalog:record_detail",
+            record_id=record.record_id,
+            slug=record.slug,
+        )
+    return render(
+        request, "ingest/manual_entry.html", {"form": form, "record": record}
+    )
+
+
 @login_required
 def manual_entry(request):
-    """Create a new record via manual entry form."""
-    if request.method == "POST":
-        form = RecordForm(request.POST)
-        candidate = request.session.get("candidate")
-        if form.is_valid():
-            record = form.save(commit=False)
-            record.created_by = request.user
-
-            # Attach source MARC/catalog from session if available.
-            candidate = request.session.pop("candidate", None)
-            if candidate:
-                record.source_marc = candidate.get("source_marc")
-                record.source_catalog = candidate.get("source_catalog", "")
-
-            record.save()
-
-            # If we have candidate data, extract all MARC fields.
-            if candidate:
-                _attach_from_candidate(record, candidate)
-            _attach_related(record, form.cleaned_data)
-            ensure_fts_table()
-            index_record(record)
-
-            return redirect(
-                "catalog:record_detail",
-                record_id=record.record_id,
-                slug=record.slug,
-            )
-    else:
-        initial = {}
-        candidate = request.session.get("candidate")
-        if candidate:
-            initial["title"] = candidate.get("title", "")
-            initial["title_romanized"] = candidate.get("title_romanized", "")
-            initial["author_name"] = candidate.get("author", "")
-            initial["publisher_name"] = candidate.get("publisher", "")
-            initial["place_of_publication"] = candidate.get("place", "")
-            initial["language"] = candidate.get("language", "")
-            year, precision = candidate_year(candidate)
-            initial["date_of_publication"] = year
-            initial["date_of_publication_precision"] = precision
-            initial["date_of_publication_display"] = strip_marc_punctuation(
-                candidate.get("date")
-            )
-
-        # Also accept GET params for simple pre-fill.
-        for field_name in _PREFILL_FIELDS:
-            value = request.GET.get(field_name, "").strip()
-            if value:
-                initial[field_name] = value
-
-        form = RecordForm(initial=initial) if initial else RecordForm()
-
-    return render(
-        request,
-        "ingest/manual_entry.html",
-        {"form": form, "candidate": candidate},
-    )
+    """Enter a record by hand, starting from an empty form."""
+    return _record_form(request)
 
 
 @login_required
@@ -602,43 +560,9 @@ def isbn_lookup_view(request):
 
 @login_required
 def edit_record(request, record_id):
-    """Edit an existing record."""
-    record = get_object_or_404(Record, record_id=record_id)
-
-    if request.method == "POST":
-        form = RecordForm(request.POST, instance=record)
-        if form.is_valid():
-            record = form.save()
-            _attach_related(record, form.cleaned_data)
-            ensure_fts_table()
-            index_record(record)
-
-            return redirect(
-                "catalog:record_detail",
-                record_id=record.record_id,
-                slug=record.slug,
-            )
-    else:
-        initial = {}
-        first = record.contributions.select_related("author").first()
-        if first:
-            initial["author_name"] = first.author.name
-            initial["author_name_romanized"] = first.author.name_romanized
-            initial["author_roles"] = first.roles
-
-        first_publisher = record.publishers.first()
-        if first_publisher:
-            initial["publisher_name"] = first_publisher.name
-            initial["publisher_place"] = first_publisher.place
-
-        first_location = record.locations.first()
-        if first_location:
-            initial["location_label"] = first_location.label
-
-        form = RecordForm(instance=record, initial=initial)
-
-    return render(
-        request, "ingest/manual_entry.html", {"form": form, "record": record}
+    """Change an existing record."""
+    return _record_form(
+        request, get_object_or_404(Record, record_id=record_id)
     )
 
 
@@ -969,38 +893,6 @@ def discard_title_scan(request, scan_id):
     return HttpResponse("")
 
 
-def _attach_related(record, cleaned_data):
-    """Create or link Author, Publisher, and Location from form data."""
-    author_name = cleaned_data.get("author_name", "").strip()
-    if author_name:
-        author, _ = Author.objects.get_or_create(
-            name=author_name,
-            defaults={
-                "name_romanized": cleaned_data.get(
-                    "author_name_romanized", ""
-                ).strip()
-            },
-        )
-        contribution, _ = record.contributions.get_or_create(author=author)
-        contribution.roles = cleaned_data["author_roles"]
-        contribution.save()
-
-    publisher_name = cleaned_data.get("publisher_name", "").strip()
-    if publisher_name:
-        publisher, _ = Publisher.objects.get_or_create(
-            name=publisher_name,
-            defaults={
-                "place": cleaned_data.get("publisher_place", "").strip()
-            },
-        )
-        record.publishers.add(publisher)
-
-    location_label = cleaned_data.get("location_label", "").strip()
-    if location_label:
-        location, _ = Location.objects.get_or_create(label=location_label)
-        record.locations.add(location)
-
-
 def _attach_from_candidate(record, candidate):
     """Extract all MARC fields from a candidate dict and attach to the record."""
     from catalog.models import ExternalIdentifier, Subject
@@ -1061,31 +953,11 @@ def _attach_from_candidate(record, candidate):
 
 
 @login_required
-def authority_check(request):
-    """HTMX endpoint: check for matching authors during ingest.
-
-    POST with ``author_name`` (and optionally ``author_name_romanized``).
-    Returns an HTML partial listing any existing Author matches so the
-    user can choose to reuse one rather than creating a duplicate.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("POST required")
-
-    author_name = request.POST.get("author_name", "").strip()
-    author_name_romanized = request.POST.get(
-        "author_name_romanized", ""
-    ).strip()
-
-    if not author_name and not author_name_romanized:
-        return HttpResponse("")
-
-    matches = find_author_matches(author_name, author_name_romanized)
-
-    return render(
-        request,
-        "ingest/_authority_matches.html",
-        {"matches": matches, "query_name": author_name},
-    )
+def suggestions(request, kind):
+    """What to offer in a picker on the record form, as JSON."""
+    if kind not in KINDS:
+        raise Http404("No such picker")
+    return JsonResponse(suggest(kind, request.GET.get("q", "")))
 
 
 def _set_series_kind(series, kind):

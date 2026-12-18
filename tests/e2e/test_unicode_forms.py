@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
-from tests.e2e.conftest import login
+from tests.e2e.conftest import choose, login
 
 NAME = "Baḥya ben Joseph ibn Paḳuda"
 IMPORTED_TITLE = "Ḥovot ha-levavot"
@@ -39,7 +39,7 @@ class TestOneNameInTwoForms:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/new/")
         page.get_by_label("Title", exact=True).fill(TYPED_TITLE)
-        page.get_by_label("Author name", exact=True).fill(typed)
+        choose(page, "Add a person", NAME, typed=typed)
         page.get_by_role("button", name="Add record").click()
 
         expect(

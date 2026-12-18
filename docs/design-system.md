@@ -192,4 +192,6 @@ partial:
 | Tabs | `ingest/templates/ingest/_ingest_nav.html` | The current tab is `ink` over an accent underline |
 | Table | the candidate list and the review queue | Column headings in `text-xs uppercase text-muted`; rows divided by `line`, with `hover` under the pointer |
 | Candidate row | `ingest/templates/ingest/_candidate_row.html` | One candidate record in the list a person chooses from |
+| Form field | `ingest/templates/ingest/_field.html` | A label in `text-sm font-medium` over the box, what to put in it in `text-sm text-muted` under it, and what is wrong with it in `danger` |
+| Picker | `ingest/templates/ingest/_picker.html`, `static/js/picker.js` | Chooses from a list that opens under the box as a person types. What it holds is chips beside the box, each removed by pressing it. Where a new one can be added, the offer to add it is last in the list and never chosen by Enter alone |
 | Catalog values | `catalog/templatetags/bidi.py` | `dir_attr` sets the direction of a block holding one value; `bdi` isolates a value inside other text |

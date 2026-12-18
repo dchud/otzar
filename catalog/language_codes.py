@@ -19,6 +19,8 @@ import re
 
 import pycountry
 
+from catalog.marc_languages import MARC_LANGUAGES
+
 # Language codes withdrawn from MARC, mapped to their replacements.
 # Records catalogued before a withdrawal still carry the old code, and
 # ISO 639-3 has since handed most of these codes to unrelated languages
@@ -96,4 +98,4 @@ def language_name(code):
     if family is not None:
         return family.name
 
-    return text
+    return MARC_LANGUAGES.get(key, text)

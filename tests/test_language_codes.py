@@ -237,23 +237,6 @@ class TestTemplateFilter:
 
 
 @pytest.mark.django_db
-class TestLanguageAutosuggest:
-    def test_returns_code_and_name(self, client):
-        response = client.get("/api/languages/", {"q": "hebrew"})
-        assert {"code": "heb", "name": "Hebrew"} in response.json()
-
-    def test_offers_bibliographic_form_of_divergent_codes(self, client):
-        response = client.get("/api/languages/", {"q": "greek"})
-        results = response.json()
-        assert {"code": "gre", "name": "Greek"} in results
-        assert not any(result["code"] == "ell" for result in results)
-
-    def test_offers_overridden_name(self, client):
-        response = client.get("/api/languages/", {"q": "aramaic"})
-        assert {"code": "arc", "name": "Aramaic"} in response.json()
-
-
-@pytest.mark.django_db
 class TestAdminLanguageFilter:
     @pytest.fixture
     def superuser_client(self, client, django_user_model):

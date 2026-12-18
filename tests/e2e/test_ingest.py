@@ -9,7 +9,7 @@ from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from sources.sru import SRUResult
-from tests.e2e.conftest import login
+from tests.e2e.conftest import add_new, login
 from tests.test_marc import DNB_SRU_XML, LC_SUBJECTS_SRU_XML
 
 # Simulated ISBN lookup result (what sources.cascade.isbn_lookup returns)
@@ -224,11 +224,11 @@ class TestManualEntryFlow:
 
         # Fill the form
         page.fill("#id_title", "Test Manual Entry Book")
-        page.fill('input[name="author_name"]', "Test Author")
+        add_new(page, "Add a person", "Test Author")
         page.fill("#id_date_of_publication", "2020")
         page.fill("#id_place_of_publication", "New York")
-        page.fill('input[name="publisher_name"]', "Test Publisher")
-        page.fill('input[name="location_label"]', "Shelf B-3")
+        add_new(page, "Publisher", "Test Publisher")
+        add_new(page, "Shelf", "Shelf B-3")
 
         page.click('button:text("Add record")')
 
@@ -248,9 +248,9 @@ class TestManualEntryFlow:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/edit/{german_record.record_id}/")
 
-        expect(page.locator("#language-search")).to_have_attribute(
-            "placeholder", "ger \u2014 German"
-        )
+        expect(
+            page.get_by_role("button", name="Remove German")
+        ).to_be_visible()
 
     def test_manual_entry_validation(self, page, live_server, staff_user):
         login(page, live_server)

@@ -4,6 +4,7 @@ that were imported without them.
 """
 
 import importlib
+import json
 from xml.sax.saxutils import escape
 
 import mrrc
@@ -330,8 +331,14 @@ class TestForm:
             reverse("manual_entry"),
             {
                 "title": "Sefer ha-Kuzari",
-                "author_name": "Hirschfeld, Hartwig",
-                "author_roles": "Translator; editor",
+                "people": json.dumps(
+                    [
+                        {
+                            "label": "Hirschfeld, Hartwig",
+                            "roles": [{"value": "trl"}, {"value": "edt"}],
+                        }
+                    ]
+                ),
                 "edition": "Rev. ed.",
                 "physical_description": "xv, 322 p.",
                 "summary": "A philosophical dialogue.",

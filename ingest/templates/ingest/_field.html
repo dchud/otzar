@@ -1,0 +1,15 @@
+{% comment %}One field of the record form: its label, its box, what to
+put in it, and what is wrong with what is in it. The two ids are the
+ones Django points the box at, so that a screen reader reads them out
+with it.
+
+Context:
+  field  the form's bound field
+  label  what it is called
+{% endcomment %}
+<div>
+  <label for="{{ field.id_for_label }}" class="block text-sm font-medium mb-1">{{ label }}</label>
+  {{ field }}
+  {% if field.help_text %}<p id="{{ field.id_for_label }}_helptext" class="text-sm text-muted mt-1">{{ field.help_text }}</p>{% endif %}
+  {% if field.errors %}<p id="{{ field.id_for_label }}_error" class="text-danger text-sm mt-1">{{ field.errors.0 }}</p>{% endif %}
+</div>

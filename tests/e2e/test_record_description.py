@@ -9,7 +9,7 @@ from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
 from ingest.models import ScanResult
 from sources.marc import parse_record
-from tests.e2e.conftest import login, search_results
+from tests.e2e.conftest import choose, login, search_results
 from tests.test_record_description import FIELDS, _marc
 
 STATEMENT = "ירושלים : מוסד ביאליק, 1972"
@@ -84,9 +84,11 @@ class TestRecordDescription:
         )
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/edit/{record.record_id}/")
-        expect(page.get_by_label("Role")).to_have_value("translator")
+        expect(
+            page.get_by_role("button", name="Remove translator")
+        ).to_be_visible()
 
-        page.get_by_label("Role").fill("translator; editor")
+        choose(page, "Role for Hirschfeld, Hartwig", "editor")
         page.get_by_label("Edition").fill("First edition")
         page.get_by_label("Physical description").fill("xv, 322 p.")
         page.get_by_label("Summary").fill("A dialogue with the king.")

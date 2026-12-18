@@ -247,16 +247,6 @@ class TestImportedYear:
         assert record.date_of_publication is None
         assert record.date_of_publication_display == ""
 
-    def test_manual_entry_starts_from_the_candidates_year(self, cataloger):
-        session = cataloger.session
-        session["candidate"] = _candidate(_f008("195u"), "[195-]")
-        session.save()
-
-        form = cataloger.get("/ingest/new/").context["form"]
-        assert form.initial["date_of_publication"] == 1950
-        assert form.initial["date_of_publication_precision"] == DECADE
-        assert form.initial["date_of_publication_display"] == "[195-]"
-
     def test_a_cataloger_can_say_only_the_decade_is_known(self, cataloger):
         cataloger.post(
             "/ingest/new/",

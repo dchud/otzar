@@ -377,6 +377,39 @@ OTHER_TERMS = {
     "Sonstige": "oth",
 }
 
+# The roles most books need, with what each means, in the order a person
+# choosing one is offered them.
+COMMON_ROLES = {
+    "aut": "Wrote the text",
+    "edt": "Prepared the text for publication",
+    "trl": "Put the text into another language",
+    "com": "Gathered works by others into this book",
+    "wac": "Wrote a commentary on the text",
+    "win": "Wrote an introduction to the text",
+    "wpr": "Wrote a preface to the text",
+    "ill": "Drew or painted the pictures",
+    "pht": "Took the photographs",
+    "cmp": "Wrote the music",
+}
+
+# Words a person might look for a role under that are not its name.
+EVERYDAY_WORDS = {
+    "aft": ("epilogue",),
+    "ann": ("notes",),
+    "aut": ("writer",),
+    "cmp": ("music",),
+    "com": ("anthology", "collector", "gathered"),
+    "cov": ("jacket",),
+    "edt": ("redactor",),
+    "ill": ("artist", "drawings", "paintings", "pictures"),
+    "lyr": ("song", "words"),
+    "pht": ("photos", "pictures"),
+    "prf": ("musician",),
+    "trl": ("translation",),
+    "wac": ("commentator", "perush"),
+    "win": ("introduced",),
+}
+
 # Who holds or held a library's copy. Catalogs list them among the
 # names on a record, but they had no part in the book.
 OWNERS = frozenset({"own", "fmo"})
@@ -401,6 +434,14 @@ def _key(term):
 _CODES = {
     **{_key(name): code for code, name in RELATORS.items()},
     **{_key(term): code for term, code in OTHER_TERMS.items()},
+}
+
+
+# The roles a person can choose: what somebody did for the book.
+CHOICES = {
+    code: name
+    for code, name in RELATORS.items()
+    if code not in OWNERS and code != UNSPECIFIED
 }
 
 
