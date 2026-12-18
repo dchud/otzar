@@ -260,8 +260,8 @@
           {% for rel in same_subject %}
           <li{{ rel.title|dir_attr }}>
             <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-link hover:underline">{{ rel.title }}</a>
-            {% if rel.get_date_display %}
-            <span class="text-muted">({{ rel.get_date_display|bdi }})</span>
+            {% if rel.year_display %}
+            <span class="text-muted">({{ rel.year_display }})</span>
             {% endif %}
           </li>
           {% endfor %}
@@ -277,8 +277,8 @@
           {% for rel in other_by_author %}
           <li{{ rel.title|dir_attr }}>
             <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-link hover:underline">{{ rel.title }}</a>
-            {% if rel.get_date_display %}
-            <span class="text-muted">({{ rel.get_date_display|bdi }})</span>
+            {% if rel.year_display %}
+            <span class="text-muted">({{ rel.year_display }})</span>
             {% endif %}
           </li>
           {% endfor %}

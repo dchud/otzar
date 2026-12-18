@@ -6,6 +6,7 @@ from django.db.models import Count, Q
 from django.shortcuts import render
 
 from catalog.models import Author, Location, Publisher, Record, Series, Subject
+from catalog.results import decade_counts
 from catalog.utils import strip_marc_punctuation
 
 ITEMS_PER_PAGE = 25
@@ -92,18 +93,12 @@ def publisher_browse(request):
 
 
 def date_browse(request):
-    """Group records by decade, showing counts."""
-    records_with_dates = Record.objects.filter(
-        date_of_publication__isnull=False
-    ).values_list("date_of_publication", flat=True)
+    """The decades records were published in, oldest first, with counts.
 
-    decade_counts = {}
-    for year in records_with_dates:
-        decade = (year // 10) * 10
-        label = f"{decade}s"
-        decade_counts[label] = decade_counts.get(label, 0) + 1
-
-    decades = sorted(decade_counts.items(), key=lambda x: x[0])
+    Each links to the catalog filtered to that decade. The decades are
+    the ones search's Date filter offers, so the two never disagree.
+    """
+    decades = list(reversed(decade_counts(Record.objects.all())))
     page_obj = _paginate(request, decades)
     return render(request, "catalog/browse/dates.html", {"page_obj": page_obj})
 

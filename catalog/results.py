@@ -21,6 +21,7 @@ from django.urls import reverse
 from catalog import search
 from catalog.language_codes import language_name
 from catalog.models import (
+    IN_A_DECADE,
     Author,
     Location,
     Publisher,
@@ -223,7 +224,7 @@ def _narrow(records, selection, skip=None):
                 date_of_publication__gte=decade,
                 date_of_publication__lte=decade + 9,
             )
-        records = records.filter(years)
+        records = records.filter(IN_A_DECADE & years)
     if skip != "subject" and selection.subject:
         records = records.filter(
             pk__in=Record.subjects.through.objects.filter(
@@ -249,12 +250,16 @@ def _language_counts(records):
     return [(row["language"], row["n"]) for row in rows]
 
 
-def _decade_counts(records):
+def decade_counts(records):
+    """(decade, count) for *records*, newest decade first. A decade is
+    its first year, so a record from 950 is in decade 950, which sorts
+    as a number. A record whose year is known only to the century is
+    in none."""
     decade = ExpressionWrapper(
         F("date_of_publication") / 10 * 10, output_field=IntegerField()
     )
     rows = (
-        records.filter(date_of_publication__isnull=False)
+        records.filter(IN_A_DECADE)
         .annotate(decade=decade)
         .values("decade")
         .annotate(n=Count("pk"))
@@ -294,7 +299,7 @@ def _facets(base, selection):
             labels = {code: language_name(code) for code, _ in counts}
             labels.update({code: language_name(code) for code in chosen})
         elif key == "decade":
-            counts = _decade_counts(records)
+            counts = decade_counts(records)
             labels = {
                 decade: f"{decade}s"
                 for decade in (*[d for d, _ in counts], *chosen)
