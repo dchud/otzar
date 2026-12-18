@@ -564,7 +564,8 @@
 
   /* One facet value: a link that adds it to the search or, once
      chosen, takes it out. The bar under it shows its count against the
-     largest in its group. */
+     largest in its group. A long value wraps under itself, clear of the
+     box, with the box and the count level with its first line. */
   .facet h3 {
     margin-bottom: calc(var(--spacing) * 1);
   }
@@ -572,7 +573,8 @@
   .facet-value {
     display: grid;
     grid-template-columns: 1rem minmax(0, 1fr) auto;
-    align-items: center;
+    align-content: center;
+    align-items: start;
     column-gap: calc(var(--spacing) * 2);
     row-gap: calc(var(--spacing) * 0.75);
     padding-block: calc(var(--spacing) * 1);
@@ -588,6 +590,7 @@
   .facet-check {
     width: 1rem;
     height: 1rem;
+    margin-top: calc((1lh - 1rem) / 2);
     border: 1px solid var(--color-control);
     border-radius: calc(var(--radius-control) * 0.66);
     background-color: var(--color-surface);
@@ -610,10 +613,9 @@
   }
 
   .facet-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     text-align: start;
+    text-wrap: pretty;
   }
 
   .facet-count {
@@ -730,9 +732,11 @@
   }
 
   /* The results: a heading, a toolbar, and a row per record. A row is
-     one link. Its title and byline come first; the shelf, year and
-     language follow, under the byline on a phone and in columns of
-     their own from md up. */
+     one link. Its title and byline come first, in full, wrapping as
+     they need; the shelf, year and language follow, under the byline on
+     a phone and from md up in a column of one width at the row's end,
+     so that they line up from row to row and every title wraps at the
+     same point. */
   .results-head {
     display: grid;
     gap: calc(var(--spacing) * 0.5);
@@ -748,10 +752,6 @@
     gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
     padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 4);
     border-bottom: 1px solid var(--color-line);
-  }
-
-  .results-columns {
-    display: none;
   }
 
   .result {
@@ -778,22 +778,17 @@
   }
 
   .result-title {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
     font-weight: var(--font-weight-semibold);
     text-align: start;
+    overflow-wrap: break-word;
   }
 
   .result-line {
-    overflow: hidden;
     color: var(--color-muted);
     text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: break-word;
   }
 
   .result-meta {
@@ -803,16 +798,17 @@
     row-gap: calc(var(--spacing) * 1);
   }
 
-  .result-shelf:not(:empty) {
-    margin-inline-end: calc(var(--spacing) * 2.5);
-  }
-
   .result-shelf {
     display: inline-flex;
     align-items: center;
     gap: calc(var(--spacing) * 1);
     min-width: 0;
     font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .result-shelf:not(:empty) {
+    margin-inline-end: calc(var(--spacing) * 2.5);
   }
 
   .result-year {
@@ -835,77 +831,50 @@
   }
 
   @media (width >= 48rem) {
-    .results-columns,
     .result {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 4.5rem 7.5rem 9rem;
-      column-gap: calc(var(--spacing) * 4);
-      padding-inline: calc(var(--spacing) * 4);
-    }
-
-    .results-columns {
-      padding-block: calc(var(--spacing) * 1.5);
-      border-bottom: 1px solid var(--color-line);
-      color: var(--color-muted);
-      font-size: var(--text-xs);
-      line-height: var(--text-xs--line-height);
-      font-weight: var(--font-weight-semibold);
-    }
-
-    .result {
-      grid-template-areas: "text year language shelf";
-      align-items: center;
-      padding-block: calc(var(--spacing) * 2);
-    }
-
-    .result-title {
-      display: block;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-
-    .result-meta {
-      display: contents;
+      grid-template-columns: minmax(0, 1fr) 9.5rem;
+      grid-template-areas: "text meta";
+      align-items: start;
+      column-gap: calc(var(--spacing) * 5);
+      padding-block: calc(var(--spacing) * 2.5);
     }
 
     .result-text {
       grid-area: text;
     }
 
-    .result-shelf {
-      grid-area: shelf;
+    .result-meta {
+      display: grid;
+      grid-area: meta;
+      grid-template-columns: auto minmax(0, 1fr);
+      justify-items: start;
+      align-items: baseline;
+      row-gap: calc(var(--spacing) * 0.5);
     }
 
     .result-year {
-      grid-area: year;
+      grid-row: 1;
+      grid-column: 1;
+      color: var(--color-ink);
     }
 
     .result-language {
-      grid-area: language;
+      grid-row: 1;
+      grid-column: 2;
+      overflow-wrap: anywhere;
     }
 
-    .result-year:not(:empty) + .result-language::before {
-      content: none;
+    .result-year:empty + .result-language {
+      grid-column: 1 / -1;
     }
 
-    .result-shelf,
-    .result-shelf:not(:empty),
-    .result-year,
-    .result-language,
-    .result-shelf:empty,
-    .result-year:empty,
-    .result-language:empty {
-      display: block;
-      overflow: hidden;
+    .result-shelf {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    .result-shelf:not(:empty) {
       margin-inline-end: 0;
-      font-weight: var(--font-weight-normal);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .result-year {
-      color: var(--color-ink);
-      text-align: end;
     }
   }
 

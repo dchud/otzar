@@ -175,7 +175,7 @@ after them, so a template can still give one a width or a margin.
 | Facet value | `facet-value`, with `facet-check`, `facet-label`, `facet-count` and `facet-bar` | A link that adds a value to the search or, carrying `aria-current`, takes it out. The bar is the count against the largest in its group, in the accent |
 | Chip | `chips` holding `chip`, or `chip-chosen` | A short link set as a pill: a browse list on the catalog's front page, or a chosen filter that the link removes |
 | Segmented links | `segmented` holding `segmented-option` | Two or three links of which one, carrying `aria-current`, is in force |
-| Result row | `result`, with `result-title`, `result-line` and `result-meta` | One record in the results, as a single link: its title and byline, then its shelf, year and language, in columns from md up |
+| Result row | `result`, with `result-title`, `result-line` and `result-meta` | One record in the results, as a single link: its title and byline in full, then its year, language and shelf; from md up those three sit in a column of one width at the row's end |
 | Record preview | `preview`, with `preview-shelf` and `preview-fields` | The picked record beside the results; where the record came from is its last field |
 
 Other components are patterns of utilities, each kept in one template or
