@@ -114,6 +114,9 @@ setup-host:
 configure:
     scripts/on-host.sh configure.sh
 
+# --no-snapshot, before the commit, skips the snapshot a deploy takes
+# first: for a rollback, or when the app is too broken to take one.
+
 # Deploy a commit on main to the instance; the head of main by default
 [positional-arguments]
 deploy *args:

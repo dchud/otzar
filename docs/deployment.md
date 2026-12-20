@@ -468,38 +468,58 @@ that is not on it, or whose image cannot be pulled anonymously from GHCR. It
 then sends that commit's `deploy/` directory to the instance and runs
 `deploy/deploy.sh` there as root, which:
 
-1. takes a snapshot of the database with `snapshot_db`, if the app is
-   running;
+1. takes a snapshot of the database with `snapshot_db --no-ping`, if the app
+   is running, and stops if that fails;
 2. installs the commit's `compose.yml`, `Caddyfile` and host scripts in
    `/opt/otzar`, reloading Caddy if its configuration changed, and installs
    the [scheduled jobs](#scheduled-jobs)' units and timers;
-3. pulls the image and starts the app with it; the entrypoint applies
-   migrations and rebuilds the search index before gunicorn starts;
+3. pulls the image, prints how to roll back, and starts the app with the
+   image; the entrypoint applies migrations and rebuilds the search index
+   before gunicorn starts;
 4. waits up to 60 seconds for `/health/` to answer through Caddy;
-5. removes older images, keeping the previous one, and prints how to roll
-   back and the age of the newest backups.
+5. removes older images, keeping the previous one, and prints the age of the
+   newest backups and, again, how to roll back.
 
 Any failure before the health check stops the deploy with a non-zero exit and
-says which image is still running. What is deployed is the commit's image,
-never the working tree, so uncommitted changes cannot reach the instance.
+says which image is still running. If the health check fails, the new image
+stays in place, and the script prints how to roll back. What is deployed is the
+commit's image, never the working tree, so uncommitted changes cannot reach the
+instance.
+
+A failed snapshot means that the app or its backups have a problem. To deploy
+the commit that fixes it, leave the snapshot out:
+
+```bash
+just deploy --no-snapshot            # the head of main on GitHub
+just deploy --no-snapshot 1a2b3c4    # a given commit on main
+```
 
 `just deployed` prints the commit the instance runs and how many commits `main`
 is ahead of it.
 
 ## Rolling back
 
-After a deploy, `deploy.sh` prints two commands:
+Before it starts the new image, and again when it finishes, `deploy.sh` prints
+two commands:
 
 ```bash
+just deploy --no-snapshot <the previous commit>
 just rebuild --at <the moment before the deploy>
-just deploy <the previous commit>
 ```
 
-The first returns the database to its state before the deploy, which undoes
+The first puts the previous image back. When the deploy applied no migration,
+it is enough, and it keeps what was entered since.
+
+The second returns the database to its state before the deploy, which undoes
 any migration the deploy applied, and discards what was entered since; see
-[Rebuilding from a backup](administration.md#rebuilding-from-a-backup). The
-second puts the previous image back. When the deploy applied no migration, the
-second command alone is enough, and it keeps what was entered since. Every
+[Rebuilding from a backup](administration.md#rebuilding-from-a-backup). Run it
+second even if the first command reports that the site does not answer, which
+can happen while an older image has a newer database. In the other order the
+newer image would start on the restored database and migrate it again.
+
+`--no-snapshot` keeps the snapshot taken before the deploy: a day keeps only
+its last one. A deploy with that option does not print the two commands, so the
+moment printed by the deploy being undone is the only one to use. Every
 published image stays in GHCR.
 
 ## Operating the app

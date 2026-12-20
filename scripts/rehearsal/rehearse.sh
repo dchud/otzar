@@ -8,7 +8,8 @@
 #
 #   rehearse.sh up [COMMIT]         set up the rehearsal if needed, then
 #                                   deploy COMMIT (default HEAD)
-#   rehearse.sh deploy COMMIT       deploy another commit, as `just
+#   rehearse.sh deploy [--no-snapshot] COMMIT
+#                                   deploy another commit, as `just
 #                                   deploy` does on the instance
 #   rehearse.sh rebuild ARGS...     rebuild.sh, as `just rebuild` runs it
 #   rehearse.sh maintenance on|off  maintenance.sh
@@ -100,7 +101,7 @@ on_host() {
 }
 
 usage() {
-    sed -n '9,24p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '9,25p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -139,11 +140,16 @@ provision() {
 }
 
 deploy() {
-    local sha
+    local sha options=
+    if [[ $1 == --no-snapshot ]]; then
+        options=$1
+        shift
+    fi
     sha=$(commit "$1")
     build "$sha"
     [[ -f $home/.env ]] || provision "$sha"
-    git -C "$repo" archive "$sha" deploy/ | on_host "$home/deploy.sh" "$sha"
+    git -C "$repo" archive "$sha" deploy/ |
+        on_host "$home/deploy.sh" ${options:+"$options"} "$sha"
 }
 
 in_home() {
@@ -160,9 +166,9 @@ case $action in
         deploy "${1:-HEAD}"
         ;;
     deploy)
-        [[ $# -eq 1 ]] || usage
+        [[ $# -eq 1 || ($# -eq 2 && $1 == --no-snapshot) ]] || usage
         [[ -f $home/.env ]] || die "no rehearsal in $home; run: just rehearse up"
-        deploy "$1"
+        deploy "$@"
         ;;
     rebuild)
         in_home
