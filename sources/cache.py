@@ -6,7 +6,6 @@ in the learn/z3950 SRU client but backed by Django's file-based cache.
 """
 
 import hashlib
-import re
 
 from django.core.cache import cache
 
@@ -14,24 +13,13 @@ from django.core.cache import cache
 DEFAULT_TTL = 30 * 24 * 60 * 60
 
 # TTL for a response the server answered with no records: 1 day.
-# See :func:`ttl_for_response`.
+# See :func:`ttl_for_count`.
 EMPTY_TTL = 24 * 60 * 60
 
-# ``numberOfRecords`` is the SRU element carrying the server's hit count.
-# Servers differ on whether they prefix the SRW namespace, so the prefix
-# is optional here.
-_ZERO_RECORDS_RE = re.compile(
-    r"<(?:[\w.-]+:)?numberOfRecords>\s*0\s*</", re.IGNORECASE
-)
 
-
-def _reports_no_records(response_text: str) -> bool:
-    """Return True if an SRU response reports a hit count of zero."""
-    return bool(_ZERO_RECORDS_RE.search(response_text))
-
-
-def ttl_for_response(response_text: str) -> int:
-    """Return how long *response_text* should be cached, in seconds.
+def ttl_for_count(count: int) -> int:
+    """How long to cache a response that reports *count* records, in
+    seconds.
 
     A response listing records is a stable fact about a catalog and gets
     the full 30 days. A response reporting zero records is also a real
@@ -42,10 +30,8 @@ def ttl_for_response(response_text: str) -> int:
     instead of a month: long enough to cover a cataloguing session and
     the retries within it, short enough that a newly added record shows
     up the next day rather than next month.
-
-    Anything whose shape is not recognized is treated as a real answer.
     """
-    return EMPTY_TTL if _reports_no_records(response_text) else DEFAULT_TTL
+    return DEFAULT_TTL if count else EMPTY_TTL
 
 
 def _make_key(base_url: str, params: dict) -> str:

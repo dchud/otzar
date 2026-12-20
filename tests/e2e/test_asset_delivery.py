@@ -126,7 +126,7 @@ class TestIngestWorkflowWithNoNetwork:
             'form[hx-post] button[type="submit"]'
         ).first.click()
 
-        expect(results).to_contain_text("Please enter an ISBN")
+        expect(results).to_contain_text("Enter an ISBN")
         assert offline_page.blocked_urls == []
 
     def test_the_queue_page_renders_with_no_network(

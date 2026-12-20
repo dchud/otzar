@@ -1006,11 +1006,11 @@ class TestTitlePagePoll:
     def test_search_cascade_reports_a_failed_source(
         self, mock_nli, mock_lc, client_logged_in
     ):
-        """A catalog whose search raised is called out as failed rather
+        """A catalog that could not be searched is called out rather
         than silently contributing nothing to the candidate list."""
         from sources.cascade import CascadeResult
 
-        mock_nli.side_effect = RuntimeError("boom")
+        mock_nli.return_value = CascadeResult(error="timed out")
         mock_lc.return_value = CascadeResult()
 
         response = client_logged_in.post(
@@ -1030,7 +1030,9 @@ class TestTitlePagePoll:
         )
 
         assert response.status_code == 200
-        assert b"search failed" in response.content
+        assert b"Could not search the National Library of Israel." in (
+            response.content
+        )
 
 
 class TestOCRLease:

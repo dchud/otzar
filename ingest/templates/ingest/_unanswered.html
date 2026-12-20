@@ -1,0 +1,13 @@
+{% comment %}Says which catalogs a search could not reach, so that finding
+nothing there is not taken for there being nothing.
+
+Context:
+  unanswered  the catalogs, as ScanResult.unanswered_catalogs names them
+  in_queue    true beside a button that searches again
+{% endcomment %}
+{% if unanswered %}
+<div class="notice notice-warning text-sm" role="status">
+  Could not search {{ unanswered }}. The book may be there{% if in_queue %}.{% else %}:
+  search again later, from the <a href="{% url 'review_queue' %}" class="underline">review queue</a>.{% endif %}
+</div>
+{% endif %}

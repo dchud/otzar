@@ -8,6 +8,8 @@ from xml.sax.saxutils import escape
 
 import mrrc
 
+from sources.cascade import CascadeResult
+
 
 def named(name, romanized="", *roles):
     """One of a candidate's ``authors``."""
@@ -17,6 +19,19 @@ def named(name, romanized="", *roles):
 def published_by(name, place=""):
     """One of a candidate's ``publishers``."""
     return {"name": name, "place": place}
+
+
+def answers(found, failed=()):
+    """What ``isbn_lookup`` returns: the records in *found*, by the code
+    of the catalog each is from, with nothing from the rest. Those in
+    *failed* could not be searched."""
+    return {
+        code: CascadeResult(
+            records=list(found.get(code, ())),
+            error="timed out" if code in failed else "",
+        )
+        for code in ("NLI", "LC", "DNB")
+    }
 
 
 def marc_record(*fields):

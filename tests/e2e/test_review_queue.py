@@ -13,7 +13,7 @@ from catalog.models import Location, Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.e2e.conftest import login
 
 CANDIDATE = {
@@ -47,7 +47,7 @@ def queued_scan(db, staff_user):
 def empty_scan(db, staff_user):
     return ScanResult.objects.create(
         scan_type="isbn",
-        isbn="9780000000000",
+        isbn="9780000000002",
         candidate_records=[],
         scanned_by=staff_user,
     )
@@ -279,10 +279,12 @@ class TestZeroCandidateScan:
     def test_search_again_fills_the_row_with_what_it_finds(
         self, mock_lookup, page, live_server, staff_user, empty_scan
     ):
-        mock_lookup.return_value = {
-            "nli_records": [dict(CANDIDATE)],
-            "lc_records": [],
-        }
+        mock_lookup.return_value = answers(
+            {
+                "NLI": [dict(CANDIDATE)],
+                "LC": [],
+            }
+        )
 
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")

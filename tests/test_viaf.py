@@ -26,7 +26,7 @@ from sources.viaf import (
     name_tokens,
     parse_clusters,
     parse_record_count,
-    parse_response,
+    read_clusters,
     storable_forms,
     viaf_enrich,
 )
@@ -44,6 +44,7 @@ from tests.viaf_fixtures import (
     HESCHEL_DNB,
     PTBNP_SPLIT,
     PTBNP_SPLIT_ID,
+    REFUSED,
     SHNEUR_ZALMAN,
     SHNEUR_ZALMAN_ID,
     cluster,
@@ -178,7 +179,7 @@ def clusters_of(xml_text):
 
 def result_of(xml_text, max_records=10):
     """Parse a response into the result the client would hand on."""
-    total, clusters = parse_response(xml_text)
+    total, clusters = read_clusters(xml_text)
     return VIAFSearchResult("test", total, clusters, max_records)
 
 
@@ -258,7 +259,7 @@ class TestParseResponse:
         assert parse_record_count("not xml") is None
 
     def test_count_and_clusters_come_from_one_parse(self):
-        total, clusters = parse_response(response([COHEN_1949], total=390))
+        total, clusters = read_clusters(response([COHEN_1949], total=390))
         assert total == 390
         assert [c.viaf_id for c in clusters] == [COHEN_1949_ID]
 
@@ -646,6 +647,15 @@ class TestStorableForms:
 
 
 class TestBuildAuthorQueries:
+    def test_a_quotation_mark_in_a_name_becomes_a_space(self):
+        queries = _build_author_queries(
+            'חרל"פ, יעקב משה, 1882-1951', "Ḥarlap, Yaʻaḳov Mosheh?"
+        )
+        assert queries[:2] == [
+            'local.personalNames all "חרל פ, יעקב משה"',
+            'local.personalNames all "Ḥarlap, Yaʻaḳov Mosheh"',
+        ]
+
     def test_hebrew_name_generates_cascade(self):
         queries = _build_author_queries("משה בן מימון")
         assert len(queries) >= 3
@@ -712,16 +722,17 @@ class TestVIAFClient:
 
         client = VIAFClient(delay=0)
         result = client.search('local.personalNames all "test"')
-        assert result == SAMPLE_VIAF_XML
+        assert result.data == SAMPLE_VIAF_XML
         mock_get.assert_called_once()
 
     @patch("sources.viaf.httpx.get")
-    def test_search_returns_none_on_error(self, mock_get):
+    def test_search_reports_an_error(self, mock_get):
         mock_get.side_effect = httpx.ConnectError("connection refused")
 
         client = VIAFClient(delay=0)
         result = client.search("test query")
-        assert result is None
+        assert not result.success
+        assert "connection refused" in result.error
 
     @patch("sources.viaf.httpx.get")
     def test_search_by_author_returns_clusters(self, mock_get):
@@ -796,11 +807,21 @@ class TestSearchAuthorClusters:
         assert result is None
 
     @patch("sources.viaf.httpx.get")
-    def test_a_hit_after_a_failure_still_counts(self, mock_get):
-        mock_get.side_effect = [httpx.ConnectError("down"), _resp()]
+    def test_a_hit_after_a_refused_query_still_counts(self, mock_get):
+        mock_get.side_effect = [_resp(REFUSED), _resp()]
 
         result = VIAFClient(delay=0).search_author_clusters("Cohen, David")
         assert [c.viaf_id for c in result.clusters] == ["12345678"]
+
+    @patch("sources.viaf.httpx.get")
+    def test_nothing_more_is_tried_once_viaf_cannot_be_reached(self, mock_get):
+        mock_get.side_effect = httpx.ReadTimeout("slow")
+
+        result = VIAFClient(delay=0).search_author_clusters(
+            "משה בן מימון", name_romanized="Moshe ben Maimon"
+        )
+        assert result is None
+        assert mock_get.call_count == 1
 
     def test_no_name_is_an_empty_result(self):
         result = VIAFClient(delay=0).search_author_clusters("")
@@ -879,7 +900,7 @@ class TestVIAFCaching:
         second = client.search('local.personalNames all "Maimonides"')
 
         assert mock_get.call_count == 1
-        assert first == SAMPLE_VIAF_XML
+        assert first.data == SAMPLE_VIAF_XML
         assert second == first
 
     @pytest.mark.disable_socket
@@ -889,9 +910,8 @@ class TestVIAFCaching:
             client.search('local.personalNames all "blocked"')
             assert m.call_count == 1
 
-        assert client.search('local.personalNames all "blocked"') == (
-            SAMPLE_VIAF_XML
-        )
+        again = client.search('local.personalNames all "blocked"')
+        assert again.data == SAMPLE_VIAF_XML
 
     @patch("sources.viaf.time.sleep")
     @patch("sources.viaf.httpx.get")
@@ -923,19 +943,23 @@ class TestVIAFCaching:
         assert mock_get.call_count == 2
 
     @patch("sources.viaf.httpx.get")
-    def test_failure_is_not_cached(self, mock_get):
-        """VIAF swallows errors into None; None must not be remembered."""
-        mock_get.side_effect = [
+    @pytest.mark.parametrize(
+        "failure",
+        [
             httpx.ConnectError("connection refused"),
-            _resp(),
-        ]
+            _resp(REFUSED),
+            _resp("<html><body>Down for maintenance</body></html>"),
+        ],
+    )
+    def test_failure_is_not_cached(self, mock_get, failure):
+        mock_get.side_effect = [failure, _resp()]
         client = VIAFClient(delay=0)
 
         first = client.search('local.personalNames all "flaky"')
         second = client.search('local.personalNames all "flaky"')
 
-        assert first is None
-        assert second == SAMPLE_VIAF_XML
+        assert not first.success
+        assert second.data == SAMPLE_VIAF_XML
         assert mock_get.call_count == 2
 
     @patch("sources.viaf.httpx.get")

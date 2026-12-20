@@ -1,0 +1,42 @@
+{% comment %}A button that puts a scan's search to the catalogs again and
+shows what comes back in place of the scan's results.
+
+Context:
+  scan  the ScanResult
+{% endcomment %}
+{% if scan.scan_type == 'isbn' and scan.isbn %}
+<form hx-post="{% url 'isbn_lookup' %}"
+      hx-target="#scan-{{ scan.pk }}-results"
+      hx-swap="innerHTML"
+      hx-disabled-elt="find button[type='submit']">
+  {% csrf_token %}
+  <input type="hidden" name="isbn" value="{{ scan.isbn }}">
+  <input type="hidden" name="scan_id" value="{{ scan.pk }}">
+  <button type="submit"
+          class="btn btn-secondary">
+    Search again
+  </button>
+</form>
+
+{% elif scan.ocr_output %}
+<form hx-post="{% url 'title_page_upload' %}"
+      hx-target="#scan-{{ scan.pk }}-results"
+      hx-swap="innerHTML"
+      hx-disabled-elt="find button[type='submit']">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="search">
+  <input type="hidden" name="scan_id" value="{{ scan.pk }}">
+  <input type="hidden" name="title" value="{{ scan.ocr_output.title|default:'' }}">
+  <input type="hidden" name="subtitle" value="{{ scan.ocr_output.subtitle|default:'' }}">
+  <input type="hidden" name="author" value="{{ scan.ocr_output.author|default:'' }}">
+  <input type="hidden" name="publisher" value="{{ scan.ocr_output.publisher|default:'' }}">
+  <input type="hidden" name="place" value="{{ scan.ocr_output.place|default:'' }}">
+  <input type="hidden" name="date" value="{{ scan.ocr_output.date|default:'' }}">
+  <input type="hidden" name="title_romanized" value="{{ scan.ocr_output.title_romanized|default:'' }}">
+  <input type="hidden" name="author_romanized" value="{{ scan.ocr_output.author_romanized|default:'' }}">
+  <button type="submit"
+          class="btn btn-secondary">
+    Search again
+  </button>
+</form>
+{% endif %}

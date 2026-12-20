@@ -7,6 +7,9 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.text import get_text_list
+
+from catalog.models import Record
 
 JPEG_SUFFIXES = {".jpg", ".jpeg"}
 
@@ -96,6 +99,11 @@ class ScanResult(models.Model):
     ocr_output = models.JSONField(null=True, blank=True)
     ocr_started_at = models.DateTimeField(null=True, blank=True)
     candidate_records = models.JSONField(default=list, blank=True)
+    unanswered = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The catalogs the last search could not reach, by code.",
+    )
     selected_candidate_index = models.IntegerField(null=True, blank=True)
     created_record = models.ForeignKey(
         "catalog.Record",
@@ -127,6 +135,15 @@ class ScanResult(models.Model):
         if self.ocr_started_at is None:
             return False
         return timezone.now() - self.ocr_started_at < OCR_LEASE_TIMEOUT
+
+    @property
+    def unanswered_catalogs(self):
+        """The catalogs the last search could not reach, for a sentence:
+        "the National Library of Israel or the Library of Congress"."""
+        names = dict(Record._meta.get_field("source_catalog").choices)
+        return get_text_list(
+            [f"the {names.get(code, code)}" for code in self.unanswered]
+        )
 
     def __str__(self):
         label = self.isbn if self.scan_type == "isbn" else "title page"

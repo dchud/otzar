@@ -6,6 +6,7 @@
   <p class="text-sm text-success mt-1">
     {{ count }} candidate{{ count|pluralize }} found. Check your laptop.
   </p>
+  {% include "ingest/_unanswered.html" %}
   {% include "ingest/_held.html" %}
   <p class="text-xs text-muted mt-3">
     Ready to scan another book.

@@ -11,10 +11,12 @@ import pytest
 
 from sources.cache import DEFAULT_TTL, EMPTY_TTL, ResponseCache
 from sources.sru import (
+    SRU_NS,
     SRUClient,
     SRUResult,
     build_sru_params,
-    quote_alma_values,
+    cql_value,
+    read_answer,
 )
 
 # --- CQL query building ---
@@ -41,30 +43,111 @@ class TestBuildSRUParams:
 # --- NLI phrase quoting ---
 
 
-class TestQuoteAlmaValues:
-    def test_simple_value(self):
-        result = quote_alma_values("alma.title = Talmud Bavli")
-        assert result == 'alma.title = "Talmud Bavli"'
+# --- Values in a query ---
 
-    def test_already_quoted(self):
-        result = quote_alma_values('alma.title = "Talmud Bavli"')
-        assert result == 'alma.title = "Talmud Bavli"'
 
-    def test_with_boolean(self):
-        result = quote_alma_values(
-            "alma.title = Talmud Bavli AND alma.creator = Rashi"
+class TestCQLValue:
+    @pytest.mark.parametrize(
+        "value, quoted",
+        [
+            ("Talmud Bavli", '"Talmud Bavli"'),
+            ('שו"ת', '"שו ת"'),
+            ('Die "Hilchoth" des Maimonides', '"Die Hilchoth des Maimonides"'),
+            ("Who is a Jew?", '"Who is a Jew"'),
+            ("A* ^ B\\", '"A B"'),
+            (" two\n lines ", '"two lines"'),
+        ],
+    )
+    def test_only_words_are_sent(self, value, quoted):
+        assert cql_value(value) == quoted
+
+
+# --- Reading a response ---
+
+
+def _response(body, prefix=""):
+    """An SRU response, with the namespace prefixed or not, as catalogs
+    differ on."""
+    name = f"{prefix}:" if prefix else ""
+    declared = f"xmlns:{prefix}" if prefix else "xmlns"
+    return (
+        f'<{name}searchRetrieveResponse {declared}="{SRU_NS}">'
+        f"{body.replace('<~', '<' + name).replace('</~', '</' + name)}"
+        f"</{name}searchRetrieveResponse>"
+    )
+
+
+# As each catalog words a query it cannot read.
+NLI_REFUSAL = _response(
+    '<~diagnostics><d:diagnostic xmlns:d="http://www.loc.gov/zing/srw/'
+    'diagnostic/"><d:uri>200812</d:uri><d:message>Invalid query</d:message>'
+    "</d:diagnostic></~diagnostics>"
+)
+LC_REFUSAL = _response(
+    '<~diagnostics><d:diagnostic xmlns:d="http://www.loc.gov/zing/srw/'
+    'diagnostic/"><d:uri>104</d:uri><d:details>104</d:details><d:message>'
+    "Masking character not supported</d:message></d:diagnostic>"
+    "</~diagnostics>",
+    prefix="zs",
+)
+VIAF_REFUSAL = NLI_REFUSAL.replace(
+    "<diagnostics>",
+    "<numberOfRecords>0</numberOfRecords><diagnostics>",
+)
+WARNED = NLI_REFUSAL.replace(
+    "<diagnostics>",
+    "<numberOfRecords>4</numberOfRecords><diagnostics>",
+)
+
+
+class TestReadAnswer:
+    @pytest.mark.parametrize(
+        "count, ttl", [("0", EMPTY_TTL), (" 12 ", DEFAULT_TTL)]
+    )
+    @pytest.mark.parametrize("prefix", ["", "zs"])
+    def test_a_count_is_an_answer(self, count, ttl, prefix):
+        text = _response(
+            f"<~numberOfRecords>{count}</~numberOfRecords>", prefix
         )
-        assert 'alma.title = "Talmud Bavli"' in result
-        assert 'alma.creator = "Rashi"' in result
+        assert read_answer(text) == (SRUResult(success=True, data=text), ttl)
 
-    def test_non_alma_index_untouched(self):
-        query = "dc.title = Talmud Bavli"
-        result = quote_alma_values(query)
-        assert result == query
+    @pytest.mark.parametrize(
+        "text, error",
+        [
+            (NLI_REFUSAL, "Invalid query"),
+            (LC_REFUSAL, "Masking character not supported: 104"),
+            (VIAF_REFUSAL, "Invalid query"),
+        ],
+    )
+    def test_a_diagnostic_is_a_refusal(self, text, error):
+        result, ttl = read_answer(text)
+        assert result == SRUResult(success=False, error=error, refused=True)
+        assert ttl is None
 
-    def test_single_word_value(self):
-        result = quote_alma_values("alma.isbn = 9780123456789")
-        assert result == 'alma.isbn = "9780123456789"'
+    def test_records_with_a_warning_are_used_and_not_remembered(self):
+        result, ttl = read_answer(WARNED)
+        assert result.success
+        assert ttl is None
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Service unavailable",
+            "",
+            "<html><body>Down for maintenance</body></html>",
+            _response("<~numberOfRecords></~numberOfRecords>"),
+            _response(""),
+        ],
+    )
+    def test_anything_else_is_no_answer(self, text):
+        result, ttl = read_answer(text)
+        assert not result.success
+        assert not result.refused
+        assert ttl is None
+
+    def test_a_web_page_after_a_whole_response_is_cut_off(self):
+        text = _response("<~numberOfRecords>3</~numberOfRecords>")
+        assert read_answer(text + "<html><p>hello")[0].success
 
 
 # --- SRUClient search ---
@@ -148,20 +231,7 @@ class TestSRUClientSearch:
         result = client.search("dc.title = test")
 
         assert result.success is False
-        assert "xml" in result.error.lower()
-
-    @patch("sources.sru.httpx.get")
-    def test_auto_quote_alma(self, mock_get):
-        mock_response = httpx.Response(
-            200, text=FAKE_XML, request=FAKE_REQUEST
-        )
-        mock_get.return_value = mock_response
-
-        client = self._make_client(auto_quote_alma=True)
-        client.search("alma.title = Talmud Bavli")
-
-        _, kwargs = mock_get.call_args
-        assert kwargs["params"]["query"] == 'alma.title = "Talmud Bavli"'
+        assert "not an SRU response" in result.error
 
     @patch("sources.sru.httpx.get")
     def test_connection_error(self, mock_get):
@@ -203,20 +273,17 @@ class TestPreConfiguredClients:
         from sources.sru import nli_client
 
         assert "972NNL_INST" in nli_client.base_url
-        assert nli_client.auto_quote_alma is True
         assert nli_client.version == "1.2"
 
     def test_lc_client_defaults(self):
         from sources.sru import lc_client
 
         assert "LCDB" in lc_client.base_url
-        assert lc_client.auto_quote_alma is False
 
     def test_dnb_client_defaults(self):
         from sources.sru import dnb_client
 
         assert "services.dnb.de" in dnb_client.base_url
-        assert dnb_client.auto_quote_alma is False
         assert dnb_client.version == "1.1"
 
     def test_viaf_client_defaults(self):
@@ -380,17 +447,17 @@ class TestSearchCaching:
         assert client.search("dc.title = down").success is True
         assert mock_get.call_count == 2
 
+    @pytest.mark.parametrize(
+        "text",
+        ["not xml", "<html><body>Down</body></html>", LC_REFUSAL],
+    )
     @patch("sources.sru.httpx.get")
-    def test_non_xml_response_is_not_cached(self, mock_get):
-        """A proxy error page is a failure, not an answer worth keeping."""
-        mock_get.side_effect = [
-            httpx.Response(200, text="not xml at all", request=FAKE_REQUEST),
-            _ok(),
-        ]
+    def test_what_is_not_an_answer_is_not_cached(self, mock_get, text):
+        mock_get.side_effect = [_ok(text), _ok()]
         client = self._make_client()
 
-        assert client.search("dc.title = html").success is False
-        assert client.search("dc.title = html").success is True
+        assert not client.search("dc.title = flaky").success
+        assert client.search("dc.title = flaky").success
         assert mock_get.call_count == 2
 
     @patch("sources.sru.httpx.get")
@@ -425,14 +492,3 @@ class TestSearchCaching:
             client.search("dc.title = something")
 
         assert mock_set.call_args.kwargs["ttl"] == DEFAULT_TTL
-
-    @patch("sources.sru.httpx.get")
-    def test_alma_quoting_happens_before_the_key_is_built(self, mock_get):
-        """Quoted and unquoted forms of one query are the same search."""
-        mock_get.return_value = _ok()
-        client = self._make_client(auto_quote_alma=True)
-
-        client.search("alma.title = Talmud Bavli")
-        client.search('alma.title = "Talmud Bavli"')
-
-        assert mock_get.call_count == 1

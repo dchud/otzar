@@ -11,7 +11,7 @@ from django.utils.html import strip_tags
 
 from catalog.models import Author, Record, TitlePageImage
 from catalog.search import ensure_fts_table, index_record
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.scans import confirm_url, scan_with
 
 
@@ -544,7 +544,7 @@ class TestAlreadyInTheCatalog:
         assert self.HELD not in html
 
     @pytest.mark.parametrize("phone", [True, False])
-    @patch("ingest.views.isbn_lookup", return_value={})
+    @patch("ingest.views.isbn_lookup", return_value=answers({}))
     def test_a_scan_that_found_nothing_elsewhere_still_says_so(
         self, _lookup, client_logged_in, phone
     ):
@@ -637,10 +637,12 @@ class TestCandidatePayloadStaysOnTheServer:
     def test_isbn_lookup_result_carries_no_candidate_payload(
         self, mock_lookup, client_logged_in
     ):
-        mock_lookup.return_value = {
-            "nli_records": [self.CANDIDATE],
-            "lc_records": [],
-        }
+        mock_lookup.return_value = answers(
+            {
+                "NLI": [self.CANDIDATE],
+                "LC": [],
+            }
+        )
         response = client_logged_in.post(
             "/ingest/isbn-lookup/", {"isbn": "9783438052285"}
         )
@@ -686,10 +688,12 @@ class TestCandidatePayloadStaysOnTheServer:
     ):
         from ingest.models import ScanResult
 
-        mock_lookup.return_value = {
-            "nli_records": [self.CANDIDATE],
-            "lc_records": [],
-        }
+        mock_lookup.return_value = answers(
+            {
+                "NLI": [self.CANDIDATE],
+                "LC": [],
+            }
+        )
         client_logged_in.post(
             "/ingest/isbn-lookup/", {"isbn": "9783438052285"}
         )

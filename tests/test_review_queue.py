@@ -11,7 +11,7 @@ from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS, _is_long_pending
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.scans import confirm_url
 
 
@@ -110,7 +110,7 @@ def rich_scan(user):
 def empty_isbn_scan(user):
     return ScanResult.objects.create(
         scan_type="isbn",
-        isbn="9780000000000",
+        isbn="9780000000002",
         candidate_records=[],
         scanned_by=user,
     )
@@ -472,7 +472,7 @@ class TestZeroCandidateScans:
     ):
         html = _queue_html(client_logged_in)
         assert 'hx-post="/ingest/isbn-lookup/"' in html
-        assert 'name="isbn" value="9780000000000"' in html
+        assert 'name="isbn" value="9780000000002"' in html
         assert "Search again" in html
 
     def test_ocr_scan_offers_the_search_again(
@@ -500,15 +500,15 @@ class TestRepeatIsbnSearch:
     """
 
     RESULT: ClassVar[dict[str, list[dict[str, str]]]] = {
-        "nli_records": [{"title": "Found on the second pass"}],
-        "lc_records": [],
+        "NLI": [{"title": "Found on the second pass"}],
+        "LC": [],
     }
 
     @patch("ingest.views.isbn_lookup")
     def test_reuses_the_scan_it_was_launched_from(
         self, mock_lookup, client_logged_in, empty_isbn_scan
     ):
-        mock_lookup.return_value = self.RESULT
+        mock_lookup.return_value = answers(self.RESULT)
         before = ScanResult.objects.count()
 
         response = client_logged_in.post(
@@ -531,10 +531,12 @@ class TestRepeatIsbnSearch:
     def test_lookup_without_a_scan_still_creates_one(
         self, mock_lookup, client_logged_in
     ):
-        mock_lookup.return_value = self.RESULT
+        mock_lookup.return_value = answers(self.RESULT)
         before = ScanResult.objects.count()
 
-        client_logged_in.post("/ingest/isbn-lookup/", {"isbn": "123"})
+        client_logged_in.post(
+            "/ingest/isbn-lookup/", {"isbn": "9780000000002"}
+        )
 
         assert ScanResult.objects.count() == before + 1
 
@@ -545,13 +547,13 @@ class TestRepeatIsbnSearch:
         """Searching again from someone else's queue row updates that
         row rather than leaving it behind with an empty candidate list
         while a duplicate accumulates elsewhere."""
-        mock_lookup.return_value = self.RESULT
+        mock_lookup.return_value = answers(self.RESULT)
         other = User.objects.create_user(
             username="stranger", password="testpass123"
         )
         theirs = ScanResult.objects.create(
             scan_type="isbn",
-            isbn="9780000000000",
+            isbn="9780000000002",
             candidate_records=[],
             scanned_by=other,
         )

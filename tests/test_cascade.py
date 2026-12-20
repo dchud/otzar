@@ -5,13 +5,15 @@ All tests mock network calls -- no live server requests.
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from sources.cascade import (
     NLI_CASCADE,
     CascadeResult,
-    _build_lc_keyword_query,
     _format_query,
     isbn_lookup,
     run_cascade,
+    search_lc,
 )
 from sources.normalize import normalize_publisher
 from sources.sru import SRUClient, SRUResult
@@ -80,6 +82,20 @@ class TestCascadeSkipping:
         query = _format_query(NLI_CASCADE[0][1], metadata)
         assert query is None
 
+    def test_every_value_is_quoted(self):
+        query = _format_query(
+            NLI_CASCADE[0][1],
+            {"title": 'שו"ת?', "place": "Tel Aviv", "date": "757 1997"},
+        )
+        assert query == (
+            'alma.title="שו ת" AND '
+            'alma.publisher_location="Tel Aviv" AND '
+            'alma.main_pub_date="757 1997"'
+        )
+
+    def test_skip_step_with_nothing_but_punctuation(self):
+        assert _format_query("alma.title={title}", {"title": '"?"'}) is None
+
     def test_format_succeeds_with_all_fields(self):
         metadata = {"title": "Talmud", "place": "Jerusalem", "date": "1900"}
         query = _format_query(NLI_CASCADE[0][1], metadata)
@@ -108,8 +124,8 @@ class TestCascadeStopsAtFirstHit:
 
         # Use a two-step cascade where both steps have the required field.
         cascade = [
-            ("step_a", 'alma.title="{title}"'),
-            ("step_b", 'alma.all_for_ui="{title}"'),
+            ("step_a", "alma.title={title}"),
+            ("step_b", "alma.all_for_ui={title}"),
         ]
         metadata = {"title": "Talmud"}
 
@@ -131,8 +147,8 @@ class TestCascadeStopsAtFirstHit:
         )
 
         cascade = [
-            ("step_a", 'alma.title="{title}"'),
-            ("step_b", 'alma.all_for_ui="{title}"'),
+            ("step_a", "alma.title={title}"),
+            ("step_b", "alma.all_for_ui={title}"),
         ]
         metadata = {"title": "Talmud"}
 
@@ -152,7 +168,7 @@ class TestCascadeEmptyResult:
             return_value=SRUResult(success=True, data=_SRU_XML_EMPTY)
         )
 
-        cascade = [("only_step", 'alma.title="{title}"')]
+        cascade = [("only_step", "alma.title={title}")]
         metadata = {"title": "Nonexistent"}
 
         result = run_cascade(client, cascade, metadata)
@@ -171,7 +187,7 @@ class TestCascadeEmptyResult:
         cascade = [
             (
                 "needs_date",
-                'alma.title="{title}" AND alma.main_pub_date={date}',
+                "alma.title={title} AND alma.main_pub_date={date}",
             )
         ]
         metadata = {"title": "Talmud"}  # no date
@@ -182,207 +198,165 @@ class TestCascadeEmptyResult:
         # Search should never have been called.
         client.search.assert_not_called()
 
-    def test_sru_failure_continues(self):
-        """If an SRU request fails, the cascade moves to the next step."""
+    STEPS = (
+        ("step_a", "alma.title={title}"),
+        ("step_b", "alma.all_for_ui={title}"),
+    )
+
+    def test_a_refused_query_does_not_stop_the_cascade(self):
         client = _make_client()
         client.search = MagicMock(
             side_effect=[
-                SRUResult(success=False, error="timeout"),
+                SRUResult(success=False, error="bad query", refused=True),
                 SRUResult(success=True, data=_SRU_XML_ONE_RECORD),
             ]
         )
-
-        cascade = [
-            ("step_a", 'alma.title="{title}"'),
-            ("step_b", 'alma.all_for_ui="{title}"'),
-        ]
-        metadata = {"title": "Talmud"}
-
-        result = run_cascade(client, cascade, metadata)
-
+        result = run_cascade(client, self.STEPS, {"title": "Talmud"})
         assert result.step == "step_b"
-        assert client.search.call_count == 2
+        assert result.error == ""
 
-
-# --- LC multi-keyword AND query ---
-
-
-class TestLCKeywordQuery:
-    def test_builds_and_query(self):
-        # Hebrew words longer than 2 chars.
-        metadata = {
-            "title": "\u05ea\u05dc\u05de\u05d5\u05d3 \u05d1\u05d1\u05dc\u05d9 \u05de\u05e1\u05db\u05ea"
-        }
-        query = _build_lc_keyword_query(metadata)
-        assert query is not None
-        assert "AND" in query
-        # Each word wrapped in cql.anywhere="..."
-        assert 'cql.anywhere="' in query
-
-    def test_returns_none_for_short_title(self):
-        metadata = {"title": "\u05d0\u05d1"}  # single 2-char Hebrew word
-        query = _build_lc_keyword_query(metadata)
-        assert query is None
-
-    def test_returns_none_for_non_hebrew(self):
-        metadata = {"title": "Talmud Bavli"}
-        query = _build_lc_keyword_query(metadata)
-        assert query is None
-
-    def test_returns_none_when_title_missing(self):
-        query = _build_lc_keyword_query({})
-        assert query is None
-
-    def test_filters_short_words(self):
-        # Mix of short and long Hebrew words.
-        metadata = {
-            "title": "\u05ea\u05dc\u05de\u05d5\u05d3 \u05d0\u05d1 \u05d1\u05d1\u05dc\u05d9"
-        }
-        query = _build_lc_keyword_query(metadata)
-        assert query is not None
-        # The 2-char word should be excluded.
-        assert "\u05d0\u05d1" not in query
-
-    def test_keyword_step_in_cascade(self):
-        """The LC cascade keywords step uses the dynamic builder."""
+    def test_a_refused_query_is_reported_when_nothing_is_found(self):
         client = _make_client()
         client.search = MagicMock(
-            return_value=SRUResult(success=True, data=_SRU_XML_ONE_RECORD)
+            side_effect=[
+                SRUResult(success=False, error="bad query", refused=True),
+                SRUResult(success=True, data=_SRU_XML_EMPTY),
+            ]
         )
+        result = run_cascade(client, self.STEPS, {"title": "Talmud"})
+        assert result == CascadeResult(error="bad query")
 
-        # Only include the keywords step.
-        cascade = [("keywords", "__LC_KEYWORDS__")]
-        metadata = {
-            "title": "\u05ea\u05dc\u05de\u05d5\u05d3 \u05d1\u05d1\u05dc\u05d9 \u05de\u05e1\u05db\u05ea"
-        }
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            [SRUResult(success=False, error="timed out")],
+            RuntimeError("unexpected"),
+        ],
+    )
+    def test_an_unreachable_catalog_is_asked_once(self, failure):
+        client = _make_client()
+        client.search = MagicMock(side_effect=failure)
+        result = run_cascade(client, self.STEPS, {"title": "Talmud"})
+        assert result.error
+        assert result.records == []
+        assert client.search.call_count == 1
 
-        result = run_cascade(client, cascade, metadata)
 
-        assert result.step == "keywords"
-        assert "cql.anywhere" in result.query_used
+# --- What the Library of Congress can read ---
+
+
+class TestSearchLC:
+    """Its server answers Hebrew script with unrelated books, and finds
+    nothing for a letter with a diacritic."""
+
+    def queries(self, **metadata):
+        with patch("sources.cascade.lc_client") as client:
+            client.search.return_value = SRUResult(
+                success=True, data=_SRU_XML_EMPTY
+            )
+            search_lc(metadata)
+        return [call.args[0] for call in client.search.call_args_list]
+
+    def test_a_hebrew_title_is_looked_up_by_its_romanized_form(self):
+        assert self.queries(
+            title="הקשב! : אנתולוגיה",
+            title_romanized="Haḳshev! : antologyah shel ʻOlam ha-Tsava",
+            date="2005",
+        ) == [
+            (
+                'dc.title="hakshev antologyah shel olam ha tsava" '
+                'AND dc.date="2005"'
+            ),
+            'dc.title="hakshev antologyah shel olam ha tsava"',
+        ]
+
+    def test_a_hebrew_title_alone_is_not_sent(self):
+        assert self.queries(title="הקשב", date="2005") == []
+
+    def test_a_title_in_latin_letters_is_looked_up_as_it_is(self):
+        assert self.queries(title="Das Tübinger Straßenbuch?") == [
+            'dc.title="das tubinger strassenbuch"'
+        ]
 
 
 # --- ISBN lookup ---
 
 
 class TestISBNLookup:
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_all_catalogs(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
-        mock_lc.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
-        mock_dnb.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
+    @pytest.fixture
+    def catalogs(self):
+        with (
+            patch("sources.cascade.nli_client") as nli,
+            patch("sources.cascade.lc_client") as lc,
+            patch("sources.cascade.dnb_client") as dnb,
+        ):
+            clients = {"NLI": nli, "LC": lc, "DNB": dnb}
+            for client in clients.values():
+                client.search.return_value = SRUResult(
+                    success=True, data=_SRU_XML_ONE_RECORD
+                )
+            yield clients
 
-        result = isbn_lookup("9780123456789")
+    def test_every_catalog_is_asked(self, catalogs):
+        found = isbn_lookup("9780123456786")
 
-        assert len(result["nli_records"]) == 1
-        assert len(result["lc_records"]) == 1
-        assert len(result["dnb_records"]) == 1
-        assert result["nli_records"][0]["title"] == "Test Title"
-        assert result["lc_records"][0]["title"] == "Test Title"
-        assert result["dnb_records"][0]["title"] == "Test Title"
-
-        # Verify correct ISBN query syntax per catalog.
-        mock_nli.search.assert_called_once_with("alma.isbn=9780123456789")
-        mock_lc.search.assert_called_once_with("bath.isbn=9780123456789")
-        mock_dnb.search.assert_called_once_with(
-            "dnb.num=9780123456789", record_schema="MARC21-xml"
+        assert list(found) == ["NLI", "LC", "DNB"]
+        for answer in found.values():
+            assert [r["title"] for r in answer.records] == ["Test Title"]
+            assert answer.error == ""
+        catalogs["NLI"].search.assert_called_once_with(
+            'alma.isbn="9780123456786"'
         )
-
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_nli_fails_others_succeed(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.side_effect = Exception("NLI down")
-        mock_lc.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
+        catalogs["LC"].search.assert_called_once_with(
+            'bath.isbn="9780123456786"'
         )
-        mock_dnb.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
+        catalogs["DNB"].search.assert_called_once_with(
+            'dnb.num="9780123456786"', record_schema="MARC21-xml"
         )
 
-        result = isbn_lookup("9780123456789")
-
-        assert result["nli_records"] == []
-        assert len(result["lc_records"]) == 1
-        assert len(result["dnb_records"]) == 1
-
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_lc_fails_others_succeed(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
+    @pytest.mark.parametrize("down", ["NLI", "LC", "DNB"])
+    def test_one_that_fails_says_so_and_the_rest_still_count(
+        self, catalogs, down
+    ):
+        catalogs[down].search.return_value = SRUResult(
+            success=False, error="timed out"
         )
-        mock_lc.search.side_effect = Exception("LC down")
-        mock_dnb.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
+        found = isbn_lookup("9780123456786")
+        assert {c: a.error for c, a in found.items() if a.error} == {
+            down: "timed out"
+        }
+        assert [c for c, a in found.items() if not a.records] == [down]
 
-        result = isbn_lookup("9780123456789")
+    def test_an_unexpected_error_is_a_failure_too(self, catalogs):
+        for client in catalogs.values():
+            client.search.side_effect = RuntimeError("unexpected")
+        found = isbn_lookup("9780123456786")
+        assert all(answer.error for answer in found.values())
 
-        assert len(result["nli_records"]) == 1
-        assert result["lc_records"] == []
-        assert len(result["dnb_records"]) == 1
+    def test_nothing_found_is_not_an_error(self, catalogs):
+        for client in catalogs.values():
+            client.search.return_value = SRUResult(
+                success=True, data=_SRU_XML_EMPTY
+            )
+        assert set(map(str, isbn_lookup("0000000000").values())) == {
+            str(CascadeResult())
+        }
 
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_dnb_fails_others_succeed(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
-        mock_lc.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_ONE_RECORD
-        )
-        mock_dnb.search.side_effect = Exception("DNB down")
-
-        result = isbn_lookup("9780123456789")
-
-        assert len(result["nli_records"]) == 1
-        assert len(result["lc_records"]) == 1
-        assert result["dnb_records"] == []
-
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_all_fail(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.side_effect = Exception("NLI down")
-        mock_lc.search.side_effect = Exception("LC down")
-        mock_dnb.search.side_effect = Exception("DNB down")
-
-        result = isbn_lookup("9780123456789")
-
-        assert result["nli_records"] == []
-        assert result["lc_records"] == []
-        assert result["dnb_records"] == []
-
-    @patch("sources.cascade.dnb_client")
-    @patch("sources.cascade.lc_client")
-    @patch("sources.cascade.nli_client")
-    def test_isbn_empty_results(self, mock_nli, mock_lc, mock_dnb):
-        mock_nli.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_EMPTY
-        )
-        mock_lc.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_EMPTY
-        )
-        mock_dnb.search.return_value = SRUResult(
-            success=True, data=_SRU_XML_EMPTY
-        )
-
-        result = isbn_lookup("0000000000")
-
-        assert result["nli_records"] == []
-        assert result["lc_records"] == []
-        assert result["dnb_records"] == []
+    def test_a_record_that_cannot_be_read_does_not_lose_the_rest(
+        self, catalogs
+    ):
+        with (
+            patch(
+                "sources.cascade.extract_marc_records",
+                return_value=(2, ["bad", "good"]),
+            ),
+            patch(
+                "sources.cascade.parse_record",
+                side_effect=[ValueError("bad"), {"title": "Good"}] * 3,
+            ),
+        ):
+            found = isbn_lookup("9780123456786")
+        assert found["NLI"].records == [{"title": "Good"}]
 
 
 # --- Publisher normalization ---
@@ -521,7 +495,7 @@ class TestPublisherStepsUseNormalizedValue:
 
         cascade = [
             ("title+publisher", self._publisher_template()),
-            ("title", 'alma.title="{title}"'),
+            ("title", "alma.title={title}"),
         ]
         metadata = {"title": "ויקרא", "publisher": "Ltd."}
 

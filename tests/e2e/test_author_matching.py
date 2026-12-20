@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.e2e.conftest import login
 
 LATIN = "Shneur Zalman, of Lyady, 1745-1812"
@@ -22,7 +22,7 @@ HEBREW = "שניאור זלמן, מליאדי, 1745-1812"
 def isbn_result(*names):
     """One NLI candidate whose author has the names under test."""
     return {
-        "nli_records": [
+        "NLI": [
             {
                 "title": "Likute amarim (Tanya) /",
                 "title_romanized": None,
@@ -42,7 +42,7 @@ def isbn_result(*names):
                 "source_marc": None,
             }
         ],
-        "lc_records": [],
+        "LC": [],
     }
 
 
@@ -64,7 +64,7 @@ class TestAuthorMatchOnConfirm:
         self, mock_lookup, page, live_server, staff_user
     ):
         """Nothing to offer means nothing on the page."""
-        mock_lookup.return_value = isbn_result(HEBREW, LATIN)
+        mock_lookup.return_value = answers(isbn_result(HEBREW, LATIN))
         ensure_fts_table()
         Author.objects.create(name="Elliger, Karl")
 
@@ -89,7 +89,7 @@ class TestAuthorMatchOnConfirm:
         one as a variant. This edition arrives under the Hebrew alone, so
         nothing matches by name.
         """
-        mock_lookup.return_value = isbn_result(HEBREW)
+        mock_lookup.return_value = answers(isbn_result(HEBREW))
         ensure_fts_table()
         existing = Author.objects.create(name=LATIN, variant_names=[HEBREW])
 
@@ -121,7 +121,7 @@ class TestAuthorMatchOnConfirm:
         self, mock_lookup, page, live_server, staff_user
     ):
         """Two people can share a name form; the cataloguer decides."""
-        mock_lookup.return_value = isbn_result(HEBREW)
+        mock_lookup.return_value = answers(isbn_result(HEBREW))
         ensure_fts_table()
         Author.objects.create(name=LATIN, variant_names=[HEBREW])
 
@@ -140,7 +140,7 @@ class TestAuthorMatchOnConfirm:
         self, mock_lookup, page, live_server, staff_user
     ):
         """A confirm stays one click when the match is unambiguous."""
-        mock_lookup.return_value = isbn_result(HEBREW, LATIN)
+        mock_lookup.return_value = answers(isbn_result(HEBREW, LATIN))
         ensure_fts_table()
         existing = Author.objects.create(name=HEBREW)
 

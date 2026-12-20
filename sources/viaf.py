@@ -20,7 +20,15 @@ from itertools import zip_longest
 import httpx
 
 from catalog.utils import strip_marc_punctuation
-from sources.cache import ResponseCache, ttl_for_response
+from sources.cache import ResponseCache
+from sources.sru import (
+    SRU_NS,
+    SRUResult,
+    cql_value,
+    parse_response,
+    read_answer,
+    record_count,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +36,6 @@ logger = logging.getLogger(__name__)
 # parameters. See the note in sources/sru.py.
 _response_cache = ResponseCache()
 
-SRW_NS = "http://www.loc.gov/zing/srw/"
 VIAF_NS = "http://viaf.org/viaf/terms#"
 
 DEFAULT_VIAF_URL = "https://viaf.org/viaf/search"
@@ -238,8 +245,8 @@ class VIAFClient:
             if remaining > 0:
                 time.sleep(remaining)
 
-    def search(self, query: str, max_records: int = 10) -> str | None:
-        """Execute an SRU search against VIAF, returning raw XML or None.
+    def search(self, query: str, max_records: int = 10) -> SRUResult:
+        """Execute an SRU search against VIAF.
 
         A response already cached for these parameters is returned without
         contacting VIAF, and without waiting out the throttle: the wait is
@@ -248,9 +255,8 @@ class VIAFClient:
         on a hit, so the next real request still spaces itself against the
         last real one.
 
-        Only successful responses are stored. This method turns every
-        failure into ``None``, and ``None`` is never cached, so an outage
-        is retried rather than remembered.
+        Only an answer is stored, so an outage is retried rather than
+        remembered.
         """
         params = {
             "query": query,
@@ -259,7 +265,7 @@ class VIAFClient:
         }
         cached = _response_cache.get(self.base_url, params)
         if cached is not None:
-            return cached
+            return SRUResult(success=True, data=cached)
 
         url = f"{self.base_url}?{urllib.parse.urlencode(params)}"
         headers = {
@@ -272,17 +278,18 @@ class VIAFClient:
                 url, headers=headers, follow_redirects=True, timeout=30
             )
             resp.raise_for_status()
-            text = resp.text
+        except httpx.HTTPError as exc:
+            logger.warning("VIAF did not answer: %s (%s)", exc, query)
+            return SRUResult(success=False, error=f"HTTP error: {exc}")
+        finally:
             self._last_request_time = time.monotonic()
-        except Exception:
-            logger.exception("VIAF search failed for query: %s", query)
-            self._last_request_time = time.monotonic()
-            return None
 
-        _response_cache.set(
-            self.base_url, params, text, ttl=ttl_for_response(text)
-        )
-        return text
+        result, ttl = read_answer(resp.text)
+        if ttl:
+            _response_cache.set(self.base_url, params, result.data, ttl=ttl)
+        if not result.success:
+            logger.warning("VIAF gave no answer: %s (%s)", result.error, query)
+        return result
 
     def search_author_clusters(
         self,
@@ -303,6 +310,7 @@ class VIAFClient:
         result is returned. When a strategy fails and none yields
         clusters, ``None`` is returned instead: VIAF not answering is not
         VIAF saying nobody, and a caller must not remember it as one.
+        Once VIAF cannot be reached the strategies left are not tried.
 
         The throttle lives on the client, so a loop over many authors has
         to share one instance; a fresh client waits for nothing before
@@ -312,11 +320,13 @@ class VIAFClient:
         failed = False
         for query in _build_author_queries(name, name_romanized):
             logger.debug("VIAF author search: %s", query)
-            xml_text = self.search(query, max_records=max_records)
-            if xml_text is None:
+            answer = self.search(query, max_records=max_records)
+            if not answer.success:
                 failed = True
-                continue
-            total, clusters = parse_response(xml_text)
+                if answer.refused:
+                    continue
+                break
+            total, clusters = read_clusters(answer.data)
             result = VIAFSearchResult(query, total, clusters, max_records)
             if clusters:
                 return result
@@ -361,91 +371,66 @@ def _build_author_queries(
 
     # Strategy 1: exact Hebrew heading
     if name and _has_hebrew(name):
-        queries.append(f'local.personalNames all "{name}"')
+        queries.append(f"local.personalNames all {cql_value(name)}")
 
     # Strategy 2: romanized name
     if name_romanized:
-        queries.append(f'local.personalNames all "{name_romanized}"')
+        queries.append(f"local.personalNames all {cql_value(name_romanized)}")
 
     # Strategy 2b: non-Hebrew name in personalNames (Latin script)
     if name and not _has_hebrew(name) and not name_romanized:
-        queries.append(f'local.personalNames all "{name}"')
+        queries.append(f"local.personalNames all {cql_value(name)}")
 
     # Strategy 3: broad keyword (Hebrew)
     if name and _has_hebrew(name):
-        queries.append(f'cql.any all "{name}"')
+        queries.append(f"cql.any all {cql_value(name)}")
 
     # Strategy 3b: broad keyword (non-Hebrew)
     if name and not _has_hebrew(name):
-        queries.append(f'cql.any all "{name}"')
+        queries.append(f"cql.any all {cql_value(name)}")
 
     # Strategy 4: multi-word AND on longest Hebrew words
     if name and _has_hebrew(name):
         words = [w for w in name.split() if len(w) > 2 and _has_hebrew(w)]
         if len(words) >= 2:
             words.sort(key=len, reverse=True)
-            word_query = " AND ".join(f'cql.any all "{w}"' for w in words[:3])
+            word_query = " AND ".join(
+                f"cql.any all {cql_value(w)}" for w in words[:3]
+            )
             queries.append(word_query)
 
     return queries
 
 
-def _parse_root(xml_text: str) -> ET.Element | None:
-    """Parse an SRU response, tolerating the HTML VIAF sometimes appends."""
-    try:
-        return ET.fromstring(xml_text)
-    except ET.ParseError:
-        end = xml_text.find("</searchRetrieveResponse>")
-        if end > 0:
-            xml_text = xml_text[: end + len("</searchRetrieveResponse>")]
-            try:
-                return ET.fromstring(xml_text)
-            except ET.ParseError:
-                logger.warning(
-                    "Failed to parse VIAF XML even after truncation"
-                )
-                return None
-        logger.warning("Failed to parse VIAF XML response")
-        return None
-
-
-def parse_response(xml_text: str) -> tuple[int | None, list[VIAFCluster]]:
+def read_clusters(xml_text: str) -> tuple[int | None, list[VIAFCluster]]:
     """Parse an SRU response into its hit count and its clusters.
 
     The count is what VIAF holds for the query, which can exceed the
     clusters returned; ``None`` when the response does not carry one.
     """
-    root = _parse_root(xml_text)
+    root = parse_response(xml_text)
     if root is None:
         return None, []
 
-    total: int | None
-    try:
-        total = int(
-            (root.findtext(f"{{{SRW_NS}}}numberOfRecords") or "").strip()
-        )
-    except ValueError:
-        total = None
-
     clusters = []
-    for record_data in root.findall(f".//{{{SRW_NS}}}recordData"):
+    for record_data in root.findall(f".//{{{SRU_NS}}}recordData"):
         for child in record_data:
             if "VIAFCluster" not in child.tag:
                 continue
             cluster = _parse_single_cluster(child)
             if cluster:
                 clusters.append(cluster)
-    return total, clusters
+    return record_count(root), clusters
 
 
 def parse_clusters(xml_text: str) -> list[VIAFCluster]:
     """Parse an SRU XML response into a list of VIAFCluster objects."""
-    return parse_response(xml_text)[1]
+    return read_clusters(xml_text)[1]
 
 
 def parse_record_count(xml_text: str) -> int | None:
     """Return the hit count an SRU response reports, or None."""
-    return parse_response(xml_text)[0]
+    return read_clusters(xml_text)[0]
 
 
 def _sources_of(el: ET.Element) -> list[str]:
