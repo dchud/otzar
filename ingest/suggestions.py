@@ -8,12 +8,17 @@ entered under two spellings.
 
 Matching is by the start of each word typed, in any order, with words
 read as ``catalog.letters`` reads them, so that "halevi" finds ha-Leṿi.
+What the catalog has is also offered, last, for a word that sounds the
+same, as ``catalog.sounds`` tells it: "chaim" finds Ḥayim. That is an
+offer and never the name typed, which can still be added as new.
 """
 
+from dataclasses import dataclass
 from functools import cache
 
 from django.db.models import Count
 
+from catalog import sounds
 from catalog.language_codes import language_name
 from catalog.letters import spellings
 from catalog.marc_languages import MARC_LANGUAGES
@@ -42,14 +47,50 @@ OTHER_LANGUAGE_NAMES = {
 }
 
 
-def _forms(*names):
+@dataclass
+class _Typed:
+    """What was typed, as its spellings and as it sounds."""
+
+    spellings: list
+    sounds: list
+
+    def __bool__(self):
+        return bool(self.spellings)
+
+
+class _Forms(dict):
     """Every spelling of every one of *names*, and whether it is a name
     as written rather than closed up."""
-    forms = {}
-    for name in names:
-        for position, spelling in enumerate(spellings(str(name))):
-            forms[spelling] = forms.get(spelling, False) or position == 0
-    return forms
+
+    def __init__(self, *names):
+        super().__init__()
+        self.names = [str(name) for name in names]
+        for name in self.names:
+            for position, spelling in enumerate(spellings(name)):
+                self[spelling] = self.get(spelling, False) or position == 0
+
+    def sounds_like(self, heard):
+        """Whether the words of one of *heard* each begin a word of
+        these names, by how they sound."""
+        if not heard:
+            return False
+        words = [
+            word
+            for name in self.names
+            for reading in sounds.readings(name)
+            for word in reading.split()
+        ]
+        return _each_begins_one_of(heard, words)
+
+
+def _each_begins_one_of(typed, words):
+    return any(
+        all(
+            any(word.startswith(part) for word in words)
+            for part in spelling.split()
+        )
+        for spelling in typed
+    )
 
 
 def closeness(typed, forms):
@@ -62,19 +103,16 @@ def closeness(typed, forms):
         return 0
     if any(form.startswith(spelling) for form in forms for spelling in typed):
         return 1
-    words = " ".join(forms).split()
-    if any(
-        all(
-            any(word.startswith(part) for word in words)
-            for part in spelling.split()
-        )
-        for spelling in typed
-    ):
+    if _each_begins_one_of(typed, " ".join(forms).split()):
         return 2
     return None
 
 
-def _ranked(typed, rows):
+# What `_ranked` gives a row that is found only by how it sounds.
+BY_SOUND = 3
+
+
+def _ranked(typed, rows, by_sound=False):
     """The rows whose forms match, best first: (suggestion, closeness).
 
     A row is its suggestion, the forms it can be found under, and how
@@ -82,7 +120,9 @@ def _ranked(typed, rows):
     """
     found = []
     for suggestion, forms, count in rows:
-        near = closeness(typed, forms)
+        near = closeness(typed.spellings, forms)
+        if near is None and by_sound and forms.sounds_like(typed.sounds):
+            near = BY_SOUND
         if near is not None:
             found.append((near, -count, suggestion["label"], suggestion))
     found.sort(key=lambda row: row[:3])
@@ -98,7 +138,7 @@ def _language_rows():
     return [
         (
             {"value": code, "label": language_name(code), "detail": ""},
-            _forms(
+            _Forms(
                 code,
                 language_name(code),
                 name,
@@ -123,7 +163,7 @@ def _languages(typed):
             {
                 form: whole
                 for form, whole in forms.items()
-                if form != language["value"] or form in typed
+                if form != language["value"] or form in typed.spellings
             },
             used.get(language["value"], 0),
         )
@@ -154,7 +194,7 @@ def _role_rows():
                 "label": CHOICES[code],
                 "detail": COMMON_ROLES.get(code, ""),
             },
-            _forms(*terms),
+            _Forms(*terms),
             len(order) - order.index(code) if code in COMMON_ROLES else 0,
         )
         for code, terms in words.items()
@@ -186,13 +226,14 @@ def _people(typed):
                     "roles": [],
                     "detail": _records(author.count),
                 },
-                _forms(
+                _Forms(
                     author.name, author.name_romanized, *author.variant_names
                 ),
                 author.count,
             )
             for author in _in_use(Author)
         ),
+        by_sound=True,
     )
 
 
@@ -212,11 +253,12 @@ def _publishers(typed):
                         )
                     ),
                 },
-                _forms(publisher.name, publisher.name_romanized),
+                _Forms(publisher.name, publisher.name_romanized),
                 publisher.count,
             )
             for publisher in _in_use(Publisher)
         ),
+        by_sound=True,
     )
 
 
@@ -232,11 +274,12 @@ def _subjects(typed):
                     "label": subject.heading,
                     "detail": _records(subject.count),
                 },
-                _forms(subject.heading, subject.heading_romanized),
+                _Forms(subject.heading, subject.heading_romanized),
                 subject.count,
             )
             for subject in _in_use(Subject)
         ),
+        by_sound=True,
     )
 
 
@@ -248,13 +291,13 @@ def _shelves(typed):
                 "label": shelf.label,
                 "detail": _records(shelf.count),
             },
-            _forms(shelf.label),
+            _Forms(shelf.label),
             shelf.count,
         )
         for shelf in _in_use(Location)
     ]
     if typed:
-        return _ranked(typed, rows)
+        return _ranked(typed, rows, by_sound=True)
     return [(shelf, 1) for shelf, _, _ in rows[:SHELVES_AT_FIRST]]
 
 
@@ -270,7 +313,7 @@ KINDS = {
 
 def suggest(kind, text):
     """What to offer for *text*, and whether one of them is just that."""
-    found = KINDS[kind](spellings(text))
+    found = KINDS[kind](_Typed(spellings(text), sounds.readings(text)))
     return {
         "results": [suggestion for suggestion, _ in found],
         "exact": any(near == 0 for _, near in found),

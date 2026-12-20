@@ -218,7 +218,11 @@ class TestNarrowing:
     @pytest.mark.parametrize(
         "typed,expected",
         [
-            ("cohen hayyim", ["Cohen, Ḥayyim"]),
+            ("cohen hayyim", ["Cohen, Ḥayyim", "כהן, חיים"]),
+            ("yehuda", ["ha-Leṿi, Yehudah"]),
+            ("tsunts", ["Zunz, Leopold"]),
+            # The end of a word is not looked in for how it sounds.
+            ("ayyim haim", []),
             ("KOHEN", ["Cohen, Ḥayyim", "כהן, חיים"]),
             ("כהן", ["כהן, חיים"]),
             ("ha-levi", ["ha-Leṿi, Yehudah"]),
@@ -236,7 +240,12 @@ class TestNarrowing:
 
     def test_the_name_it_was_found_by_is_shown(self, client, names):
         rows = _rows(client, "/browse/authors/?find=chaim")
-        assert [row.also for row in rows] == ["Kohen, Chaim"]
+        assert [row.also for row in rows] == ["Kohen, Chaim", "Kohen, Ḥayim"]
+
+    def test_the_list_of_other_spellings_is_not_used(self, client, db):
+        for title in ("Moshe", "Moyshe"):
+            Record.objects.create(title=title)
+        assert _headings(client, "/browse/titles/?find=moshe") == ["Moshe"]
 
     def test_a_letter_is_read_past_signs_and_accents(self, client, db):
         for title in ('"ʻOlam"', "Ôlam", "Alam"):

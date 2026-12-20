@@ -141,6 +141,30 @@ class TestWhatTheCatalogHas:
         assert not suggest("person", "Baron")["exact"]
         assert suggest("person", "bar on")["exact"]
 
+    def test_a_name_that_only_sounds_the_same_comes_last(self, record):
+        for name in ("Grade, Ḥayim", "Chaim of Volozhin"):
+            record.authors.add(Author.objects.create(name=name))
+        assert _labels("person", "chaim") == [
+            "Chaim of Volozhin",
+            "Grade, Ḥayim",
+        ]
+
+    def test_another_spelling_of_a_name_can_still_be_new(self, record):
+        record.authors.add(Author.objects.create(name="Grade, Ḥayim"))
+        offered = suggest("person", "Grade, Chaim")
+        assert [each["label"] for each in offered["results"]] == [
+            "Grade, Ḥayim"
+        ]
+        assert not offered["exact"]
+
+    def test_the_list_of_other_spellings_is_not_used(self, record):
+        record.authors.add(Author.objects.create(name="Moyshe Kulbak"))
+        assert _labels("person", "moshe") == []
+
+    def test_a_language_or_a_role_is_not_offered_by_its_sound(self):
+        assert _labels("language", "yidisch") == []
+        assert _labels("role", "aughthor") == []
+
     def test_shelves_are_listed_before_typing_and_people_are_not(self):
         assert _labels("shelf", "") == ["Shelf 4a"]
         assert _labels("person", "") == []

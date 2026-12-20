@@ -190,6 +190,10 @@ class TestBrowseLists:
         ).to_have_text("Duguid, Paul")
         expect(page).to_have_url(re.compile(r"[?]find=duge$"))
 
+        page.get_by_label("Find in authors").fill("dugguid")
+        expect(authors).to_have_count(1)
+        expect(authors).to_contain_text("Duguid, Paul")
+
         page.get_by_label("Find in authors").fill("nobody")
         page.get_by_role("link", name="Show all 2").click()
         expect(authors).to_have_count(2)
