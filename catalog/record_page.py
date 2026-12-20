@@ -361,6 +361,19 @@ def _related(others, shown, how, what, **filters):
     )
 
 
+def marc_records(record):
+    """The MARC of every record this one was made from, as pairs of a
+    catalog's name and the fields, the one that describes it first."""
+    records = [
+        (record.get_source_catalog_display(), marc_fields(record.source_marc)),
+        *(
+            (other.get_catalog_display(), marc_fields(other.marc))
+            for other in record.other_sources.all()
+        ),
+    ]
+    return [(catalog, fields) for catalog, fields in records if fields]
+
+
 def marc_fields(source_marc):
     """A record as its catalog sent it, a field to a row."""
     fields = []

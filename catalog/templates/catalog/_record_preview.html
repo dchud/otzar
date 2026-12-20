@@ -54,10 +54,12 @@
       {% endfor %}
     </dd>
     {% endif %}
-    {% if preview.source_catalog %}
+    {% with source_line=preview.source_line %}
+    {% if source_line %}
     <dt>Record from</dt>
-    <dd>{{ preview.get_source_catalog_display }}</dd>
+    <dd>{{ source_line }}</dd>
     {% endif %}
+    {% endwith %}
   </dl>
 
   <div class="flex flex-wrap gap-2">
