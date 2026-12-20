@@ -26,7 +26,7 @@ class TestBarcodeScanPage:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
 
-        expect(page.locator("h1")).to_contain_text("Scan ISBN")
+        expect(page.locator("h1")).to_contain_text("Scan a barcode")
         expect(page.locator("#start-scan-btn")).to_be_visible()
         expect(page.locator("#stop-scan-btn")).to_be_hidden()
         expect(page.locator("#viewfinder")).to_be_hidden()
@@ -66,6 +66,22 @@ class TestBarcodeScanPage:
         expect(
             page.get_by_role("heading", name="The social life of information")
         ).to_be_visible()
+
+    @patch("ingest.views.isbn_lookup")
+    def test_the_book_looked_up_is_not_listed_again_below(
+        self, mock_lookup, page, live_server, staff_user
+    ):
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan/")
+        page.get_by_label("ISBN").fill("0875847625")
+        page.get_by_role("button", name="Look up").click()
+        use = page.get_by_role("link", name="Use this record")
+        expect(use).to_be_visible()
+        with page.expect_response("**/ingest/scan/poll/**"):
+            pass
+        expect(page.get_by_text("Waiting for scans")).to_be_visible()
+        expect(use).to_have_count(1)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -164,7 +180,7 @@ class TestPhoneScannerMode:
         page.goto(f"{live_server.url}/ingest/scan/")
 
         page.wait_for_selector("text=Der Zauberberg", timeout=10000)
-        expect(page.locator("text=Language: German").first).to_be_visible()
+        expect(page.get_by_text("In German.")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -285,15 +301,17 @@ class TestWhenALookupGoesWrong:
         results = page.locator("#results")
         warning = "Could not search the National Library of Israel."
         expect(results.get_by_text(warning)).to_be_visible()
-        expect(results.get_by_role("link", name="Use")).to_have_count(1)
-        # The list of scans beside it says so as well.
-        expect(page.get_by_text(warning)).to_have_count(2)
+        expect(
+            results.get_by_role("link", name="Use this record")
+        ).to_have_count(1)
 
         results.get_by_role("link", name="review queue").click()
         expect(page.get_by_text(warning)).to_be_visible()
 
         mock_lookup.return_value = answers({"NLI": [book], "LC": [book]})
         page.get_by_role("button", name="Search again").click()
-        expect(page.get_by_role("link", name="Use")).to_have_count(2)
+        expect(page.get_by_role("link", name="Use this record")).to_have_count(
+            2
+        )
         expect(page.get_by_text(warning)).to_have_count(0)
         assert ScanResult.objects.get().unanswered == []

@@ -1,0 +1,19 @@
+{% load bidi %}{% comment %}A MARC record, a field to a row. Takes "fields", from
+record_page.marc_fields.{% endcomment %}
+<div class="overflow-x-auto">
+  <table class="font-mono text-sm w-full" aria-label="MARC record fields">
+    <tbody>
+      {% for field in fields %}
+      <tr class="border-b border-line align-top">
+        <td class="pe-2 text-muted whitespace-nowrap py-1">{{ field.tag }}</td>
+        <td class="pe-1 text-muted whitespace-pre py-1">{{ field.indicators }}</td>
+        <td class="py-1">
+          {% for subfield in field.subfields %}
+          {% if subfield.code %}<span class="text-muted">${{ subfield.code }}</span> {% endif %}{{ subfield.value|bdi }}
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

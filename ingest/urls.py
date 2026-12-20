@@ -10,6 +10,11 @@ urlpatterns = [
         views.confirm_candidate,
         name="confirm_candidate",
     ),
+    path(
+        "source/<int:scan_id>/<str:key>/",
+        views.candidate_source,
+        name="candidate_source",
+    ),
     path("edit/<str:record_id>/", views.edit_record, name="edit_record"),
     path("scan/", views.isbn_scan, name="isbn_scan"),
     path("scan/poll/", views.scan_poll, name="scan_poll"),

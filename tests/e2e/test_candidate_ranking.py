@@ -20,7 +20,7 @@ FIXTURE_IMAGE = os.path.join(
 )
 
 # What the OCR reads off the title page of the LC fixture's book. The
-# date is the one field that disagrees with the record, so the row
+# date is the one field that disagrees with the record, so the card
 # shows both kinds of verdict.
 PAGE = {
     "title": "איש ההלכה",
@@ -64,7 +64,9 @@ class TestCandidateRanking:
             timeout=10000
         )
         page.click('#search-controls button[type="submit"]')
-        expect(page.locator("table")).to_be_visible(timeout=10000)
+        expect(
+            page.get_by_role("link", name="Use this record").first
+        ).to_be_visible(timeout=10000)
 
     def test_best_match_comes_first_across_catalogs(
         self, page, live_server, staff_user
@@ -85,40 +87,37 @@ class TestCandidateRanking:
             )
             self._search(page, live_server, scan)
 
-        expect(page.locator("text=Ordered by agreement")).to_be_visible()
+        expect(
+            page.get_by_role("heading", name="most like the title page first")
+        ).to_be_visible()
 
-        rows = page.locator("table tbody tr")
-        expect(rows).to_have_count(2)
-        expect(rows.nth(0)).to_contain_text("Halakhic man")
-        expect(rows.nth(0)).to_contain_text("LC")
-        expect(rows.nth(1)).to_contain_text("מאה שערים")
-        expect(rows.nth(1)).to_contain_text("NLI")
+        cards = page.get_by_role("article", name=", from the ")
+        expect(cards).to_have_count(2)
+        first, second = cards.nth(0), cards.nth(1)
+        expect(first).to_contain_text("Halakhic man")
+        expect(first).to_contain_text("Library of Congress")
+        expect(second).to_contain_text("מאה שערים")
+        expect(second).to_contain_text("National Library of Israel")
 
-        # Each row says why it sits where it does.
-        first = rows.nth(0)
-        expect(first.locator('[data-verdict="agreed"]')).to_have_text(
-            ["title", "author", "publisher", "place"]
+        # Each says why it sits where it does.
+        expect(first).to_contain_text(
+            "title, author, publisher and place agree; date differs"
         )
-        expect(first.locator('[data-verdict="disagreed"]')).to_have_text(
-            ["date"]
-        )
-        second = rows.nth(1)
-        expect(second.locator('[data-verdict="agreed"]')).to_have_count(0)
+        expect(second).not_to_contain_text("agree")
 
-        # The list is evidence, not a decision: every row still offers
-        # its own Use link and nothing has been chosen.
-        expect(page.get_by_role("link", name="Use", exact=True)).to_have_count(
+        # The list is evidence, not a decision: every record can still be
+        # used, and nothing has been chosen.
+        expect(page.get_by_role("link", name="Use this record")).to_have_count(
             2
         )
 
-        # Using the first row confirms the record that was shown first,
-        # so the stored order is the shown order.
-        first.get_by_role("link", name="Use", exact=True).click()
-        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Confirm record")
-        expect(page.locator("text=Halakhic man")).to_be_visible()
-        page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/catalog/**", timeout=5000)
+        # Using the first adds the record that was shown first, so the
+        # stored order is the shown order.
+        first.get_by_role("link", name="Use this record").click()
+        expect(page.get_by_role("article")).to_contain_text("Halakhic man")
+        page.get_by_role("button", name="Add to catalog").click()
+        page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        expect(page.get_by_role("status")).to_contain_text("Added ")
 
         record = Record.objects.get(title_romanized__contains="Halakhic man")
         assert record.source_catalog == "LC"

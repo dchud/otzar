@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
+from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
 from sources.cascade import CascadeResult
@@ -596,13 +597,14 @@ class TestSearchOrdersCandidatesByScore:
             mock_lc.return_value = CascadeResult(records=[lc_record])
             response = _search(client_logged_in, page)
 
-        html = response.content.decode()
-        assert "Match" in html
-        assert 'data-verdict="agreed">title<' in html
-        assert 'data-verdict="disagreed">date<' in html
-        assert "Ordered by agreement" in html
+        text = " ".join(strip_tags(response.content.decode()).split())
+        assert "% like the title page: " in text
+        assert "title" in text.split("like the title page: ")[1].split(";")[0]
+        assert "date differs" in text
 
-    def test_isbn_lookup_table_is_unchanged(self, client_logged_in, lc_record):
+    def test_an_isbn_lookup_compares_with_no_title_page(
+        self, client_logged_in, lc_record
+    ):
         with patch("ingest.views.isbn_lookup") as mock_lookup:
             mock_lookup.return_value = answers(
                 {
@@ -615,6 +617,4 @@ class TestSearchOrdersCandidatesByScore:
                 "/ingest/isbn-lookup/", {"isbn": "9789650716745"}
             )
 
-        html = response.content.decode()
-        assert "data-verdict" not in html
-        assert "Ordered by source catalog" in html
+        assert "like the title page" not in response.content.decode()

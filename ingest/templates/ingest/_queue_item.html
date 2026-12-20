@@ -1,188 +1,45 @@
-{% load bidi language_names %}
-<div class="border border-line rounded-panel p-4 space-y-3"
-     x-data="{ open: null }"
-     id="scan-{{ scan.pk }}">
+{% comment %}One scan, as a row that opens to the records it found.
 
-  <!-- What was scanned -->
-  <div class="flex items-start justify-between gap-4">
-    <div class="flex-1 min-w-0">
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="badge">
-          {{ scan.get_scan_type_display }}
-        </span>
-        <span class="text-xs text-muted">
-          {{ scan.created_at|timesince }} ago{% if scan.scanned_by %} &middot; scanned by {{ scan.scanned_by.username }}{% endif %}
-        </span>
-        {% if scan.is_long_pending %}
-        <span class="badge badge-warning">
-          Long pending
-        </span>
-        {% endif %}
-      </div>
-
-      <p class="mt-1 text-sm font-medium">
-        {% if scan.scan_type == 'isbn' %}
-          ISBN: {{ scan.isbn }}
-        {% elif scan.ocr_output %}
-          {{ scan.ocr_output.title|default:"[OCR result]"|truncatewords:12|bdi }}
-        {% else %}
-          [Title page scan]
-        {% endif %}
-      </p>
-    </div>
-
-    <form method="post" action="{% url 'discard_scan' scan.pk %}" class="shrink-0">
-      {% csrf_token %}
-      {% if show_old_only %}<input type="hidden" name="age" value="old">{% endif %}
-      <button type="submit" aria-describedby="discard-retention"
-              class="btn btn-danger">
-        Discard
-      </button>
-    </form>
-  </div>
-
-  {% if scan.ocr_output %}
-  <details class="text-sm">
-    <summary class="cursor-pointer text-muted rounded-control">
-      Text read from the photo
+Context:
+  scan       a ScanResult, from views._for_queue
+  came_from  the list this is in
+{% endcomment %}
+{% load bidi %}
+<article id="scan-{{ scan.pk }}" class="scan" aria-labelledby="scan-{{ scan.pk }}-heading">
+  <details{% if scan.is_open %} open{% endif %}>
+    <summary>
+      <svg viewBox="0 0 24 24" class="h-4 w-4 mt-1 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+      <h2 id="scan-{{ scan.pk }}-heading" class="font-semibold">{% if scan.heading %}{{ scan.heading|bdi }}{% elif scan.isbn %}ISBN {{ scan.isbn }}{% else %}Title page photograph{% endif %}</h2>
+      {% with count=scan.found.cards|length %}
+      <span class="text-sm text-muted">{% if count %}{{ count }} record{{ count|pluralize }}{% if scan.found.sources %} from {{ scan.found.sources }}{% endif %}{% else %}No records found{% endif %}</span>
+      {% endwith %}
+      <span class="text-sm text-muted">{% if scan.scan_type == "isbn" %}{% if scan.heading %}ISBN {{ scan.isbn }}{% else %}Barcode{% endif %}{% else %}Title page{% endif %} · {% if scan.scanned_by %}{{ scan.scanned_by.username }}, {% endif %}{{ scan.created_at|timesince }} ago{% if scan.is_long_pending %} <span class="badge badge-warning">Long pending</span>{% endif %}</span>
     </summary>
-    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 mt-2">
-      {% for key, value in scan.ocr_output.items %}
-      {% if value %}
-      <dt class="text-muted">{{ key }}</dt>
-      <dd>{{ value|bdi }}</dd>
+    {% if scan.reading or scan.image %}
+    <details class="scan-reading">
+      <summary class="cursor-pointer text-sm text-muted rounded-control min-h-[44px] content-center">Read from the title page</summary>
+      <div class="flex flex-wrap gap-4 text-sm">
+        {% if scan.scan_type == "ocr" and scan.image %}<a href="{{ scan.image.url }}"><img src="{{ scan.image.url }}" alt="Photograph of the title page, full size" loading="lazy" class="max-h-64 rounded-control border border-line"></a>{% endif %}
+        <dl class="record-marks content-start">
+          {% for label, value in scan.reading %}<dt>{{ label }}</dt><dd>{{ value|bdi }}</dd>{% endfor %}
+        </dl>
+      </div>
+    </details>
+    {% endif %}
+    {% if scan.unanswered or not scan.found.cards %}
+    <div class="scan-problem">
+      {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs in_queue=True %}
+      {% if not scan.found.cards %}
+      <p>No catalog has a record for this. Search again, or <a href="{% url 'manual_entry' %}" class="text-link underline">enter the book by hand</a>.</p>
       {% endif %}
-      {% endfor %}
-    </dl>
-  </details>
-  {% endif %}
-
-  {% comment %}The search can be run again into this container, replacing
-  the "no matches" panel with the candidates it finds.{% endcomment %}
-  <div id="scan-{{ scan.pk }}-results" class="space-y-3">
-    {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs in_queue=True %}
-    {% if scan.candidates %}
-    {% if scan.unanswered %}{% include "ingest/_search_again.html" %}{% endif %}
-    <div class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <caption class="sr-only">Records matching this scan</caption>
-        <thead class="text-xs text-muted uppercase">
-          <tr class="border-b border-line">
-            {% include "ingest/_candidate_headings.html" %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for item in scan.candidates %}
-          <tr id="scan-{{ scan.pk }}-row-{{ forloop.counter0 }}"
-              class="border-b border-line align-top cursor-pointer hover:bg-hover"
-              @click="open = open === {{ forloop.counter0 }} ? null : {{ forloop.counter0 }}">
-            {% include "ingest/_candidate_row.html" with item=item counter=forloop.counter %}
-            <td class="py-2 text-right">
-              <button type="button"
-                      @click.stop="open = open === {{ forloop.counter0 }} ? null : {{ forloop.counter0 }}"
-                      aria-expanded="false"
-                      x-bind:aria-expanded="(open === {{ forloop.counter0 }}).toString()"
-                      aria-controls="scan-{{ scan.pk }}-candidate-{{ forloop.counter0 }}"
-                      class="btn btn-secondary">
-                <span x-text="open === {{ forloop.counter0 }} ? 'Close' : 'Details'">Details</span>
-              </button>
-            </td>
-          </tr>
-
-          {% comment %}Starts hidden in the markup rather than through a
-          class, so the detail is not on screen for the moment before
-          Alpine takes over the row.{% endcomment %}
-          <tr id="scan-{{ scan.pk }}-candidate-{{ forloop.counter0 }}"
-              x-show="open === {{ forloop.counter0 }}" style="display: none"
-              class="border-b border-line bg-subtle">
-            <td colspan="8" class="p-4">
-              <div class="grid gap-x-8 gap-y-2 sm:grid-cols-2">
-                <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
-                  <dt class="text-muted">Title</dt>
-                  <dd>{{ item.data.title|default:"—"|bdi }}</dd>
-                  {% if item.data.title_romanized %}
-                  <dt class="text-muted">Title (romanized)</dt>
-                  <dd>{{ item.data.title_romanized|bdi }}</dd>
-                  {% endif %}
-                  <dt class="text-muted">Author{{ item.data.authors|pluralize }}</dt>
-                  <dd>{% if item.data.authors %}{% include "ingest/_names.html" with names=item.data.authors %}{% else %}—{% endif %}</dd>
-                  <dt class="text-muted">Date</dt>
-                  <dd>{{ item.data.date|default:"—"|bdi }}</dd>
-                  <dt class="text-muted">Publisher{{ item.data.publishers|pluralize }}</dt>
-                  <dd>{% for publisher in item.data.publishers %}{% if not forloop.first %}; {% endif %}{{ publisher.name|bdi }}{% empty %}—{% endfor %}</dd>
-                  <dt class="text-muted">Place</dt>
-                  <dd>{{ item.data.place|default:"—"|bdi }}</dd>
-                  <dt class="text-muted">Language</dt>
-                  <dd>{% if item.data.language %}{{ item.data.language|language_name }}{% else %}—{% endif %}</dd>
-                </dl>
-
-                <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1">
-                  <dt class="text-muted">Series</dt>
-                  <dd>
-                    {% if item.data.series_title %}
-                      {{ item.data.series_title|bdi }}{% if item.data.series_volume %}, vol. {{ item.data.series_volume|bdi }}{% endif %}
-                    {% else %}—{% endif %}
-                  </dd>
-                  <dt class="text-muted">Subjects</dt>
-                  <dd>
-                    {% if item.data.subjects %}{% for heading in item.data.subjects %}{{ heading|bdi }}{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}—{% endif %}
-                  </dd>
-                  <dt class="text-muted">ISBN</dt>
-                  <dd>{{ item.data.isbn|default:"—" }}</dd>
-                  <dt class="text-muted">LCCN</dt>
-                  <dd>{{ item.data.lccn|default:"—" }}</dd>
-                  <dt class="text-muted">OCLC</dt>
-                  <dd>{{ item.data.oclc|default:"—" }}</dd>
-                  <dt class="text-muted">Class.</dt>
-                  <dd>
-                    {% if item.data.lc_classification %}LC {{ item.data.lc_classification }}{% endif %}
-                    {% if item.data.dewey_classification %}<span class="ml-2">DDC {{ item.data.dewey_classification }}</span>{% endif %}
-                    {% if not item.data.lc_classification and not item.data.dewey_classification %}—{% endif %}
-                  </dd>
-                  <dt class="text-muted">Source</dt>
-                  <dd>{{ item.data.source_catalog|default:"—" }}</dd>
-                </dl>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-3 mt-4 pt-3 border-t border-line">
-                <form method="post" action="{% url 'confirm_candidate' scan.pk item.key %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="from" value="queue">
-                  {% if show_old_only %}<input type="hidden" name="age" value="old">{% endif %}
-                  <button type="submit"
-                          class="btn btn-primary">
-                    Confirm
-                  </button>
-                </form>
-
-                <a href="{% url 'confirm_candidate' scan.pk item.key %}" class="btn btn-secondary">See full record</a>
-
-                <p class="text-xs text-muted">
-                  Confirm catalogs this record now. See full record opens the review page,
-                  where a physical location and notes can be added first.
-                </p>
-              </div>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    {% else %}
-    <div class="rounded-control border border-warning-line bg-warning-soft p-3 space-y-3">
-      <p class="text-sm">
-        <span class="font-medium">No matching records found.</span>
-        {% if not scan.unanswered %}The catalogs returned nothing for this scan.{% endif %}
-      </p>
-
       {% include "ingest/_search_again.html" %}
-
-      <p class="text-xs text-muted">
-        Searching again queries the catalogs with the same details and replaces
-        this panel with whatever comes back. Discard removes the scan.
-      </p>
     </div>
     {% endif %}
-  </div>
-</div>
+    {% include "ingest/_cards.html" with found=scan.found %}
+  </details>
+  <form method="post" action="{% url 'discard_scan' scan.pk %}" class="scan-discard">
+    {% csrf_token %}
+    <input type="hidden" name="from" value="{{ came_from }}">
+    <button type="submit" class="btn btn-danger" aria-describedby="scan-{{ scan.pk }}-heading discard-retention">Discard</button>
+  </form>
+</article>

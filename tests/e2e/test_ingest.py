@@ -1,5 +1,6 @@
 """End-to-end tests for ingest workflows."""
 
+import re
 from unittest.mock import patch
 
 import pytest
@@ -85,8 +86,8 @@ class TestIngestLanding:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/")
 
-        expect(page.locator("h1")).to_contain_text("Review Queue")
-        expect(page.get_by_text("ISBN: 0875847625")).to_be_visible()
+        expect(page.locator("h1")).to_contain_text("Review queue")
+        expect(page.get_by_text("ISBN 0875847625 · ")).to_be_visible()
 
     def test_ingest_root_empty_state(self, page, live_server, staff_user):
         login(page, live_server)
@@ -99,14 +100,14 @@ class TestISBNIngestFlow:
     def test_isbn_scan_page_loads(self, page, live_server, staff_user):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
-        expect(page.locator("h1")).to_contain_text("Scan ISBN")
+        expect(page.locator("h1")).to_contain_text("Scan a barcode")
         expect(page.locator('input[name="isbn"]')).to_be_visible()
 
     @patch("ingest.views.isbn_lookup")
     def test_candidate_marc_never_reaches_the_page(
         self, mock_lookup, page, live_server, staff_user
     ):
-        """ "Use" only names the scan and the candidate. What the parser
+        """The button only names the scan and the candidate. What the parser
         extracted, MARC included, stays on the server."""
         candidate = dict(MOCK_ISBN_RESULT["NLI"][0])
         candidate["source_marc"] = {"marker": "MARC-PAYLOAD-MARKER"}
@@ -148,26 +149,27 @@ class TestISBNIngestFlow:
             "text=The social life of information", timeout=10000
         )
 
-        page.get_by_role("link", name="Use", exact=True).click()
+        page.get_by_role("link", name="Use this record").click()
 
-        # Should be on confirm page
-        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Confirm record")
-        expect(
-            page.locator("text=The social life of information")
-        ).to_be_visible()
-        expect(page.locator("text=Brown, John Seely")).to_be_visible()
-        expect(page.locator("text=Duguid, Paul")).to_be_visible()
-        expect(page.locator("text=Information society")).to_be_visible()
-        expect(page.locator("text=0875847625")).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_have_text(
+            "The social life of information"
+        )
+        card = page.get_by_role("article")
+        for text in (
+            "Brown, John Seely",
+            "Duguid, Paul",
+            "Information society",
+            "0875847625",
+        ):
+            expect(card).to_contain_text(text)
 
-        # Add a location and confirm
-        page.fill('input[name="location_label"]', "Floor 2, Room A")
-        page.click('button:text("Add to catalog")')
+        add_new(page, "Shelf", "Floor 2, Room A")
+        page.get_by_role("button", name="Add to catalog").click()
 
-        # Should redirect to record detail
-        page.wait_for_url("**/catalog/**", timeout=5000)
-        expect(page.locator("h1")).to_contain_text(
+        # Back to scan the next one, with a link to this one.
+        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.get_by_role("status").get_by_role("link").click()
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
             "The social life of information"
         )
 
@@ -198,14 +200,8 @@ class TestISBNIngestFlow:
         page.fill('input[name="isbn"]', "9783100480323")
         page.click('button:text("Look up")')
 
-        page.wait_for_selector("text=Der Zauberberg", timeout=10000)
-        page.get_by_role("link", name="Use", exact=True).click()
-        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
-
-        language = page.locator("h3", has_text="Language").locator(
-            "xpath=following-sibling::p[1]"
-        )
-        expect(language).to_have_text("German")
+        page.get_by_role("link", name="Use this record").click()
+        expect(page.get_by_text("In German.")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -297,7 +293,7 @@ class TestMarcParsingOnConfirmPage:
         page.goto(f"{live_server.url}/ingest/scan/")
         page.fill('input[name="isbn"]', isbn)
         page.click('button:text("Look up")')
-        page.get_by_role("link", name="Use", exact=True).click()
+        page.get_by_role("link", name="Use this record").click()
         page.wait_for_url("**/ingest/confirm/**", timeout=10000)
 
     @patch("sources.cascade.dnb_client.search")
@@ -313,11 +309,11 @@ class TestMarcParsingOnConfirmPage:
 
         self._look_up(page, live_server, "9783123456787")
 
-        title = page.locator("h2.text-xl").first.inner_text()
+        title = page.get_by_role("heading", level=1).inner_text()
         assert "The Complete Piano Etudes" in title
         assert not any(0x80 <= ord(char) <= 0x9F for char in title)
 
-        series = page.locator("text=Klavierbibliothek").inner_text()
+        series = page.get_by_text("Klavierbibliothek").first.inner_text()
         assert not any(0x80 <= ord(char) <= 0x9F for char in series)
 
     @patch("sources.cascade.dnb_client.search")
@@ -341,16 +337,18 @@ class TestMarcParsingOnConfirmPage:
 
         self._look_up(page, live_server, "9780123456786")
 
-        assert page.locator("ul.text-sm li").all_inner_texts() == [
-            "Jews -- Israel -- History",
-            "Jews -- Social life and customs",
-            "Judaism",
-            "Jews",
-            "Passover -- Juvenile literature",
-        ]
+        expect(page.get_by_role("article")).to_contain_text(
+            re.compile(
+                r"1\.\s+Jews -- Israel -- History\s+"
+                r"2\.\s+Jews -- Social life and customs\s+"
+                r"3\.\s+Judaism\s+"
+                r"4\.\s+Jews\s+"
+                r"5\.\s+Passover -- Juvenile literature"
+            )
+        )
 
-        page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        page.get_by_role("button", name="Add to catalog").click()
+        page.get_by_role("status").get_by_role("link").click()
 
         record = Record.objects.get(title__contains="Jewish life")
         assert sorted(record.subjects.values_list("heading", flat=True)) == [

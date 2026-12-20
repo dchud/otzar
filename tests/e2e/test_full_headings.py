@@ -57,15 +57,12 @@ class TestHeadingsInFull:
     def test_the_queue_shows_them(self, page, live_server, scan):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        expect(page.get_by_role("row", name="Emet ṿe-emunah")).to_contain_text(
-            "+3"
-        )
-        page.get_by_role("button", name="Details").click()
         people = page.get_by_role("definition").filter(has_text="Kotsk")
         for text in (*NAMES, "Levin, Anat (editor)"):
             expect(people).to_contain_text(text)
-        publishers = page.get_by_role("definition").filter(has_text="Magnes")
-        expect(publishers).to_have_text("Mosad Byaliḳ; Magnes")
+        expect(
+            page.get_by_role("definition").filter(has_text="Mosad Byaliḳ")
+        ).to_contain_text("Yerushalayim : Mosad Byaliḳ : Magnes, 1997.")
 
     def test_they_reach_the_record_and_lead_back_to_it(
         self, page, live_server, scan
@@ -73,7 +70,7 @@ class TestHeadingsInFull:
         login(page, live_server)
         page.goto(live_server.url + confirm_url(scan))
         for text in (*NAMES, *SUBJECTS, "Mosad Byaliḳ", "Magnes"):
-            expect(page.get_by_text(text)).to_be_visible()
+            expect(page.get_by_role("article")).to_contain_text(text)
         page.get_by_role("button", name="Add to catalog").click()
 
         article = page.get_by_role("article")

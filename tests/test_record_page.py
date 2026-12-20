@@ -320,7 +320,7 @@ class TestSourceRecord:
         assert "Record from the Library of Congress · MARC, 2 fields" in _text(
             client, record
         )
-        assert record_page.marc_fields(record) == [
+        assert record_page.marc_fields(record.source_marc) == [
             {
                 "tag": "001",
                 "indicators": "  ",

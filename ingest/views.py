@@ -5,10 +5,11 @@ from datetime import timedelta
 
 import qrcode
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import (
     Http404,
     HttpResponse,
@@ -17,6 +18,7 @@ from django.http import (
     JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -34,11 +36,7 @@ from catalog.models import (
 )
 from catalog.results import list_opened_from, record_url, series_url
 from catalog.search import ensure_fts_table, index_record
-from catalog.utils import (
-    description_text,
-    filed_under,
-    strip_marc_punctuation,
-)
+from catalog.utils import filed_under
 from ingest import phone
 from ingest.authority import (
     find_author_matches,
@@ -46,13 +44,13 @@ from ingest.authority import (
     single_strong_match,
 )
 from ingest.candidates import (
-    control_number,
+    as_record,
     find_candidate,
-    for_display,
     held_under_isbn,
-    isbns,
+    identifiers,
 )
-from ingest.forms import RecordForm
+from ingest.cards import lay_out
+from ingest.forms import CopyForm, RecordForm
 from ingest.models import (
     OCR_LEASE_TIMEOUT,
     APIUsageLog,
@@ -70,8 +68,7 @@ from ingest.suggestions import KINDS, suggest
 from otzar.staff import is_phone_session
 from sources.cascade import isbn_lookup, search_lc, search_nli
 from sources.covers import fetch_cover
-from sources.marc import coded_year, stored_control_field
-from sources.score import rank_candidates
+from sources.score import rank_candidates, score_candidate
 
 logger = logging.getLogger(__name__)
 
@@ -264,23 +261,23 @@ def _found(scan, answers):
     return candidates, unanswered
 
 
-def candidate_year(candidate):
-    """The year a candidate's record files by, and how much of it is
-    known, from 008 Date 1 in its MARC."""
-    return coded_year(
-        stored_control_field(candidate.get("source_marc"), "008")
-    )
+def _lay_out(scan):
+    """What *scan* found, as cards. Those found from a title page are
+    compared with what was read off it."""
+    candidates = scan.candidate_records or []
+    matches = None
+    if scan.ocr_output:
+        matches = [score_candidate(scan.ocr_output, c) for c in candidates]
+    return lay_out(candidates, matches, isbn=scan.isbn)
 
 
 def _create_record_from_candidate(
-    candidate, user, notes="", location_label="", author_choice=None
+    candidate, user, copy=None, author_choice=None
 ):
     """Build and save a Record from a catalog candidate.
 
-    The year comes from 008 Date 1 in the candidate's MARC, with how
-    much of it is known; the date as printed (260/264 $c) is kept as
-    the displayed date. Reading a year out of $c is never safe: it
-    carries Hebrew-calendar years, brackets, ranges and corrections.
+    ``copy`` is a valid :class:`ingest.forms.CopyForm`: what the person
+    adding it says of their own copy.
 
     Being the one place a candidate becomes a record, it is also the one
     place its names are reconciled against the authors the catalog
@@ -296,36 +293,11 @@ def _create_record_from_candidate(
 
     Writes several tables, so call it inside a transaction.
     """
-    year, precision = candidate_year(candidate)
-
-    record = Record(
-        title=strip_marc_punctuation(candidate.get("title")),
-        title_romanized=strip_marc_punctuation(
-            candidate.get("title_romanized")
-        ),
-        volume_part_number=strip_marc_punctuation(
-            candidate.get("volume_part_number")
-        ),
-        volume_part_title=strip_marc_punctuation(
-            candidate.get("volume_part_title")
-        ),
-        statement_of_responsibility=strip_marc_punctuation(
-            candidate.get("statement_of_responsibility")
-        ),
-        date_of_publication=year,
-        date_of_publication_precision=precision,
-        date_of_publication_display=strip_marc_punctuation(
-            candidate.get("date")
-        ),
-        place_of_publication=strip_marc_punctuation(candidate.get("place")),
-        language=candidate.get("language") or "",
-        source_marc=candidate.get("source_marc"),
-        source_catalog=candidate.get("source_catalog") or "",
-        **description_text(candidate),
-        notes=notes,
-        created_by=user,
-    )
+    record = as_record(candidate)
+    record.created_by = user
     record.save()
+    if copy:
+        copy.save_to(record)
 
     for person in candidate.get("authors") or []:
         author = resolve_author(
@@ -343,10 +315,6 @@ def _create_record_from_candidate(
             )
         )
 
-    if location_label:
-        location, _ = Location.objects.get_or_create(label=location_label)
-        record.locations.add(location)
-
     _attach_from_candidate(record, candidate)
 
     series_info = detect_series_from_marc(candidate)
@@ -362,23 +330,45 @@ def _create_record_from_candidate(
     return record
 
 
-def _after_scan_action(request, record=None):
-    """Where to go once a scan is added or discarded: back to the list
-    the button was pressed in, or to the new record from the page that
-    shows one candidate.
+# The pages that list a scan's records. Their links and buttons say which
+# one they are on in ``from``, so that adding or discarding a scan leads
+# back there. "old" is the queue narrowed to scans long pending.
+_LISTS = {
+    "scan": "isbn_scan",
+    "title": "title_page_scan",
+    "queue": "review_queue",
+    "old": "review_queue",
+}
 
-    A button in a list says which list in ``from``. The queue's also
-    say when it was narrowed to old scans, so that working through them
-    one at a time does not go back to the whole queue after each.
-    """
+
+def _list_url(came_from, scan=None):
+    """The page named *came_from*, or the queue, with *scan* open in it
+    if given."""
+    query = {"age": "old"} if came_from == "old" else {}
+    if scan is None:
+        name = _LISTS.get(came_from, "review_queue")
+        return reverse(name, query=query)
+    # The title page screen does not keep what a search found, and the
+    # queue does.
+    name = "isbn_scan" if came_from == "scan" else "review_queue"
+    return reverse(
+        name, query={**query, "open": scan.pk}, fragment=f"scan-{scan.pk}"
+    )
+
+
+def _after_scan_action(request, record=None):
+    """Where to go once a scan is added or discarded: back to the list it
+    was in, which says what was added, or to the new record when the page
+    was not opened from a list."""
     came_from = request.POST.get("from")
-    if came_from == "scan":
-        return redirect("isbn_scan")
-    if came_from == "queue" or record is None:
-        url = reverse("review_queue")
-        old_only = request.POST.get("age") == "old"
-        return redirect(f"{url}?age=old" if old_only else url)
-    return redirect(record_url(record))
+    if record is None:
+        return redirect(_list_url(came_from))
+    if came_from not in _LISTS:
+        return redirect(record_url(record))
+    messages.success(
+        request, render_to_string("ingest/_added.html", {"record": record})
+    )
+    return redirect(_list_url(came_from))
 
 
 def _cannot_add(request, scan):
@@ -392,13 +382,14 @@ def _cannot_add(request, scan):
 def confirm_candidate(request, scan_id, key):
     """Look over one of a scan's candidates, and add it to the catalog.
 
-    The page offers the authors the catalog already holds under any of
-    the candidate's headings, so a person catalogued once from each
-    source ends up as one Author row rather than one per source.
+    The page sets the candidate out as the record it would become, and
+    asks for what only the person holding the book knows: its shelf, and
+    notes on this copy. It offers the authors the catalog already holds
+    under any of the candidate's headings, so a person catalogued once
+    from each source ends up as one Author row rather than one per
+    source.
 
-    The buttons in the queue and on the scan page post here directly,
-    with no page in between. Pressing one twice leads to the record the
-    first press made.
+    Pressing Add twice leads to the record the first press made.
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
     if scan.created_record:
@@ -407,14 +398,14 @@ def confirm_candidate(request, scan_id, key):
     if candidate is None or scan.status not in ScanResult.OPEN:
         return _cannot_add(request, scan)
 
-    if request.method == "POST":
+    copy = CopyForm(request.POST if request.method == "POST" else None)
+    if copy.is_valid():
         record = _add_from_scan(
             scan,
             index,
             candidate,
             request.user,
-            notes=request.POST.get("notes") or "",
-            location_label=request.POST.get("location_label", "").strip(),
+            copy=copy,
             author_choice=request.POST.get("author_choice"),
         )
         if record is None:
@@ -425,7 +416,7 @@ def confirm_candidate(request, scan_id, key):
         return _after_scan_action(request, record)
 
     # The first name is the one the book is entered under, and the one
-    # asked about. The rest are filed as the buttons that ask nothing do.
+    # asked about. The rest are matched without asking.
     first = next(iter(candidate.get("authors") or []), None)
     author_matches = (
         find_author_matches(first["name"], first["name_romanized"])
@@ -434,16 +425,53 @@ def confirm_candidate(request, scan_id, key):
     )
     default = single_strong_match(author_matches)
 
+    card = next(card for card in _lay_out(scan).cards if card.key == key)
+    # There is nothing beside it here for a mark to point to.
+    card.differs = []
+    came_from = request.POST.get("from") or request.GET.get("from", "")
     return render(
         request,
         "ingest/confirm_candidate.html",
         {
-            "candidate": candidate,
-            "held": for_display([candidate])[0]["held"],
+            "card": card,
+            "form": copy,
+            "came_from": came_from,
+            "back_url": _list_url(came_from, scan),
+            "shelves_last_used": _shelves_last_used(request.user),
             "author_matches": author_matches,
             "author_match_default": default.pk if default else None,
             "candidate_author": first and first["name"],
         },
+    )
+
+
+# How many shelves to offer before anything is typed.
+SHELVES_LAST_USED = 3
+
+
+def _shelves_last_used(user):
+    """The shelves *user* put books on last. Books are often added a
+    shelf at a time."""
+    return (
+        Location.objects.filter(records__created_by=user)
+        .annotate(last_used=Max("records__created_at"))
+        .order_by("-last_used")[:SHELVES_LAST_USED]
+    )
+
+
+@login_required
+def candidate_source(request, scan_id, key):
+    """The rest of a candidate: its notes and its MARC. A card asks for
+    them when they are opened, so that a list of cards is not mostly
+    MARC that nobody looks at."""
+    scan = get_object_or_404(ScanResult, pk=scan_id)
+    _, candidate = find_candidate(scan, key)
+    if candidate is None:
+        return _notice(request, "This scan has been searched again.")
+    return render(
+        request,
+        "ingest/_candidate_source.html",
+        {"card": lay_out([candidate]).cards[0]},
     )
 
 
@@ -476,7 +504,10 @@ def isbn_scan(request):
     return render(
         request,
         "ingest/isbn_scan.html",
-        {"phone_scanner": is_phone_session(request)},
+        {
+            "phone_scanner": is_phone_session(request),
+            "opened": _parse_int(request.GET.get("open")),
+        },
     )
 
 
@@ -486,10 +517,20 @@ def scan_poll(request):
     partial. Title pages are on a page of their own."""
     scans = ScanResult.objects.filter(
         status="pending", scan_type="isbn", scanned_by=request.user
+    ).exclude(
+        # Its records are on the page already, from looking it up there.
+        pk=_parse_int(request.GET.get("shown"))
     )
-    for scan in scans:
-        scan.candidates = for_display(scan.candidate_records)
-    return render(request, "ingest/_scan_poll.html", {"scans": scans})
+    opened = _parse_int(request.GET.get("open"))
+    return render(
+        request,
+        "ingest/_scan_poll.html",
+        {
+            "scans": _for_queue(scans, opened),
+            "came_from": "scan",
+            "staging_retention_days": settings.STAGING_RETENTION_DAYS,
+        },
+    )
 
 
 @login_required
@@ -522,8 +563,7 @@ def isbn_lookup_view(request):
     scan = _scan_for_repeat_search(
         _parse_int(request.POST.get("scan_id"))
     ) or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
-    candidates, scan.unanswered = _found(scan, answers)
-    scan.candidate_records = candidates
+    scan.candidate_records, scan.unanswered = _found(scan, answers)
     scan.save(
         update_fields=["candidate_records", "unanswered", "updated_at"]
         if scan.pk
@@ -532,7 +572,7 @@ def isbn_lookup_view(request):
 
     # Phone scanner mode: return a brief confirmation instead of candidates.
     if is_phone_session(request):
-        count = len(candidates)
+        count = len(scan.candidate_records)
         return render(
             request,
             "ingest/_phone_scan_sent.html",
@@ -544,16 +584,8 @@ def isbn_lookup_view(request):
             },
         )
 
-    return render(
-        request,
-        "ingest/_candidates.html",
-        {
-            "candidates": for_display(candidates),
-            "held": held_under_isbn(isbn),
-            "isbn": isbn,
-            "scan_id": scan.pk,
-            "unanswered": scan.unanswered_catalogs,
-        },
+    return _results(
+        request, scan, came_from="scan", held=held_under_isbn(isbn)
     )
 
 
@@ -586,6 +618,29 @@ def title_page_scan(request):
         request,
         "ingest/title_page_scan.html",
         {"phone_mode": phone_mode},
+    )
+
+
+def _results(request, scan, came_from, **context):
+    """What a search has just found for *scan*: under the search box, or
+    in the scan's own row when it was searched again from there."""
+    if "from" in request.POST:
+        (row,) = _for_queue([scan], opened=scan.pk)
+        return render(
+            request,
+            "ingest/_queue_item.html",
+            {"scan": row, "came_from": request.POST["from"]},
+        )
+    return render(
+        request,
+        "ingest/_results.html",
+        {
+            "scan": scan,
+            "found": _lay_out(scan),
+            "reading": _reading(scan),
+            "came_from": came_from,
+            **context,
+        },
     )
 
 
@@ -650,35 +705,26 @@ def title_page_upload(request):
         # relevance order, which knows nothing about the photograph, and
         # a title-only fallback query returns every edition of a work
         # in no useful order at all.
-        ranked = rank_candidates(metadata, candidates)
-        candidates = [candidate for candidate, _ in ranked]
-        matches = [match for _, match in ranked]
+        candidates = [
+            candidate for candidate, _ in rank_candidates(metadata, candidates)
+        ]
 
         # Store what the search found, in the order it was shown, and
         # the details it searched with, which may have been corrected
         # since the photo was read.
-        found = {
-            "candidate_records": candidates,
-            "unanswered": scan.unanswered,
-            "updated_at": timezone.now(),
-        }
+        scan.candidate_records = candidates
         if any(metadata.values()):
-            found["ocr_output"] = metadata
+            scan.ocr_output = metadata
         ScanResult.objects.filter(
             pk=scan.pk, status__in=ScanResult.OPEN
-        ).update(**found)
-
-        return render(
-            request,
-            "ingest/_candidates.html",
-            {
-                "candidates": for_display(candidates, matches),
-                "scored": True,
-                "metadata": metadata,
-                "scan_id": scan.pk,
-                "cascade_info": cascade_info,
-                "unanswered": scan.unanswered_catalogs,
-            },
+        ).update(
+            candidate_records=scan.candidate_records,
+            unanswered=scan.unanswered,
+            ocr_output=scan.ocr_output,
+            updated_at=timezone.now(),
+        )
+        return _results(
+            request, scan, came_from="title", cascade_info=cascade_info
         )
 
     # --- Image upload phase (OCR deferred) ---
@@ -889,40 +935,13 @@ def _attach_from_candidate(record, candidate):
             )
         )
 
-    # External identifiers
-    # A single bibliographic record can stand for a whole set and carry
-    # one 020 per volume, so every ISBN on it is stored rather than the
-    # first. Which volume each belongs to is on the candidate as a
-    # qualifier and has nowhere to go here yet; ExternalIdentifier holds
-    # a type and a value and says nothing about parts.
-    for value in isbns(candidate):
+    # One record can stand for a whole set and carry one ISBN per volume,
+    # so every one is kept. Which volume each is for is not: an
+    # ExternalIdentifier holds a type and a value, and says nothing about
+    # parts.
+    for kind, value in identifiers(candidate):
         ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type="ISBN", value=value
-        )
-    own = control_number(candidate)
-    if own:
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type=own[0], value=own[1]
-        )
-    lccn = candidate.get("lccn", "")
-    if lccn:
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type="LCCN", value=lccn.strip()
-        )
-    oclc = candidate.get("oclc", "")
-    if oclc:
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type="OCLC", value=oclc.strip()
-        )
-    lc_class = candidate.get("lc_classification", "")
-    if lc_class:
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type="LCC", value=lc_class.strip()
-        )
-    dewey = candidate.get("dewey_classification", "")
-    if dewey:
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type="DDC", value=dewey.strip()
+            record=record, identifier_type=kind, value=value
         )
 
 
@@ -1019,6 +1038,43 @@ def _is_long_pending(scan):
     return scan.created_at < cutoff
 
 
+# What is read off a title page, as the form that corrects it names it.
+_READINGS = (
+    ("title", "Title"),
+    ("title_romanized", "Title (romanized)"),
+    ("subtitle", "Subtitle"),
+    ("author", "Author"),
+    ("author_romanized", "Author (romanized)"),
+    ("publisher", "Publisher"),
+    ("place", "Place"),
+    ("date", "Date"),
+)
+
+
+def _reading(scan):
+    """What was read off *scan*'s title page: (label, value) pairs."""
+    read = scan.ocr_output or {}
+    return [(label, read[key]) for key, label in _READINGS if read.get(key)]
+
+
+def _for_queue(scans, opened=None):
+    """*scans* with what a row of the queue shows. The one whose id is
+    *opened* starts open, or else the first."""
+    scans = list(scans)
+    if scans and opened not in {scan.pk for scan in scans}:
+        opened = scans[0].pk
+    for scan in scans:
+        scan.found = _lay_out(scan)
+        scan.reading = _reading(scan)
+        scan.is_long_pending = _is_long_pending(scan)
+        scan.is_open = scan.pk == opened
+        first = next(iter(scan.found.cards), None)
+        scan.heading = (scan.ocr_output or {}).get("title") or (
+            first.record.title if first else ""
+        )
+    return scans
+
+
 @login_required
 def review_queue(request):
     """Show every pending ScanResult, reachable at /ingest/ and
@@ -1028,9 +1084,8 @@ def review_queue(request):
     several people scan while one reviews, and that only works if the
     reviewer isn't limited to what they scanned themselves.
 
-    Each scan carries its candidates in the shape the candidate table
-    partial reads, so the queue renders the same rows as the search
-    results it came from.
+    Each scan is a row that opens to its records, as the same cards a
+    search shows. ``?open=`` names the one to open first.
 
     ``?age=old`` narrows the list to scans past ``LONG_PENDING_DAYS``,
     so the queue can be worked down deliberately rather than only from
@@ -1041,21 +1096,20 @@ def review_queue(request):
     show_old_only = request.GET.get("age") == "old"
 
     scans = list(ScanResult.objects.filter(status="pending"))
-    for scan in scans:
-        scan.candidates = for_display(scan.candidate_records)
-        scan.is_long_pending = _is_long_pending(scan)
-
-    long_pending_count = sum(1 for scan in scans if scan.is_long_pending)
-    if show_old_only:
-        scans = [scan for scan in scans if scan.is_long_pending]
+    long_pending = [scan for scan in scans if _is_long_pending(scan)]
+    shown = _for_queue(
+        long_pending if show_old_only else scans,
+        opened=_parse_int(request.GET.get("open")),
+    )
 
     return render(
         request,
         "ingest/review_queue.html",
         {
-            "scans": scans,
+            "scans": shown,
+            "came_from": "old" if show_old_only else "queue",
             "show_old_only": show_old_only,
-            "long_pending_count": long_pending_count,
+            "long_pending_count": len(long_pending),
             "staging_retention_days": settings.STAGING_RETENTION_DAYS,
         },
     )

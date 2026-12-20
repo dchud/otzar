@@ -230,10 +230,6 @@ class TestNothingScrollsSideways:
     def test_review_queue_stays_inside_the_viewport(
         self, page, live_server, width, staff_user
     ):
-        """The candidate table is wrapped in ``overflow-x-auto`` and is
-        deliberately wider than a phone screen -- it scrolls on its
-        own, so it must not be mistaken for the page itself escaping
-        the viewport."""
         ScanResult.objects.create(
             scan_type="isbn",
             isbn="0875847625",
@@ -263,7 +259,10 @@ class TestNothingScrollsSideways:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/")
 
-        expect(page.get_by_role("table")).to_be_visible()
+        page.get_by_text("MARC", exact=True).click()
+        expect(
+            page.get_by_text("The catalog sent no MARC for this record.")
+        ).to_be_visible()
         offenders = _overflow_offenders(page)
 
         assert not offenders, f"/ingest/ at {width}px: " + "; ".join(offenders)

@@ -182,6 +182,9 @@ after them, so a template can still give one a width or a margin.
 | Record page | `record-page` holding `record-bar` and `record-columns`, which holds `record-card`, `record-copy` and `record-related` | The edition, this copy, and what else the catalog has. From 64rem up the copy stands beside the other two; below that they are one column |
 | Record card | `record-card`, with `record-description`, `record-subjects`, `record-numbers` and `record-source` | The edition, set out like a catalog card: edition, imprint, extent, series and language run on in one paragraph in ISBD order, and subjects are numbered in line. A part that its place and form make plain has no visible label, only a name for a screen reader; a number keeps its label |
 | Folded text | `folded-text`, `folded-rest` | A long summary or note cut to its first five lines, and the rest of a long run of numbers, each with a button that opens it. Without scripting nothing is folded |
+| Candidate | `candidate-group` holding a `candidate-note` and `candidate`s, each a `candidate-body` with a `candidate-use` | The records a search found, set out like record cards with the button that chooses one at the side; on a phone it is under the card. Those that may be one book share a panel: `ingest/templates/ingest/_cards.html` |
+| Difference | `differs` on a `mark` | A fact on which two records for one book disagree: underlined, on the soft warning color. Nothing else is marked this way |
+| Scan      | `scan`, with `scan-reading`, `scan-problem` and `scan-discard` | One scan in a list, as a row that opens to what it found: `ingest/templates/ingest/_queue_item.html` |
 | Volume    | `volume`, or with `volume-missing` | One volume of a set: a link to it, filled with the accent when it is the one on the page, dashed when it is not held |
 | Set page  | `set-page` holding a `record-card` with `set-volumes`, each a `set-volume` with `set-volume-number` and `set-volume-name` | A set's volumes by number, title and year, in as many columns as fit, under the numbers of those missing: `catalog/templates/catalog/_set_volumes.html` |
 
@@ -196,8 +199,7 @@ partial:
 | Link | each page | `text-link hover:underline` inside content; the main navigation uses `nav-link` and `nav-bar-link` |
 | Related records | `catalog/templates/catalog/_related.html` | A few other records under what they share with this one, with a link to all of them in search |
 | Tabs | `ingest/templates/ingest/_ingest_nav.html` | The current tab is `ink` over an accent underline |
-| Table | the candidate list and the review queue | Column headings in `text-xs uppercase text-muted`; rows divided by `line`, with `hover` under the pointer |
-| Candidate row | `ingest/templates/ingest/_candidate_row.html` | One candidate record in the list a person chooses from |
+| Table | `catalog/templates/catalog/_marc.html` | A MARC record, a field to a row, in `font-mono`; rows divided by `line` |
 | Form field | `ingest/templates/ingest/_field.html` | A label in `text-sm font-medium` over the box, what to put in it in `text-sm text-muted` under it, and what is wrong with it in `danger` |
 | Picker | `ingest/templates/ingest/_picker.html`, `static/js/picker.js` | Chooses from a list that opens under the box as a person types. What it holds is chips beside the box, each removed by pressing it. Where a new one can be added, the offer to add it is last in the list and never chosen by Enter alone |
 | Catalog values | `catalog/templatetags/bidi.py` | `text_attrs` sets the direction and the language of a block holding one value; `bdi` isolates a value inside other text and marks both. What is copied from the book takes the record's language as an argument. A name or a subject takes none, and its script decides. `romanized_bdi` is for the romanized form of a name. `dir_attr` and `lang_attr` set one of the two |

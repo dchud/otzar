@@ -159,7 +159,7 @@
       if (e.name === "NotAllowedError") {
         setStatus(
           "Camera access was denied. To enable it: open your browser settings, " +
-            "find this site, and allow camera access. Then tap \"Start camera scan\" again.",
+            "find this site, and allow camera access. Then tap \"Scan with the camera\" again.",
           true,
         );
       } else if (e.name === "NotFoundError") {

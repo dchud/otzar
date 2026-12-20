@@ -13,8 +13,9 @@ from catalog.models import Location, Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS
-from tests.candidates import answers, named, published_by
-from tests.e2e.conftest import login
+from sources.marc import parse_record
+from tests.candidates import answers, marc_record, named, published_by
+from tests.e2e.conftest import add_new, login
 
 CANDIDATE = {
     "title": "Biblia Hebraica Stuttgartensia",
@@ -29,6 +30,14 @@ CANDIDATE = {
     "subjects": ["Bible. Old Testament -- Criticism"],
     "lccn": "75950123",
     "source_catalog": "NLI",
+}
+
+
+# What a row of the queue is headed by: the title found, or the number.
+HEADINGS = {
+    "9783438052285": "Biblia Hebraica Stuttgartensia",
+    "9780000000002": "ISBN 9780000000002",
+    "9780000000099": "Biblia Hebraica Stuttgartensia",
 }
 
 
@@ -70,66 +79,122 @@ def old_scan(db, staff_user):
     return scan
 
 
+def _row(page, scan):
+    return page.get_by_role("article", name=HEADINGS[scan.isbn], exact=True)
+
+
 @pytest.mark.django_db(transaction=True)
 class TestQueueRows:
-    def test_row_shows_the_match_without_expanding(
-        self, page, live_server, staff_user, queued_scan
-    ):
-        """The columns that decide a match read straight off the row."""
-        login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        row = page.locator(f"#scan-{queued_scan.pk}-row-0")
-        expect(row).to_contain_text("Biblia Hebraica Stuttgartensia")
-        expect(row).to_contain_text("Elliger, Karl")
-        expect(row).to_contain_text("1994-2003")
-        expect(row).to_contain_text("Deutsche Bibelgesellschaft")
-        expect(row).to_contain_text("NLI")
-
-    def test_clicking_a_row_expands_it_in_place(
-        self, page, live_server, staff_user, queued_scan
+    def test_the_first_scan_is_open_and_the_rest_are_closed(
+        self, page, live_server, staff_user, old_scan, queued_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
 
-        detail = page.locator(f"#scan-{queued_scan.pk}-candidate-0")
-        expect(detail).to_be_hidden()
+        cards = page.get_by_role(
+            "article", name="from the National Library of Israel"
+        )
+        expect(cards).to_have_count(1)
+        for line in (
+            "Elliger, Karl; Rudolph, Wilhelm",
+            "Stuttgart : Deutsche Bibelgesellschaft, 1994-2003.",
+            "(Biblia Hebraica ; 4).",
+            "In German.",
+            "Bible. Old Testament -- Criticism",
+        ):
+            expect(cards).to_contain_text(line)
+        # The old one was scanned first, so it is below.
+        page.get_by_text("1 record from the National").nth(1).click()
+        expect(cards).to_have_count(2)
 
-        page.click(f"#scan-{queued_scan.pk}-row-0")
-
-        expect(detail).to_be_visible()
-        expect(detail).to_contain_text("Bible. Old Testament")
-        expect(detail).to_contain_text("Rudolph, Wilhelm")
-        expect(detail).to_contain_text("German")
-
-    def test_clicking_again_collapses_the_row(
+    def test_a_row_closes_again(
         self, page, live_server, staff_user, queued_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
+        use = page.get_by_role("link", name="Use this record")
+        expect(use).to_be_visible()
+        page.get_by_text("1 record from the National").click()
+        expect(use).to_be_hidden()
 
-        detail = page.locator(f"#scan-{queued_scan.pk}-candidate-0")
-        page.click(f"#scan-{queued_scan.pk}-row-0")
-        expect(detail).to_be_visible()
-
-        page.click(f"#scan-{queued_scan.pk}-row-0")
-        expect(detail).to_be_hidden()
+    def test_the_marc_opens_in_the_card(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        queued_scan.candidate_records = [
+            parse_record(
+                marc_record(
+                    ("245", "$aBiblia Hebraica."),
+                    ("500", "$aPrefatory matter in German."),
+                )
+            )
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        fields = page.get_by_role("table", name="MARC record fields")
+        expect(fields).to_have_count(0)
+        page.get_by_text("Notes and MARC").click()
+        expect(fields.get_by_role("row")).to_have_count(2)
+        expect(fields).to_contain_text("Prefatory matter in German.")
 
 
 @pytest.mark.django_db(transaction=True)
-class TestInlineConfirm:
-    def test_confirm_inside_the_row_creates_the_record(
+class TestTwoRecordsForOneBook:
+    def test_what_they_disagree_on_is_named_and_marked(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        queued_scan.candidate_records = [
+            {**CANDIDATE, "isbn": "9783438052285"},
+            {
+                **CANDIDATE,
+                "isbn": "9783438052285",
+                "date": "1977",
+                "subjects": [],
+                "source_catalog": "LC",
+            },
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        expect(
+            page.get_by_text("These 2 may be the same book.")
+        ).to_be_visible()
+        expect(page.get_by_role("mark")).to_have_text(
+            ["year", "1994-2003", "1977"]
+        )
+        expect(page.get_by_text("Not given: ")).to_have_text(
+            ["Not given: pages", "Not given: pages and subjects"]
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAddingFromTheQueue:
+    def test_the_record_is_looked_over_and_added(
         self, page, live_server, staff_user, queued_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("link", name="Use this record").click()
 
-        page.click(f"#scan-{queued_scan.pk}-row-0")
-        detail = page.locator(f"#scan-{queued_scan.pk}-candidate-0")
-        detail.get_by_role("button", name="Confirm").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(
+            "Biblia Hebraica Stuttgartensia"
+        )
+        expect(page.get_by_text("Rudolph, Wilhelm")).to_be_visible()
+        expect(page.get_by_text("Bible. Old Testament")).to_be_visible()
+        add_new(page, "Shelf", "Study 2")
+        page.get_by_label("Notes on this copy").fill("Signed by the editor")
+        page.get_by_role("button", name="Add to catalog").click()
 
         page.wait_for_url("**/ingest/queue/", timeout=10000)
-        expect(page.locator("text=No pending scans")).to_be_visible()
+        expect(page.get_by_text("No pending scans")).to_be_visible()
+        added = page.get_by_role("status")
+        expect(added).to_have_text(
+            "Added Biblia Hebraica Stuttgartensia to the catalog."
+        )
+        added.get_by_role("link").click()
+        this_copy = page.get_by_role("complementary", name="This copy")
+        expect(this_copy).to_contain_text("Shelf Study 2")
+        expect(this_copy).to_contain_text("Signed by the editor")
 
         record = Record.objects.get(title="Biblia Hebraica Stuttgartensia")
         assert record.subjects.count() == 1
@@ -140,26 +205,37 @@ class TestInlineConfirm:
         assert queued_scan.status == "confirmed"
         assert queued_scan.created_record == record
 
-
-@pytest.mark.django_db(transaction=True)
-class TestSeeFullRecord:
-    def test_see_full_record_reaches_the_review_page(
-        self, page, live_server, staff_user, queued_scan
+    def test_the_way_back_leads_to_the_scan_it_came_from(
+        self, page, live_server, staff_user, old_scan, queued_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
+        use = page.get_by_role("link", name="Use this record")
+        page.get_by_text("1 record from the National").nth(1).click()
+        use.nth(1).click()
+        page.get_by_role("link", name="The records found").click()
+        # The one it came from is open, and the newest is not.
+        expect(page.get_by_text("ISBN 9780000000099")).to_be_in_viewport()
+        expect(use).to_have_count(1)
 
-        page.click(f"#scan-{queued_scan.pk}-row-0")
-        detail = page.locator(f"#scan-{queued_scan.pk}-candidate-0")
-        detail.get_by_role("link", name="See full record").click()
-
-        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
-        expect(page.locator("h1")).to_contain_text("Confirm record")
+    def test_a_shelf_used_before_is_one_press(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        shelf = Location.objects.create(label="Study 2")
+        Record.objects.create(
+            title="Earlier", created_by=staff_user
+        ).locations.add(shelf)
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("link", name="Use this record").click()
+        page.get_by_role("button", name="Study 2", exact=True).click()
         expect(
-            page.locator("text=Biblia Hebraica Stuttgartensia")
+            page.get_by_role("button", name="Remove Study 2")
         ).to_be_visible()
-        expect(page.locator("text=Rudolph, Wilhelm")).to_be_visible()
-        expect(page.locator("text=Bible. Old Testament")).to_be_visible()
+        page.get_by_role("button", name="Add to catalog").click()
+        expect(page.get_by_role("status")).to_contain_text("Added ")
+        added = Record.objects.exclude(title="Earlier").get()
+        assert list(added.locations.all()) == [shelf]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -177,17 +253,17 @@ class TestAlreadyInTheCatalog:
         record.locations.add(Location.objects.create(label="Study 2"))
         return record
 
-    def test_the_row_leads_to_the_copy_already_here(
+    def test_the_card_leads_to_the_copy_already_here(
         self, page, live_server, staff_user, held, queued_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        row = page.get_by_role("row").filter(
-            has_text="Biblia Hebraica Stuttgartensia"
+        card = page.get_by_role(
+            "article", name="from the National Library of Israel"
         )
-        expect(row).to_contain_text("Already in the catalog")
-        expect(row).to_contain_text("on Study 2")
-        row.get_by_role("link", name="Biblia Hebraica, first copy").click()
+        expect(card).to_contain_text("Already in the catalog")
+        expect(card).to_contain_text("on Study 2")
+        card.get_by_role("link", name="Biblia Hebraica, first copy").click()
         expect(
             page.get_by_role("heading", name="Biblia Hebraica, first copy")
         ).to_be_visible()
@@ -197,17 +273,17 @@ class TestAlreadyInTheCatalog:
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        page.get_by_role("button", name="Details").click()
-        page.get_by_role("link", name="See full record").click()
+        page.get_by_role("link", name="Use this record").click()
         expect(page.get_by_text("Already in the catalog")).to_be_visible()
         expect(
             page.get_by_role("link", name="Biblia Hebraica, first copy")
         ).to_be_visible()
 
-        page.get_by_role("button", name="Add to catalog").click()
         expect(
-            page.get_by_role("heading", name="Biblia Hebraica Stuttgartensia")
+            page.get_by_text("This makes a record for another copy.")
         ).to_be_visible()
+        page.get_by_role("button", name="Add to catalog").click()
+        expect(page.get_by_role("status")).to_contain_text("Added ")
         assert Record.objects.count() == 2
 
     def test_a_book_not_here_has_no_notice(
@@ -215,8 +291,7 @@ class TestAlreadyInTheCatalog:
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        page.get_by_role("button", name="Details").click()
-        page.get_by_role("link", name="See full record").click()
+        page.get_by_role("link", name="Use this record").click()
         expect(
             page.get_by_role("button", name="Add to catalog")
         ).to_be_visible()
@@ -227,23 +302,19 @@ class TestAlreadyInTheCatalog:
 class TestAScanThatMovedOn:
     """A page left open shows a scan as it was."""
 
-    def test_adding_from_a_second_tab_opens_the_record_already_made(
+    def test_adding_from_a_second_tab_leads_to_the_record_already_made(
         self, page, live_server, staff_user, queued_scan
     ):
         login(page, live_server)
         other = page.context.new_page()
         for tab in (page, other):
             tab.goto(f"{live_server.url}/ingest/queue/")
-            tab.get_by_role("button", name="Details").click()
-            tab.get_by_role("link", name="See full record").click()
+            tab.get_by_role("link", name="Use this record").click()
         for tab in (page, other):
             tab.get_by_role("button", name="Add to catalog").click()
-            expect(
-                tab.get_by_role(
-                    "heading", name="Biblia Hebraica Stuttgartensia"
-                )
-            ).to_be_visible()
-            assert "/catalog/" in tab.url
+            expect(tab.get_by_role("status")).to_contain_text(
+                "Added Biblia Hebraica Stuttgartensia"
+            )
         assert Record.objects.count() == 1
 
     def test_a_scan_searched_again_does_not_add_another_book(
@@ -251,29 +322,34 @@ class TestAScanThatMovedOn:
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        page.get_by_role("button", name="Details").click()
+        page.get_by_role("link", name="Use this record").click()
         queued_scan.candidate_records = [{**CANDIDATE, "title": "Other"}]
         queued_scan.save()
 
-        page.get_by_role("button", name="Confirm").click()
+        page.get_by_role("button", name="Add to catalog").click()
         expect(page.get_by_role("heading", name="Not added")).to_be_visible()
         assert not Record.objects.exists()
         page.get_by_role("link", name="Back to the queue").click()
-        expect(page.get_by_text("Other", exact=True).first).to_be_visible()
+        expect(
+            page.get_by_role("article", name="Other, from the")
+        ).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
 class TestZeroCandidateScan:
-    def test_says_so_without_expanding_anything(
+    def test_says_so_and_what_can_be_done(
         self, page, live_server, staff_user, empty_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
 
-        card = page.locator(f"#scan-{empty_scan.pk}")
-        expect(card).to_contain_text("No matching records found")
-        expect(card.get_by_role("button", name="Search again")).to_be_visible()
-        expect(card.get_by_role("button", name="Discard")).to_be_visible()
+        row = _row(page, empty_scan)
+        expect(row).to_contain_text("No records found")
+        expect(row.get_by_role("button", name="Search again")).to_be_visible()
+        expect(
+            row.get_by_role("link", name="enter the book by hand")
+        ).to_be_visible()
+        expect(row.get_by_role("button", name="Discard")).to_be_visible()
 
     @patch("ingest.views.isbn_lookup")
     def test_search_again_fills_the_row_with_what_it_finds(
@@ -289,11 +365,12 @@ class TestZeroCandidateScan:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
 
-        card = page.locator(f"#scan-{empty_scan.pk}")
-        card.get_by_role("button", name="Search again").click()
+        page.get_by_role("button", name="Search again").click()
 
-        expect(card).to_contain_text("Biblia Hebraica Stuttgartensia")
-        expect(card).not_to_contain_text("No matching records found")
+        expect(
+            page.get_by_role("link", name="Use this record")
+        ).to_be_visible()
+        expect(page.get_by_text("No records found")).to_have_count(0)
 
         empty_scan.refresh_from_db()
         assert len(empty_scan.candidate_records) == 1
@@ -312,8 +389,7 @@ class TestQueueVisibilityAcrossUsers:
         login(page, live_server, username="cataloger2", password="testpass123")
         page.goto(f"{live_server.url}/ingest/queue/")
 
-        row = page.locator(f"#scan-{queued_scan.pk}-row-0")
-        expect(row).to_be_visible()
+        expect(_row(page, queued_scan)).to_be_visible()
 
         page.get_by_role("button", name="Discard").click()
         page.wait_for_url("**/ingest/queue/", timeout=10000)
@@ -357,10 +433,12 @@ class TestLongPendingScans:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
 
-        recent_card = page.locator(f"#scan-{queued_scan.pk}")
-        old_card = page.locator(f"#scan-{old_scan.pk}")
-        expect(recent_card.get_by_text("Long pending")).to_have_count(0)
-        expect(old_card.get_by_text("Long pending")).to_be_visible()
+        badge = page.get_by_text("Long pending", exact=True)
+        rows = page.get_by_role("article", name=HEADINGS[old_scan.isbn])
+        expect(badge).to_have_count(1)
+        expect(
+            rows.filter(has_text=old_scan.isbn).filter(has=badge)
+        ).to_have_count(1)
 
     def test_a_recent_only_queue_offers_no_filter(
         self, page, live_server, staff_user, queued_scan
@@ -381,14 +459,16 @@ class TestLongPendingScans:
         page.get_by_role("link", name="long-pending").click()
         page.wait_for_url("**/ingest/queue/?age=old", timeout=10000)
 
-        expect(page.locator(f"#scan-{old_scan.pk}")).to_be_visible()
-        expect(page.locator(f"#scan-{queued_scan.pk}")).to_have_count(0)
+        old = page.get_by_text(f"ISBN {old_scan.isbn}")
+        recent = page.get_by_text(f"ISBN {queued_scan.isbn}")
+        expect(old).to_be_visible()
+        expect(recent).to_have_count(0)
 
         # Old scans stay visible without asking -- this is a filter a
         # cataloger reaches for, not one applied on their behalf.
         page.get_by_role("link", name="Show all pending scans").click()
-        expect(page.locator(f"#scan-{queued_scan.pk}")).to_be_visible()
-        expect(page.locator(f"#scan-{old_scan.pk}")).to_be_visible()
+        expect(recent).to_be_visible()
+        expect(old).to_be_visible()
 
     def test_discarding_from_the_filtered_view_removes_the_scan(
         self, page, live_server, staff_user, old_scan
@@ -396,11 +476,10 @@ class TestLongPendingScans:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/?age=old")
 
-        card = page.locator(f"#scan-{old_scan.pk}")
-        card.get_by_role("button", name="Discard").click()
+        page.get_by_role("button", name="Discard").click()
 
         page.wait_for_url("**/ingest/queue/?age=old", timeout=10000)
-        expect(page.locator(f"#scan-{old_scan.pk}")).to_have_count(0)
+        expect(page.get_by_text("No long-pending scans")).to_be_visible()
 
         old_scan.refresh_from_db()
         assert old_scan.status == "discarded"
@@ -412,10 +491,6 @@ class TestQueueControlsStayInViewport:
     that pushes the narrowest phones still in use into sideways
     scrolling; see TestNothingScrollsSideways in test_site_chrome.py
     for the same check on the pages it covers.
-
-    The candidate table itself is allowed to overflow its own
-    ``overflow-x-auto`` wrapper -- that is the documented exception for
-    wide content -- so this checks the page, not every element on it.
 
     Logged in as a plain cataloger rather than ``staff_user``: the
     header's Admin link is a separate, pre-existing overflow at 320px

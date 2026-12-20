@@ -14,7 +14,7 @@
   <div class="space-y-3">
     <button id="start-scan-btn" type="button"
             class="btn btn-primary">
-      Start camera scan
+      Scan with the camera
     </button>
     <button id="stop-scan-btn" type="button"
             class="btn btn-secondary hidden">
@@ -63,19 +63,7 @@
     </button>
   </form>
 
-  <!-- Search status indicator -->
-  <div id="search-status" class="htmx-indicator">
-    <div class="flex items-center gap-3 text-base text-ink p-4 bg-subtle rounded-control border border-line">
-      <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-      </svg>
-      <div>
-        <p class="font-medium">Searching for <span class="search-isbn-display"></span>...</p>
-        <p class="text-sm text-muted mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
-      </div>
-    </div>
-  </div>
+  {% include "ingest/_searching.html" %}
 
   <!-- Results (phone gets brief confirmation, not full candidates) -->
   <div id="results" aria-live="polite"></div>
@@ -100,30 +88,33 @@
 
 {% else %}
 {# Laptop mode: QR code + polling for incoming scans #}
-<h1 class="text-2xl font-semibold mb-6">Scan ISBN / Barcode</h1>
+<h1 class="text-2xl font-semibold mb-4">Scan a barcode</h1>
 
 <div class="flex gap-8 flex-wrap">
-  <!-- Main column: scanning, lookup, and incoming scans -->
-  <div class="flex-1 min-w-0 max-w-2xl space-y-6">
-    <!-- Camera controls -->
-    <div class="space-y-3">
-      <button id="start-scan-btn" type="button"
-              class="btn btn-primary">
-        Start camera scan
-      </button>
-      <button id="stop-scan-btn" type="button"
-              class="btn btn-secondary hidden">
-        Stop scanning
-      </button>
-      <button id="torch-btn" type="button" aria-pressed="false"
-              class="btn btn-secondary hidden"
-              title="Toggle flashlight">
-        &#128294; Torch
-      </button>
-      <p id="scan-status" class="text-sm text-muted" aria-live="polite"></p>
+  <div class="flex-1 min-w-0 max-w-4xl space-y-6">
+    <div class="flex flex-wrap items-end gap-3">
+      <form hx-post="{% url 'isbn_lookup' %}"
+            hx-target="#results"
+            hx-indicator="#search-status"
+            hx-disabled-elt="button[type='submit']"
+            class="flex flex-1 basis-80 gap-3 items-end">
+        {% csrf_token %}
+        <div class="min-w-0 flex-1">
+          <label for="isbn-input" class="block text-sm font-medium mb-1">ISBN</label>
+          <input type="text" name="isbn" id="isbn-input"
+                 class="input w-full"
+                 placeholder="978-0-06-093546-7"
+                 autocomplete="off"
+                 autofocus>
+        </div>
+        <button type="submit" class="btn btn-primary">Look up</button>
+      </form>
+      <button id="start-scan-btn" type="button" class="btn btn-secondary">Scan with the camera</button>
+      <button id="stop-scan-btn" type="button" class="btn btn-secondary hidden">Stop scanning</button>
+      <button id="torch-btn" type="button" aria-pressed="false" class="btn btn-secondary hidden">&#128294; Torch</button>
     </div>
+    <p id="scan-status" class="text-sm text-muted empty:hidden" aria-live="polite"></p>
 
-    <!-- Camera viewfinder -->
     <div id="viewfinder"
          class="hidden relative rounded-panel overflow-hidden bg-[#000]"
          style="max-width: 640px; aspect-ratio: 4/3;">
@@ -138,57 +129,23 @@
       </style>
     </div>
 
-    <!-- Manual ISBN input -->
-    <form hx-post="{% url 'isbn_lookup' %}"
-          hx-target="#results"
-          hx-indicator="#search-status"
-          hx-disabled-elt="button[type='submit']"
-          class="flex gap-3 items-end">
-      {% csrf_token %}
-      <div class="flex-1">
-        <label for="isbn-input" class="block text-sm font-medium mb-1">ISBN</label>
-        <input type="text" name="isbn" id="isbn-input"
-               class="input w-full"
-               placeholder="e.g. 978-0-06-093546-7"
-               autocomplete="off"
-               autofocus>
-      </div>
-      <button type="submit"
-              class="btn btn-primary">
-        Look up
-      </button>
-    </form>
+    {% include "ingest/_searching.html" %}
 
-    <!-- Search status indicator -->
-    <div id="search-status" class="htmx-indicator">
-      <div class="flex items-center gap-3 text-base text-ink p-4 bg-subtle rounded-control border border-line">
-        <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        <div>
-          <p class="font-medium">Searching for <span class="search-isbn-display"></span>...</p>
-          <p class="text-sm text-muted mt-0.5">Checking NLI and Library of Congress (may take a few seconds)</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Results from direct laptop lookups -->
     <div id="results" aria-live="polite"></div>
 
-    <!-- Incoming scans from phone (polls every 3 seconds) -->
-    <div>
-      <h2 class="text-lg font-medium mb-3">Incoming scans</h2>
+    <section aria-labelledby="scans-heading">
+      <h2 id="scans-heading" class="text-xl font-semibold mb-3">Scans to review</h2>
+      {% comment %}Asks every 3 seconds for scans from the phone. The scan
+      looked up on this page is left out, since its records are above.{% endcomment %}
       <div id="scan-poll"
-           hx-get="{% url 'scan_poll' %}"
+           hx-get="{% url 'scan_poll' %}{% if opened %}?open={{ opened|urlencode }}{% endif %}"
+           hx-include="#results"
            hx-trigger="load, every 3s"
            hx-swap="innerHTML"
            aria-live="polite">
-        <p class="text-sm text-muted">
-          Waiting for scans from your phone...
-        </p>
+        <p class="text-muted">Waiting for scans from your phone...</p>
       </div>
-    </div>
+    </section>
     <script>
       // Stop re-polling once scans have arrived so the DOM stays stable
       // while the user reads and acts on results. Polling resumes on page

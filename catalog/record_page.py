@@ -60,17 +60,21 @@ class People:
 
 
 def people(record):
-    """The record's people, those beside each other with the same roles
-    taken together: "Heil, Johannes; Lieb, Ludger (editors)".
+    """The record's people, by what they did for it."""
+    return by_role((c.author, c.roles) for c in record.contributions.all())
+
+
+def by_role(contributions):
+    """The people in *contributions*, pairs of a person and their roles,
+    those beside each other with the same roles taken together: "Heil,
+    Johannes; Lieb, Ludger (editors)".
 
     A name under a title is taken for the author's, so the role is left
     out when that is what everyone on the record is.
     """
     groups = []
-    for roles, contributions in groupby(
-        record.contributions.all(), key=lambda c: c.roles
-    ):
-        authors = [c.author for c in contributions]
+    for roles, pairs in groupby(contributions, key=lambda pair: pair[1]):
+        authors = [author for author, _ in pairs]
         role = role_names(roles)
         if len(authors) > 1 and _ONE_WORD_ROLE.fullmatch(role):
             role += "s"
@@ -85,7 +89,7 @@ def is_long(text):
     return len(text) > LONG_TEXT or text.count("\n") > 10
 
 
-def _statements(text):
+def statements(text):
     """The lines of *text*, without the period the page puts back."""
     lines = (line.strip().removesuffix(".") for line in text.splitlines())
     return [line for line in lines if line]
@@ -119,13 +123,20 @@ class Imprint:
 
 
 def imprint(record):
-    publishers = list(record.publishers.all())
-    places = dict.fromkeys(p.place for p in publishers if p.place)
+    return imprint_of(
+        record, [(p.name, p.place) for p in record.publishers.all()]
+    )
+
+
+def imprint_of(record, publishers):
+    """The imprint of *record*, whose publishers are *publishers*, pairs
+    of a name and a place."""
+    places = dict.fromkeys(place for _, place in publishers if place)
     date = record.get_date_display().removesuffix(".")
     year = record.year_display
     return Imprint(
         place=record.place_of_publication or " ; ".join(places),
-        publishers=[publisher.name for publisher in publishers],
+        publishers=[name for name, _ in publishers],
         date=date,
         # The year it files under, where the date as printed leaves it
         # out: a Hebrew year alone, or 195-? for the 1950s.
@@ -173,9 +184,9 @@ def description(record, sets):
     if published.repeats(record.publication_statement):
         published = None
     parts = [
-        *(("text", line) for line in _statements(record.edition)),
+        *(("text", line) for line in statements(record.edition)),
         ("imprint", published),
-        *(("text", line) for line in _statements(record.physical_description)),
+        *(("text", line) for line in statements(record.physical_description)),
         *(("series", statement) for statement in series.values()),
         ("text", language_note(record.language)),
     ]
@@ -350,10 +361,10 @@ def _related(others, shown, how, what, **filters):
     )
 
 
-def marc_fields(record):
-    """The record as its catalog sent it, a field to a row."""
+def marc_fields(source_marc):
+    """A record as its catalog sent it, a field to a row."""
     fields = []
-    for entry in (record.source_marc or {}).get("fields", []):
+    for entry in (source_marc or {}).get("fields", []):
         if not isinstance(entry, dict):
             continue
         for tag, content in entry.items():

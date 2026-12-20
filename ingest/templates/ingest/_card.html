@@ -1,0 +1,73 @@
+{% comment %}One record a search found, set out as the page of the record
+it would become. Above it, which catalog it is from; under it, what it
+does not give, and the rest of it, closed.
+
+Context:
+  card       an ingest.cards.Card
+  scan       the ScanResult it is on
+  came_from  the list it is in, for the way back; see views._LISTS
+  alone      true on the page that adds it: its title is then the page's
+             heading, and there is no button to choose it
+{% endcomment %}
+{% load bidi %}
+<article class="candidate{% if alone %} candidate-alone{% endif %}" aria-label="{{ card.record.title }}, from the {{ card.source }}">
+  {% if not alone %}
+  <a href="{% url 'confirm_candidate' scan.pk card.key %}?from={{ came_from }}" class="btn btn-primary candidate-use">Use this record</a>
+  {% endif %}
+  <div class="candidate-body">
+    <p class="text-sm"><b class="font-semibold">{{ card.source }}</b>{% if card.match %} <span class="text-muted">· {{ card.match.percent }}% like the title page{% if card.agreement %}: {{ card.agreement }}{% endif %}</span>{% endif %}</p>
+    {% include "ingest/_held.html" with held=card.held %}
+    {% with record=card.record %}
+    <header class="text-left rtl:text-right"{{ record.title|text_attrs:record.language }}>
+      {% if alone %}
+      <h1 class="text-xl md:text-2xl font-semibold">{{ record.title|default:"[No title]" }}</h1>
+      {% else %}
+      <h3 class="text-lg font-semibold">{{ record.title|default:"[No title]" }}</h3>
+      {% endif %}
+      {% if record.volume_part_number or record.volume_part_title %}
+      <p class="font-medium"{{ record.volume_part_title|dir_attr }}>{% if card.volume_differs %}<mark class="differs">{{ record.volume_part_number|bdi:record.language }}</mark>{% else %}{{ record.volume_part_number|bdi:record.language }}{% endif %}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi:record.language }}</p>
+      {% endif %}
+      {% if record.title_romanized and record.title_romanized != record.title %}
+      <p class="text-muted"{{ record.title_romanized|text_attrs:record.language }}>{{ record.title_romanized }}</p>
+      {% endif %}
+      {% if record.statement_of_responsibility %}
+      <p{{ record.statement_of_responsibility|text_attrs:record.language }}>{{ record.statement_of_responsibility }}</p>
+      {% endif %}
+    </header>
+    <dl class="record-description">
+      {% if card.people %}
+      <dt class="sr-only">People</dt>
+      <dd>{% for group in card.people %}{% if not forloop.first %}; {% endif %}{% for person in group.authors %}{% if not forloop.first %}; {% endif %}{{ person.name|bdi }}{% if person.name_romanized and person.name_romanized != person.name %} <span class="text-muted">/ {{ person.name_romanized|romanized_bdi:person.name }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}</dd>
+      {% endif %}
+      {% if card.printed or card.statements %}
+      <dt class="sr-only">Published</dt>
+      <dd>
+        {% if card.printed %}<span class="block">{{ card.printed|bdi:record.language }}</span>{% endif %}
+        {% for pieces in card.statements %}
+        {% if not forloop.first %}<span class="text-muted">—</span>{% endif %}
+        {% for piece in pieces %}{% if piece.punctuation %}{{ piece.text }}{% elif piece.differs %}<mark class="differs">{{ piece.text|bdi:record.language }}</mark>{% else %}{{ piece.text|bdi:record.language }}{% endif %}{% endfor %}.
+        {% endfor %}
+      </dd>
+      {% endif %}
+      {% if card.subjects %}
+      <dt class="sr-only">Subjects</dt>
+      <dd>{% for heading in card.subjects %}<span class="me-2"><span class="text-muted">{{ forloop.counter }}.&nbsp;</span>{{ heading|bdi }}</span> {% endfor %}</dd>
+      {% endif %}
+      {% with numbers=card.numbers %}
+      <dt class="sr-only">Numbers</dt>
+      <dd class="record-numbers">{% for number in numbers %}<span><span class="text-muted">{{ number.label }}</span> {{ number.value }}{% if number.more %} <span class="text-muted">and {{ number.more }} more</span>{% endif %}</span>{% endfor %}</dd>
+      {% endwith %}
+    </dl>
+    {% endwith %}
+    {% if card.missing %}<p class="text-sm text-muted">Not given: {{ card.missing }}</p>{% endif %}
+    <details class="record-source"{% if not alone %} hx-get="{% url 'candidate_source' scan.pk card.key %}" hx-trigger="toggle once" hx-target="find .candidate-source"{% endif %}>
+      <summary>
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+        <span>{{ card.more }}</span>
+      </summary>
+      <div class="candidate-source">
+        {% if alone %}{% include "ingest/_candidate_source.html" %}{% else %}<p class="text-sm text-muted">Loading…</p>{% endif %}
+      </div>
+    </details>
+  </div>
+</article>

@@ -170,23 +170,7 @@
         <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
         <span>{% if record.source_catalog %}Record from the {{ record.get_source_catalog_display }}{% else %}Source record{% endif %} <span class="text-muted">· MARC, {{ marc_fields|length }} field{{ marc_fields|length|pluralize }}</span></span>
       </summary>
-      <div class="overflow-x-auto">
-        <table class="font-mono text-sm w-full" aria-label="MARC record fields">
-          <tbody>
-            {% for field in marc_fields %}
-            <tr class="border-b border-line align-top">
-              <td class="pe-2 text-muted whitespace-nowrap py-1">{{ field.tag }}</td>
-              <td class="pe-1 text-muted whitespace-pre py-1">{{ field.indicators }}</td>
-              <td class="py-1">
-                {% for subfield in field.subfields %}
-                {% if subfield.code %}<span class="text-muted">${{ subfield.code }}</span> {% endif %}{{ subfield.value|bdi }}
-                {% endfor %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+      {% include "catalog/_marc.html" with fields=marc_fields %}
     </details>
     {% elif record.source_catalog %}
     <p class="text-sm">Record from the {{ record.get_source_catalog_display }}</p>

@@ -31,9 +31,11 @@ class TestIngestModeNav:
         nav = page.locator("#ingest-mode-nav")
         expect(nav).to_be_visible()
         for _, other in INGEST_PAGES:
-            expect(nav.locator(f'a:text-is("{other}")')).to_be_visible()
+            expect(nav.get_by_role("link", name=other)).to_be_visible()
 
-        expect(nav.locator('a[aria-current="page"]')).to_have_text(label)
+        expect(nav.get_by_role("link", name=label)).to_have_attribute(
+            "aria-current", "page"
+        )
 
     def test_bar_navigates_between_routes(self, page, live_server, staff_user):
         login(page, live_server)
@@ -57,7 +59,7 @@ class TestIngestModeNav:
 
         nav = page.locator("#ingest-mode-nav")
         expect(nav).to_be_visible()
-        expect(nav.locator('a:text-is("Scan barcode")')).to_be_visible()
+        expect(nav.get_by_role("link", name="Scan barcode")).to_be_visible()
 
         # No horizontal overflow at phone width.
         overflow = page.evaluate(

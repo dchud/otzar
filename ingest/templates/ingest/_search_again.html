@@ -1,17 +1,19 @@
-{% comment %}A button that puts a scan's search to the catalogs again and
-shows what comes back in place of the scan's results.
+{% comment %}A button that puts a scan's search to the catalogs again, and
+shows its row with what comes back.
 
 Context:
-  scan  the ScanResult
+  scan       the ScanResult
+  came_from  the list its row is in
 {% endcomment %}
 {% if scan.scan_type == 'isbn' and scan.isbn %}
 <form hx-post="{% url 'isbn_lookup' %}"
-      hx-target="#scan-{{ scan.pk }}-results"
-      hx-swap="innerHTML"
+      hx-target="closest .scan"
+      hx-swap="outerHTML"
       hx-disabled-elt="find button[type='submit']">
   {% csrf_token %}
   <input type="hidden" name="isbn" value="{{ scan.isbn }}">
   <input type="hidden" name="scan_id" value="{{ scan.pk }}">
+  <input type="hidden" name="from" value="{{ came_from }}">
   <button type="submit"
           class="btn btn-secondary">
     Search again
@@ -20,12 +22,13 @@ Context:
 
 {% elif scan.ocr_output %}
 <form hx-post="{% url 'title_page_upload' %}"
-      hx-target="#scan-{{ scan.pk }}-results"
-      hx-swap="innerHTML"
+      hx-target="closest .scan"
+      hx-swap="outerHTML"
       hx-disabled-elt="find button[type='submit']">
   {% csrf_token %}
   <input type="hidden" name="action" value="search">
   <input type="hidden" name="scan_id" value="{{ scan.pk }}">
+  <input type="hidden" name="from" value="{{ came_from }}">
   <input type="hidden" name="title" value="{{ scan.ocr_output.title|default:'' }}">
   <input type="hidden" name="subtitle" value="{{ scan.ocr_output.subtitle|default:'' }}">
   <input type="hidden" name="author" value="{{ scan.ocr_output.author|default:'' }}">

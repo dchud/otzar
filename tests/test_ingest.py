@@ -192,7 +192,7 @@ class TestIngestModeNav:
         assert marker in body
         # The marked link is the one for this page, not another.
         segment = body[body.index(marker) : body.index(marker) + 400]
-        assert label in segment
+        assert label in strip_tags(f"<a {segment}")
 
     def test_nav_reaches_phone_mode_title_page(self, client_logged_in):
         """The bar is the phone's only navigation, so it must render

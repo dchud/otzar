@@ -143,10 +143,13 @@ class TestIsbnLookup:
         assert b"Test Book" in response.content
         assert b"Test Book (LC)" in response.content
         assert b"Test Book (DNB)" in response.content
-        assert b"NLI" in response.content
-        assert b"LC" in response.content
-        assert b"DNB" in response.content
-        assert b"Use" in response.content
+        for source in (
+            "National Library of Israel",
+            "Library of Congress",
+            "Deutsche Nationalbibliothek",
+        ):
+            assert source in response.content.decode()
+        assert b"Use this record" in response.content
         mock_lookup.assert_called_once_with("9781234567897")
 
     @patch("ingest.views.isbn_lookup")
@@ -162,7 +165,7 @@ class TestIsbnLookup:
             "/ingest/isbn-lookup/", {"isbn": "0000000000"}
         )
         assert response.status_code == 200
-        assert b"No records found" in response.content
+        assert b"No records for ISBN 0000000000" in response.content
 
     @pytest.mark.parametrize("phone", [True, False])
     @patch("ingest.views.isbn_lookup")
