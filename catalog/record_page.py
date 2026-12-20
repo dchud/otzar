@@ -15,7 +15,7 @@ from django.db.models import Count
 from django.urls import reverse
 
 from catalog.language_codes import language_name
-from catalog.models import Record, Series, SeriesVolume
+from catalog.models import Record, Series
 from catalog.relators import role_names
 from catalog.results import Selection
 
@@ -158,11 +158,21 @@ def description(record, sets):
 
 @dataclass
 class SetPosition:
-    """The record's place in a work issued in parts, and the others."""
+    """The record's place in a work issued in parts, and the others.
+
+    The place is "" for a volume whose number is not known. How many of
+    those the set has is all that can be set out of them, since nothing
+    says which comes first.
+    """
 
     series: Series
     volume: str
     volumes: list
+    unnumbered: int
+
+    @property
+    def has_others(self):
+        return bool(self.volumes) or self.unnumbered > 1
 
     @property
     def has_gaps(self):
@@ -176,18 +186,19 @@ def sets(record):
     skipped: the row survives so that the correction can be undone, but
     nobody completes such a line, so it has no volumes to set out.
     """
+    places = {
+        place.series_id: place.volume_number
+        for place in record.series_volumes.all()
+    }
     return [
         SetPosition(
-            series=position.series,
-            volume=position.volume_number,
-            volumes=list(
-                SeriesVolume.objects.filter(series=position.series)
-                .select_related("record")
-                .order_by("volume_number")
-            ),
+            series=series,
+            volume=places.get(series.pk, ""),
+            volumes=list(series.volumes.select_related("record")),
+            unnumbered=series.unnumbered().count(),
         )
-        for position in record.series_volumes.all()
-        if position.series.is_work_set
+        for series in record.series.all()
+        if series.is_work_set
     ]
 
 

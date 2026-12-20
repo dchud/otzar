@@ -172,6 +172,18 @@ def test_series_browse_shows_held_gap(client, sample_data):
 
 
 @pytest.mark.django_db
+def test_series_browse_counts_the_volumes_without_a_number(
+    client, sample_data
+):
+    for title in ("Index", "Glossary"):
+        Record.objects.create(title=title).series.add(sample_data["series"])
+    content = client.get("/browse/series/").content.decode()
+    assert "7 vols" in content
+    assert "5 held" in content
+    assert "2 gaps" in content
+
+
+@pytest.mark.django_db
 def test_series_browse_counts_a_publishers_series_by_record(client, db):
     """A publisher's line has no extent, so it reports members, not gaps."""
     series = Series.objects.create(

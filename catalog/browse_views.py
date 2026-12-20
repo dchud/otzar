@@ -2,7 +2,7 @@ import re
 from collections import defaultdict
 
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.shortcuts import render
 
 from catalog.models import Author, Location, Publisher, Record, Series, Subject
@@ -141,7 +141,8 @@ def series_browse(request):
     """List series, with the counts each kind can honestly report.
 
     A work-set reports how many volumes it holds and how many are
-    missing. A publisher's series reports how many records carry it and
+    missing, counting the volumes held whose number is not known. A
+    publisher's series reports how many records carry it and
     nothing else: it has no extent, so it can have no gaps.
     """
     series_qs = Series.objects.annotate(
@@ -153,6 +154,8 @@ def series_browse(request):
         gap_count=Count(
             "volumes", filter=Q(volumes__held=False), distinct=True
         ),
+        unnumbered_count=F("record_count")
+        - Count("volumes__record", distinct=True),
     ).order_by("title")
     page_obj = _paginate(request, series_qs)
     return render(

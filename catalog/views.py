@@ -1,10 +1,9 @@
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from catalog import record_page, results
-from catalog.models import Record, SeriesVolume
+from catalog.models import Record
 from catalog.search import remove_from_index
 
 
@@ -19,10 +18,7 @@ def record_detail(request, record_id, slug=None):
             "series",
             "external_identifiers",
             "title_page_images",
-            Prefetch(
-                "series_volumes",
-                queryset=SeriesVolume.objects.select_related("series"),
-            ),
+            "series_volumes",
         ).get(record_id=record_id)
     except Record.DoesNotExist:
         raise Http404("Record not found")

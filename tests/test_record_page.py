@@ -190,6 +190,27 @@ class TestSets:
         text = _text(client, volume)
         assert "Volumes 1 2 3 not held" in text
 
+    def test_the_volumes_without_a_number_are_counted(self, client, volume):
+        series = Series.objects.get()
+        unnumbered = _record("Index")
+        unnumbered.series.add(series)
+        _record("Glossary").series.add(series)
+        for record in (volume, unnumbered):
+            assert "3 not held 2 more without a number" in _text(
+                client, record
+            )
+
+    def test_a_set_of_one_without_a_number_has_no_volumes_to_set_out(
+        self, client
+    ):
+        record = _record()
+        record.series.add(
+            Series.objects.create(title="Shas", kind=Series.KIND_WORK)
+        )
+        text = _text(client, record)
+        assert "(Shas)" in text
+        assert "Volumes" not in text
+
     def test_a_set_is_named_once_when_the_record_is_in_both_ways(
         self, client, volume
     ):
