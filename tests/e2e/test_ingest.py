@@ -9,6 +9,7 @@ from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from sources.sru import SRUResult
+from tests.candidates import named, published_by
 from tests.e2e.conftest import add_new, login
 from tests.test_marc import DNB_SRU_XML, LC_SUBJECTS_SRU_XML
 
@@ -18,14 +19,14 @@ MOCK_ISBN_RESULT = {
         {
             "title": "The social life of information /",
             "title_romanized": None,
-            "author": "Brown, John Seely",
-            "author_alternate": None,
-            "publisher": "Harvard Business School Press,",
+            "authors": [named("Brown, John Seely"), named("Duguid, Paul")],
+            "publishers": [
+                published_by("Harvard Business School Press", "Boston")
+            ],
             "place": "Boston :",
             "date": "c2000.",
             "language": "eng",
             "isbn": "0875847625",
-            "additional_authors": [{"name": "Duguid, Paul,", "roles": []}],
             "subjects": ["Information society", "Information technology"],
             "lccn": "99049068",
             "oclc": "42475952",
@@ -47,14 +48,12 @@ MOCK_GERMAN_ISBN_RESULT = {
         {
             "title": "Der Zauberberg",
             "title_romanized": None,
-            "author": "Mann, Thomas",
-            "author_alternate": None,
-            "publisher": "S. Fischer,",
+            "authors": [named("Mann, Thomas")],
+            "publishers": [published_by("S. Fischer", "Berlin")],
             "place": "Berlin :",
             "date": "1924.",
             "language": "ger",
             "isbn": "9783100480323",
-            "additional_authors": [],
             "subjects": ["German fiction"],
             "lccn": None,
             "oclc": None,
@@ -341,11 +340,11 @@ class TestMarcParsingOnConfirmPage:
         self._look_up(page, live_server, "9780123456789")
 
         assert page.locator("ul.text-sm li").all_inner_texts() == [
-            "Jews -- Israel -- History.",
-            "Jews -- Social life and customs.",
-            "Judaism.",
+            "Jews -- Israel -- History",
+            "Jews -- Social life and customs",
+            "Judaism",
             "Jews",
-            "Passover -- Juvenile literature.",
+            "Passover -- Juvenile literature",
         ]
 
         page.click('button:text("Add to catalog")')

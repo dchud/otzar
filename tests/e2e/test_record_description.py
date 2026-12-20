@@ -9,8 +9,9 @@ from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
 from ingest.models import ScanResult
 from sources.marc import parse_record
+from tests.candidates import marc_record
 from tests.e2e.conftest import choose, login, search_results
-from tests.test_record_description import FIELDS, _marc
+from tests.test_record_description import FIELDS
 
 STATEMENT = "ירושלים : מוסד ביאליק, 1972"
 
@@ -24,7 +25,7 @@ class TestRecordDescription:
         scan = ScanResult.objects.create(
             scan_type="isbn",
             isbn="9780805200751",
-            candidate_records=[parse_record(_marc(*FIELDS))],
+            candidate_records=[parse_record(marc_record(*FIELDS))],
             scanned_by=staff_user,
         )
         login(page, live_server)

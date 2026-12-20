@@ -13,6 +13,7 @@ from ingest.ocr import (
     OCR_RESPONSE_SCHEMA,
     extract_metadata_from_image,
 )
+from tests.candidates import named, published_by
 from tests.scans import scan_with
 
 
@@ -913,9 +914,9 @@ class TestTitlePagePoll:
             records=[
                 {
                     "title": "Test Book",
-                    "author": "Some Author",
+                    "authors": [named("Some Author")],
                     "date": "1900",
-                    "publisher": "Some Press",
+                    "publishers": [published_by("Some Press", "Jerusalem")],
                     "place": "Jerusalem",
                     "isbn": "123",
                     "source_catalog": "NLI",

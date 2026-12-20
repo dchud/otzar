@@ -1,4 +1,4 @@
-{% load bidi language_names relators %}
+{% load bidi language_names %}
 {% if scans %}
 {% for scan in scans %}
 <div class="border border-line rounded-panel p-6 space-y-4"
@@ -53,20 +53,14 @@
         {% endif %}
 
         <div class="text-lg text-ink space-y-1">
-          {% if candidate.author %}
-          <p><span class="font-medium">Author:</span> {{ candidate.author|bdi }}
-            {% if candidate.author_alternate %}<span class="text-ink"> / {{ candidate.author_alternate|bdi }}</span>{% endif %}
-            {% if candidate.author_roles %}<span class="text-muted">({{ candidate.author_roles|role_names|bdi }})</span>{% endif %}
-          </p>
-          {% endif %}
-          {% if candidate.additional_authors %}
-          <p><span class="font-medium">Additional authors:</span> {% for added in candidate.additional_authors %}{{ added.name|bdi }}{% if added.roles %} <span class="text-muted">({{ added.roles|role_names|bdi }})</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+          {% if candidate.authors %}
+          <p><span class="font-medium">Author{{ candidate.authors|pluralize }}:</span> {% include "ingest/_names.html" with names=candidate.authors %}</p>
           {% endif %}
         </div>
 
         <div class="text-lg text-ink space-y-1">
-          {% if candidate.publisher %}
-          <p><span class="font-medium">Publisher:</span> {{ candidate.publisher|bdi }}
+          {% if candidate.publishers %}
+          <p><span class="font-medium">Publisher{{ candidate.publishers|pluralize }}:</span> {% for publisher in candidate.publishers %}{% if not forloop.first %}; {% endif %}{{ publisher.name|bdi }}{% endfor %}
             {% if candidate.place %} &mdash; {{ candidate.place|bdi }}{% endif %}
             {% if candidate.date %} ({{ candidate.date|bdi }}){% endif %}
           </p>

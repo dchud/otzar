@@ -1,0 +1,8 @@
+{% comment %}The people and bodies a candidate names, with what each did,
+in one line.
+
+Context:
+  names  the candidate's "authors"
+{% endcomment %}
+{% load bidi relators %}
+{% for person in names %}{% if not forloop.first %}; {% endif %}{{ person.name|bdi }}{% if person.name_romanized %} <span class="text-muted">/ {{ person.name_romanized|bdi }}</span>{% endif %}{% if person.roles %} <span class="text-muted">({{ person.roles|role_names|bdi }})</span>{% endif %}{% endfor %}

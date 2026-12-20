@@ -11,6 +11,7 @@ from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS, _is_long_pending
+from tests.candidates import named, published_by
 from tests.scans import confirm_url
 
 
@@ -36,16 +37,18 @@ def pending_isbn_scan(user):
         candidate_records=[
             {
                 "title": "The C Programming Language",
-                "author": "Kernighan, Brian W.",
+                "authors": [named("Kernighan, Brian W.")],
                 "date": "1988",
-                "publisher": "Prentice Hall",
+                "publishers": [
+                    published_by("Prentice Hall", "Englewood Cliffs, N.J.")
+                ],
                 "place": "Englewood Cliffs, N.J.",
                 "language": "eng",
                 "source_catalog": "LC",
             },
             {
                 "title": "The C Programming Language (2nd ed.)",
-                "author": "Kernighan, Brian W.",
+                "authors": [named("Kernighan, Brian W.")],
                 "date": "1988",
                 "source_catalog": "NLI",
             },
@@ -62,7 +65,7 @@ def pending_ocr_scan(user):
         candidate_records=[
             {
                 "title": "Sample Book",
-                "author": "Author Name",
+                "authors": [named("Author Name")],
                 "date": "2020",
                 "source_catalog": "NLI",
             }
@@ -81,12 +84,11 @@ def rich_scan(user):
             {
                 "title": "Biblia Hebraica Stuttgartensia",
                 "title_romanized": "Torah, Neviim u-Khetuvim",
-                "author": "Elliger, Karl",
-                "additional_authors": [
-                    {"name": "Rudolph, Wilhelm", "roles": []}
-                ],
+                "authors": [named("Elliger, Karl"), named("Rudolph, Wilhelm")],
                 "date": "1994-2003",
-                "publisher": "Deutsche Bibelgesellschaft",
+                "publishers": [
+                    published_by("Deutsche Bibelgesellschaft", "Stuttgart")
+                ],
                 "place": "Stuttgart",
                 "language": "ger",
                 "series_title": "Biblia Hebraica",

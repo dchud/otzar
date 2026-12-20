@@ -328,6 +328,7 @@ OTHER_TERMS = {
     "arranger of music": "arr",
     "comp": "com",
     "ed": "edt",
+    "corporate author": "aut",
     "honouree": "hnr",
     "ill": "ill",
     "illus": "ill",
@@ -337,6 +338,7 @@ OTHER_TERMS = {
     "joint editor": "edt",
     "tr": "trl",
     "current owner": "own",
+    "sponsoring body": "spn",
     # Hebrew
     "מחבר": "aut",
     "עורך": "edt",
@@ -364,17 +366,24 @@ OTHER_TERMS = {
     "מחבר תוכן טקסטואלי נוסף": "wst",
     "בעלים נוכחיים": "own",
     "בעלים קודמים": "fmo",
+    "מפקיד": "dpt",
+    "גוף מנפיק": "isb",
+    "מעניק חסות": "spn",
     # Yiddish
     "שרײַבער": "aut",
     # Russian
     "автор": "aut",
     "переводчик": "trl",
     "иллюстратор": "ill",
+    "издающая организация": "isb",
+    "музыкант-исполнитель": "mus",
+    "певец": "sng",
     # German, which the DNB gives beside the code for "other"
     "Interviewer": "ivr",
     "Interviewter": "ive",
     "Korrespondenzpartner": "crp",
     "Sonstige": "oth",
+    "Zusammenstellender": "com",
 }
 
 # The roles most books need, with what each means, in the order a person
@@ -410,9 +419,11 @@ EVERYDAY_WORDS = {
     "win": ("introduced",),
 }
 
-# Who holds or held a library's copy. Catalogs list them among the
-# names on a record, but they had no part in the book.
-OWNERS = frozenset({"own", "fmo"})
+# Who holds or held a library's copy, or placed it there. Catalogs list
+# them among the names on a record, but they had no part in the book.
+OWNERS = frozenset({"own", "fmo", "dnr", "dpt"})
+
+PUBLISHER = "pbl"
 
 # "Other": there is a role and the code does not say what it is.
 UNSPECIFIED = "oth"

@@ -16,6 +16,7 @@ romanized forms sitting side by side better than a character ratio
 over the whole string would.
 """
 
+import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -277,18 +278,25 @@ def _title_forms(record: dict) -> list[str]:
     return forms
 
 
+_NUMBER_RE = re.compile(r"\d+")
+
+
 def _author_forms(record: dict) -> list[str | None]:
     """Every name the record offers, main entry and added entries alike.
 
     The name on the title page is often the translator's or editor's,
-    which the catalog holds in a 700; and where the 700s carry no role,
-    the statement of responsibility is the transcription of the page
-    itself, so it is compared too.
+    which the catalog holds in an added entry; and where those carry no
+    role, the statement of responsibility is the transcription of the
+    page itself, so it is compared too.
     """
+    names = [
+        form
+        for name in record.get("authors") or []
+        for form in (name["name"], name["name_romanized"])
+    ]
     return [
-        record.get("author"),
-        record.get("author_alternate"),
-        *(name["name"] for name in record.get("additional_authors") or []),
+        # Without the years of birth and death, which no title page gives.
+        *(_NUMBER_RE.sub(" ", name) for name in names),
         record.get("statement_of_responsibility"),
     ]
 
@@ -355,7 +363,10 @@ def score_candidate(metadata: dict, record: dict) -> Match:
         "date": _date_agreement(metadata.get("date"), record.get("date")),
         "publisher": _agreement(
             [normalize_publisher(metadata.get("publisher"))],
-            [normalize_publisher(record.get("publisher"))],
+            [
+                normalize_publisher(publisher["name"])
+                for publisher in record.get("publishers") or []
+            ],
             _PUBLISHER_NOISE,
         ),
         "place": _agreement([metadata.get("place")], [record.get("place")]),

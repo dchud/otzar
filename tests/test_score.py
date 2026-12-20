@@ -32,6 +32,7 @@ from sources.score import (
     score_candidate,
 )
 from tests import test_marc as marc_fixtures
+from tests.candidates import named, published_by
 from tests.scans import scan_with
 
 
@@ -281,6 +282,11 @@ class TestAuthor:
         match = score_candidate({"author": "משה בן מימון"}, nli_record)
         assert _verdicts(match)["author"].verdict == DISAGREED
 
+    def test_dates_in_the_heading_do_not_count_against_it(self):
+        record = {"authors": [named("הורוויץ, יצחק, 1765-1840")]}
+        match = score_candidate({"author": "יצחק סג״ל איש הורוויץ"}, record)
+        assert _verdicts(match)["author"].verdict == AGREED
+
     def test_no_author_on_record_is_not_compared(self):
         record = parse_record(
             marc_fixtures._record_with_245(
@@ -304,6 +310,11 @@ class TestPublisherAndPlace:
     def test_hebrew_generic_publishing_words_ignored(self, nli_record):
         # 260$b is "דפוס א.ז. וו. סאלאט": a printing house.
         match = score_candidate({"publisher": "בדפוס סאלאט"}, nli_record)
+        assert _verdicts(match)["publisher"].verdict == AGREED
+
+    def test_any_of_several_publishers_can_agree(self):
+        record = {"publishers": [published_by("Koren"), published_by("Toby")]}
+        match = score_candidate({"publisher": "Toby Press"}, record)
         assert _verdicts(match)["publisher"].verdict == AGREED
 
     def test_publisher_in_a_different_script_is_not_compared(self, lc_record):
@@ -471,9 +482,8 @@ class TestScore:
         record = {
             "title": "איש ההלכה",
             "title_romanized": None,
-            "author": None,
-            "additional_authors": [],
-            "publisher": None,
+            "authors": [],
+            "publishers": [],
             "place": None,
             "date": None,
         }

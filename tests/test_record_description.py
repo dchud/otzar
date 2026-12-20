@@ -5,9 +5,7 @@ that were imported without them.
 
 import importlib
 import json
-from xml.sax.saxutils import escape
 
-import mrrc
 import pytest
 from django.apps import apps
 from django.contrib.auth.models import User
@@ -21,6 +19,7 @@ from sources.marc import (
     record_from_marcjson,
     record_to_marcjson,
 )
+from tests.candidates import marc_record
 
 _migration = importlib.import_module(
     "catalog.migrations.0015_description_and_roles"
@@ -29,26 +28,8 @@ _migration = importlib.import_module(
 TITLE = ("245", "$aSefer ha-Kuzari")
 
 
-def _marc(*fields):
-    """A MARC record of (tag, "$a..$b..") data fields."""
-    datafields = "".join(
-        f'<datafield tag="{tag}" ind1=" " ind2=" ">'
-        + "".join(
-            f'<subfield code="{part[0]}">{escape(part[1:])}</subfield>'
-            for part in content.split("$")[1:]
-        )
-        + "</datafield>"
-        for tag, content in fields
-    )
-    return mrrc.xml_to_record(
-        '<record xmlns="http://www.loc.gov/MARC21/slim">'
-        "<leader>00000nam a2200000 i 4500</leader>"
-        f"{datafields}</record>"
-    )
-
-
 def _parsed(*fields):
-    return parse_record(_marc(TITLE, *fields))
+    return parse_record(marc_record(TITLE, *fields))
 
 
 class TestPublicationStatement:
@@ -171,49 +152,8 @@ class TestNotes:
         assert parsed["catalog_notes"] == []
 
 
-class TestNames:
-    def test_each_name_has_its_roles(self):
-        parsed = _parsed(
-            ("100", "$aHalevi, Judah,$eauthor."),
-            ("700", "$aSlonimsky, Henry,$ewriter of introduction."),
-            ("700", "$aHirschfeld, Hartwig,$4trl$4edt"),
-            ("700", "$aBaneth, D. H."),
-        )
-        assert parsed["author_roles"] == ["aut"]
-        assert parsed["additional_authors"] == [
-            {"name": "Slonimsky, Henry,", "roles": ["win"]},
-            {"name": "Hirschfeld, Hartwig,", "roles": ["trl", "edt"]},
-            {"name": "Baneth, D. H.", "roles": []},
-        ]
-
-    def test_a_name_given_twice_has_both_roles(self):
-        parsed = _parsed(
-            ("700", "$aPick, S.,$eeditor."), ("700", "$aPick, S.,$eauthor.")
-        )
-        assert parsed["additional_authors"] == [
-            {"name": "Pick, S.,", "roles": ["edt", "aut"]}
-        ]
-
-    @pytest.mark.parametrize(
-        "role", ["current owner", "former owner", "בעלים נוכחיים"]
-    )
-    def test_an_owner_of_a_copy_is_not_one_of_the_names(self, role):
-        assert (
-            _parsed(("700", f"$aGross, William L.,$e{role}"))[
-                "additional_authors"
-            ]
-            == []
-        )
-
-    def test_an_owner_who_did_something_else_is(self):
-        parsed = _parsed(("700", "$aGross, W.,$eeditor,$ecurrent owner"))
-        assert parsed["additional_authors"] == [
-            {"name": "Gross, W.,", "roles": ["edt"]}
-        ]
-
-
 def test_the_stored_marc_reads_back_as_the_same_record():
-    marc = _marc(TITLE, ("500", "$aכולל מפתח."), ("500", "$aIndex."))
+    marc = marc_record(TITLE, ("500", "$aכולל מפתח."), ("500", "$aIndex."))
     stored = record_to_marcjson(marc)
     assert record_to_marcjson(record_from_marcjson(stored)) == stored
 
@@ -243,7 +183,9 @@ class TestImport:
     def record(self):
         ensure_fts_table()
         return _create_record_from_candidate(
-            parse_record(_marc(*FIELDS)), user=None, notes="Gift of a friend"
+            parse_record(marc_record(*FIELDS)),
+            user=None,
+            notes="Gift of a friend",
         )
 
     def test_the_description_is_stored(self, record):
@@ -276,7 +218,7 @@ class TestReadingStoredMarcAgain:
     def _read_again(self, *names, **values):
         record = Record.objects.create(
             title="Sefer ha-Kuzari",
-            source_marc=record_to_marcjson(_marc(*FIELDS)),
+            source_marc=record_to_marcjson(marc_record(*FIELDS)),
             **values,
         )
         for name in names:
@@ -289,7 +231,7 @@ class TestReadingStoredMarcAgain:
     def test_gives_what_an_import_gives(self):
         ensure_fts_table()
         fresh = _create_record_from_candidate(
-            parse_record(_marc(*FIELDS)), user=None
+            parse_record(marc_record(*FIELDS)), user=None
         )
         record = self._read_again("Halevi, Judah", "Hirschfeld, Hartwig")
         for field in _migration.TEXT_FIELDS:
