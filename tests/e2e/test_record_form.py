@@ -48,7 +48,7 @@ class TestRecordForm:
         for text in ("Halevi, Judah", "Jewish philosophy", "Hebrew"):
             expect(article.get_by_text(text).first).to_be_visible()
         expect(
-            article.get_by_role("listitem").filter(has_text="Hirschfeld")
+            article.get_by_role("definition").filter(has_text="Hirschfeld")
         ).to_contain_text("translator")
 
         for query in ("Hirschfeld", "philosophy"):

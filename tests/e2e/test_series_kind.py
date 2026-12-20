@@ -81,7 +81,7 @@ def record_url(live_server, record):
 
 @pytest.mark.django_db(transaction=True)
 class TestConfirmingAPublishersSeries:
-    def test_the_record_says_where_it_was_published_not_which_volume(
+    def test_the_record_names_the_series_and_no_volumes(
         self, page, live_server, artscroll_scan
     ):
         login(page, live_server)
@@ -90,10 +90,10 @@ class TestConfirmingAPublishersSeries:
         record = Record.objects.get(title="Bereshit")
         page.goto(record_url(live_server, record))
 
-        expect(page.get_by_text("Published in")).to_be_visible()
         expect(
             page.get_by_role("link", name="ArtScroll series")
         ).to_be_visible()
+        expect(page.get_by_text("Volumes", exact=True)).to_have_count(0)
 
     def test_the_series_page_offers_nothing_to_complete(
         self, page, live_server, artscroll_scan

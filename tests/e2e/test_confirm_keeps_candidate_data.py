@@ -140,9 +140,7 @@ class TestReviewPageConfirm:
         page.wait_for_url("**/catalog/**", timeout=10000)
 
         article = page.locator("article")
-        expect(article).to_contain_text("Series")
-        expect(article).to_contain_text("Perush Rashi ʻal ha-Torah")
-        expect(article).to_contain_text("vol. 2")
+        expect(article).to_contain_text("(Perush Rashi ʻal ha-Torah ; 2)")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -172,8 +170,7 @@ class TestSecondVolumeJoinsTheSet:
         page.goto(record_url(live_server, second))
 
         article = page.locator("article")
-        expect(article).to_contain_text("Perush Rashi ʻal ha-Torah")
-        expect(article).to_contain_text("vol. 3")
+        expect(article).to_contain_text("(Perush Rashi ʻal ha-Torah ; 3)")
 
         # The chip for the volume this record is not: it is a link
         # because the set already holds that one.
@@ -204,4 +201,7 @@ class TestCandidateWithoutSeries:
 
         article = page.locator("article")
         expect(article).to_contain_text("Halakhic man")
-        expect(article).not_to_contain_text("Series")
+        expect(
+            article.get_by_role("definition").filter(has_text="2007")
+        ).to_have_text("2007. — In English.")
+        expect(article.get_by_text("Volumes")).to_have_count(0)

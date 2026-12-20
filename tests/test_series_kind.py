@@ -414,10 +414,10 @@ class TestARefiledSeriesOnTheRecordPage:
         content = client_logged_in.get(url).content.decode()
 
         # The volume is a value of its own, isolated in a <bdi>.
-        assert "vol. 3" in strip_tags(content)
-        assert "Published in" not in content
+        assert "Talmud Bavli ; 3" in strip_tags(content)
+        assert "Volumes of Talmud Bavli" in content
 
-    def test_refiling_it_moves_the_series_to_the_publication_facts(
+    def test_refiling_it_keeps_the_series_and_drops_the_position(
         self, client_logged_in, placed_record
     ):
         series = Series.objects.get()
@@ -428,6 +428,7 @@ class TestARefiledSeriesOnTheRecordPage:
         url = f"/catalog/{placed_record.record_id}/{placed_record.slug}/"
         content = client_logged_in.get(url).content.decode()
 
-        assert "Published in" in content
-        assert "vol. 3" not in content
+        assert "Talmud Bavli" in content
+        assert "Talmud Bavli ; 3" not in strip_tags(content)
+        assert "Volumes of" not in content
         assert SeriesVolume.objects.count() == 1

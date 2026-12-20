@@ -44,15 +44,15 @@ class TestRecordDescription:
             STATEMENT,
         ):
             expect(
-                article.get_by_role("paragraph").filter(has_text=text)
+                article.get_by_role("definition").filter(has_text=text)
             ).to_be_visible()
         expect(
-            article.get_by_role("paragraph").filter(
+            article.get_by_role("definition").filter(
                 has_text="Translated from the Arabic."
             )
         ).to_be_visible()
         expect(
-            article.get_by_role("listitem").filter(has_text="Hirschfeld")
+            article.get_by_role("definition").filter(has_text="Hirschfeld")
         ).to_contain_text("translator")
         expect(
             article.get_by_role("link", name="Gross, William L.")
@@ -106,13 +106,13 @@ class TestRecordDescription:
             STATEMENT,
         ):
             expect(
-                article.get_by_role("paragraph").filter(has_text=text)
+                article.get_by_role("definition").filter(has_text=text)
             ).to_be_visible()
         expect(
             article.get_by_text("Translated from the Arabic.")
         ).to_be_visible()
         expect(
-            article.get_by_role("listitem").filter(has_text="Hirschfeld")
+            article.get_by_role("definition").filter(has_text="Hirschfeld")
         ).to_contain_text("translator, editor")
 
     def test_a_role_can_be_given_in_the_admin(
@@ -134,5 +134,5 @@ class TestRecordDescription:
 
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")
         expect(
-            page.get_by_role("listitem").filter(has_text="Baneth")
+            page.get_by_role("definition").filter(has_text="Baneth")
         ).to_contain_text("editor, translator")

@@ -29,8 +29,8 @@ upgrade one, is in `static/vendor/SOURCES.md`.
 
 | Class       | Size / line height | For                                              |
 |-------------|--------------------|--------------------------------------------------|
-| `text-2xl`  | 24 / 32 px         | The page heading; the title on a record page     |
-| `text-xl`   | 20 / 28 px         | The title of the record a screen is about, below the page heading |
+| `text-2xl`  | 24 / 32 px         | The page heading; the title on a record page, from md up |
+| `text-xl`   | 20 / 28 px         | The title of the record a screen is about, below the page heading; the title on a record page on a phone |
 | `text-lg`   | 18 / 28 px         | Section headings                                 |
 | `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone; a title in a row of results |
 | `text-sm`   | 14 / 20 px         | Interface text: navigation, buttons, lists, tables, field labels |
@@ -45,9 +45,8 @@ the page into any field set smaller than 16px when it takes focus.
 - `font-medium` (500): buttons, labels, a name that leads a line.
 - `font-semibold` (600): headings, and `<b>` and `<strong>`.
 
-A section label on the record page is `text-sm font-semibold uppercase
-tracking-wide text-muted`. Column headings in a table use the same pattern
-at `text-xs`.
+Column headings in a table are `text-xs font-semibold uppercase
+tracking-wide text-muted`.
 
 ## Spacing
 
@@ -175,7 +174,12 @@ after them, so a template can still give one a width or a margin.
 | Facet value | `facet-value`, with `facet-check`, `facet-label`, `facet-count` and `facet-bar` | A link that adds a value to the search or, carrying `aria-current`, takes it out. The bar is the count against the largest in its group, in the accent |
 | Chip | `chips` holding `chip`, or `chip-chosen` | A short link set as a pill: a browse list on the catalog's front page, or a chosen filter that the link removes |
 | Result row | `result`, with `result-title`, `result-subtitle`, `result-line` and `result-meta` | One record in the results, as a single link: its title, subtitle, romanized title and byline in full, then its year, language and shelf; from md up those three sit in a column of one width at the row's end |
-| Record preview | `preview`, with `preview-shelf` and `preview-fields` | The picked record beside the results; where the record came from is its last field |
+| Record preview | `preview`, with `preview-fields` | The picked record beside the results; where the record came from is its last field |
+| Shelf     | `shelf-box` | Where a copy stands, in the preview and on the record page: `catalog/templates/catalog/_shelf.html` |
+| Record page | `record-page` holding `record-bar` and `record-columns`, which holds `record-card`, `record-copy` and `record-related` | The edition, this copy, and what else the catalog has. From 64rem up the copy stands beside the other two; below that they are one column |
+| Record card | `record-card`, with `record-description`, `record-subjects`, `record-numbers` and `record-source` | The edition, set out like a catalog card: edition, imprint, extent, series and language run on in one paragraph in ISBD order, and subjects are numbered in line. A part that its place and form make plain has no visible label, only a name for a screen reader; a number keeps its label |
+| Folded text | `folded-text`, `folded-rest` | A long summary or note cut to its first five lines, and the rest of a long run of numbers, each with a button that opens it. Without scripting nothing is folded |
+| Volume    | `volume`, or with `volume-missing` | One volume of a set: a link to it, filled with the accent when it is the one on the page, dashed when it is not held |
 
 Other components are patterns of utilities, each kept in one template or
 partial:
@@ -187,7 +191,7 @@ partial:
 | Page heading | each page | `h1` in `text-2xl font-semibold` |
 | Link | each page | `text-link hover:underline` inside content; the main navigation uses `nav-link` and `nav-bar-link` |
 | List of entries | the browse pages | `divide-y divide-line`, a title in `font-medium` and its details in `text-sm text-muted` |
-| Record fields | `catalog/templates/catalog/record_detail.html` | A section label above each group of values |
+| Related records | `catalog/templates/catalog/_related.html` | A few other records under what they share with this one, with a link to all of them in search |
 | Pagination | `catalog/templates/catalog/browse/_pagination.html` | |
 | Tabs | `ingest/templates/ingest/_ingest_nav.html` | The current tab is `ink` over an accent underline |
 | Table | the candidate list and the review queue | Column headings in `text-xs uppercase text-muted`; rows divided by `line`, with `hover` under the pointer |

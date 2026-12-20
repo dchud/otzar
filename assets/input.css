@@ -880,17 +880,6 @@
     gap: calc(var(--spacing) * 1);
   }
 
-  .preview-shelf {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--spacing) * 2.5);
-    margin-block: calc(var(--spacing) * 2.5);
-    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
-    border-radius: var(--radius-control);
-    background-color: var(--color-subtle);
-  }
-
   .preview-fields {
     display: grid;
     grid-template-columns: 6rem minmax(0, 1fr);
@@ -908,5 +897,268 @@
 
   .preview-fields > dt {
     color: var(--color-muted);
+  }
+
+  /* Where a copy stands: the pin and the shelf, in the preview and on
+     the record's page. */
+  .shelf-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2.5);
+    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+    border-radius: var(--radius-control);
+    background-color: var(--color-subtle);
+  }
+
+  /* A record's page. The edition is set out like a catalog card, with
+     what else the catalog has under it and this copy beside it. Below
+     64rem the three are one column: the card, the copy, the rest. */
+  .record-page {
+    min-height: 70vh;
+    background-color: var(--color-surface);
+  }
+
+  .record-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 1) calc(var(--spacing) * 4);
+    border-bottom: 1px solid var(--color-line);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  /* On a phone the bar's buttons go without their boxes, which keeps
+     the way back, the place in the list and the actions on one row. */
+  @media (width < 40rem) {
+    .record-bar {
+      padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 1);
+    }
+
+    .record-bar-action {
+      min-width: 44px;
+      padding-inline: calc(var(--spacing) * 2);
+      border-color: transparent;
+    }
+  }
+
+  .record-bar-link {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    min-height: 44px;
+  }
+
+  .record-bar-link:hover {
+    text-decoration: underline;
+  }
+
+  .record-bar-step {
+    justify-content: center;
+    min-width: 44px;
+    border-radius: var(--radius-control);
+  }
+
+  .record-bar-step:hover {
+    background-color: var(--color-hover);
+  }
+
+  .record-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-card,
+  .record-copy,
+  .record-related {
+    min-width: 0;
+    padding: calc(var(--spacing) * 4);
+  }
+
+  .record-card {
+    display: grid;
+    gap: calc(var(--spacing) * 3);
+  }
+
+  .record-copy,
+  .record-related {
+    border-top: 1px solid var(--color-line);
+  }
+
+  .record-copy {
+    display: grid;
+    gap: calc(var(--spacing) * 2.5);
+    align-content: start;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .record-related > h2 {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+
+  .record-related-lists {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: calc(var(--spacing) * 4) calc(var(--spacing) * 8);
+  }
+
+  /* The card's paragraphs, close together. Long values break rather
+     than push the page wide. */
+  .record-description {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--spacing) * 2.5);
+    overflow-wrap: anywhere;
+  }
+
+  /* Long text cut to its first lines, and the rest of a long run of
+     numbers, each with a button that opens it. The buttons need
+     scripting, so without it nothing is folded. */
+  @media (scripting: enabled) {
+    .folded-text {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 5;
+    }
+
+    .folded-rest {
+      display: none;
+    }
+  }
+
+  /* Numbered in line, as the headings at the foot of a card are. */
+  .record-subjects > a {
+    margin-inline-end: calc(var(--spacing) * 2);
+  }
+
+  .record-numbers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--spacing) * 0.5) calc(var(--spacing) * 5);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .record-source > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .record-source > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .record-source[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  /* The marks a copy carries, each labelled in line. */
+  .record-marks {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  }
+
+  .record-marks > dt {
+    color: var(--color-muted);
+  }
+
+  /* As wide as its text, so a short Hebrew mark starts beside its
+     label and not at the far side of the page. */
+  .record-marks > dd {
+    justify-self: start;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  /* One volume of a set: the one on the page filled in, the others
+     links, one that is not held dashed. */
+  .volume {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0 calc(var(--spacing) * 2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  a.volume {
+    color: var(--color-link);
+  }
+
+  a.volume:hover {
+    background-color: var(--color-hover);
+  }
+
+  .volume[aria-current] {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .volume-missing {
+    border: 1px dashed var(--color-warning-line);
+    color: var(--color-warning);
+  }
+
+  @media (width >= 48rem) {
+    .volume {
+      min-width: 2rem;
+      min-height: 1.75rem;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .record-page {
+      background-color: var(--color-canvas);
+    }
+
+    .record-bar {
+      max-width: 80rem;
+      margin-inline: auto;
+      padding-inline: calc(var(--spacing) * 8);
+      border-bottom: 0;
+    }
+
+    .record-columns {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+      grid-template-rows: auto 1fr;
+      gap: calc(var(--spacing) * 5);
+      align-items: start;
+      max-width: 80rem;
+      margin-inline: auto;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 8)
+        calc(var(--spacing) * 10);
+    }
+
+    .record-card,
+    .record-copy,
+    .record-related {
+      padding: calc(var(--spacing) * 5) calc(var(--spacing) * 6);
+      border: 1px solid var(--color-line);
+      border-radius: var(--radius-panel);
+      background-color: var(--color-surface);
+    }
+
+    .record-copy {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+      padding-inline: calc(var(--spacing) * 5);
+    }
   }
 }
