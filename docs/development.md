@@ -120,8 +120,8 @@ and VIAF authority lookups, MARC record parsing, and the search cascade engine.
 
 Key files:
 
-- `sources/sru.py` -- SRU client with pre-configured instances for NLI, LC,
-  DNB, and VIAF
+- `sources/catalogs.py` -- the table of catalogs, and how each is asked
+- `sources/sru.py` -- SRU client
 - `sources/cache.py` -- cache of SRU responses
 - `sources/viaf.py` -- VIAF authority search and enrichment
 - `sources/marc.py` -- MARCXML parsing into structured bibliographic dicts
@@ -171,10 +171,11 @@ Data flows through the system in this sequence:
 
 3. **External catalog search** -- The `sources/cascade.py` module takes
    metadata (from OCR, ISBN, or manual input) and queries external catalogs.
-   For ISBN lookups, it queries NLI, LC and DNB directly. For metadata-based
-   searches, it runs a cascade of progressively broader CQL queries against
-   NLI and LC, stopping at the first one that returns results. NLI uses
-   `alma.*` indexes; LC uses `dc.*` indexes.
+   For ISBN lookups, it queries NLI, LC and DNB directly, and three more
+   catalogs when those have nothing. For metadata-based searches, it runs a
+   cascade of progressively broader CQL queries against NLI and LC, stopping
+   at the first one that returns results. What each catalog is asked is in
+   `sources/catalogs.py`.
 
 4. **MARC parsing** -- SRU responses contain MARCXML records. `sources/marc.py`
    extracts them from the SRU envelope using `mrrc` (a MARC record library),
@@ -214,9 +215,10 @@ All models live in `catalog/models.py` except `ScanResult`, `APIUsageLog` and
 The central model. Holds a unique `record_id` (auto-generated with a
 configurable prefix), title (with optional romanized form), subtitle,
 publication date (both integer for sorting and display string), place of
-publication, language, source catalog (NLI, LC or DNB), and the original MARC
-data as JSON in `source_marc`. Linked to a creating user. Has M2M relationships
-to Author, Subject, Publisher, and Location.
+publication, language, source catalog (a code from `sources/catalogs.py`, such
+as NLI), and the original MARC data as JSON in `source_marc`. Linked to a
+creating user. Has M2M relationships to Author, Subject, Publisher, and
+Location.
 
 ### OtherSource
 
@@ -296,6 +298,29 @@ in.
 
 ## External source integration
 
+### The catalogs
+
+`sources/catalogs.py` holds one `Catalog` entry for each library's catalog,
+with everything that differs from one to the next: its address, SRU version
+and record format, its ISBN index, and the steps of its title search. The
+search, the choices on the models and the names on the pages all read it.
+
+| Code | Catalog | Title page | ISBN |
+|---|---|---|---|
+| `NLI` | National Library of Israel | yes | first |
+| `LC` | Library of Congress | yes | first |
+| `DNB` | Deutsche Nationalbibliothek | no | first |
+| `K10PLUS` | K10plus union catalog | no | last resort |
+| `PENN` | University of Pennsylvania Libraries | no | last resort |
+| `UMN` | University of Minnesota Libraries | no | last resort |
+
+A catalog marked `last_resort` is asked for an ISBN only when none of the
+others has it. To add a catalog that answers SRU with MARC 21, add its entry;
+no migration is needed. A code is stored with every record that came from the
+catalog, so it does not change.
+
+`in_use()` is the one place that says which catalogs are asked.
+
 ### SRU client
 
 `sources/sru.py` provides `SRUClient`, a dataclass-based HTTP client for SRU
@@ -304,15 +329,9 @@ those to one catalog a second apart (`SRU_REQUEST_DELAY`) to be polite to
 external servers. Different catalogs are asked at the same time, by `at_once()`
 in `sources/cascade.py`.
 
-Four pre-configured client instances are available:
-
-- `nli_client` -- National Library of Israel (Alma SRU, version 1.2)
-- `lc_client` -- Library of Congress (version 1.1)
-- `dnb_client` -- Deutsche Nationalbibliothek (version 1.1)
-- `viaf_client` -- VIAF (version 1.1)
-
-Endpoint URLs are configurable via environment variables (`SRU_NLI_URL`,
-`SRU_LC_URL`, `SRU_DNB_URL`, `SRU_VIAF_URL`).
+`client_for()` gives the client for a catalog in the table. `SRU_<code>_URL`
+in the environment, such as `SRU_NLI_URL`, stands in for its address.
+`SRU_VIAF_URL` does the same for VIAF.
 
 `cql_value()` turns a value into a quoted CQL string. Every value that goes
 into a query passes through it. The characters CQL treats specially (`"`,
@@ -345,23 +364,23 @@ a minimum threshold.
 
 ### Search cascade
 
-`sources/cascade.py` defines data-driven cascades of CQL queries for NLI and
-LC. `NLI_CASCADE` has 7 steps (from most specific -- title+publisher+date -- to
-broadest -- title only). `LC_CASCADE` has 4 steps: the romanized title with the
-date, the title with the date, then each title alone.
+`title_search()` in `sources/cascade.py` asks every catalog that has
+`title_steps`. Those steps are CQL queries, the narrowest first. NLI has 7,
+from title, publisher and date to the title alone. LC has 4: the romanized
+title with the date, the title with the date, then each title alone.
 
 `run_cascade()` iterates through steps, formats CQL templates with available
 metadata, skips steps where required fields are missing, and stops at the first
 step that returns parsed MARC records. It goes on after a query the catalog
 refuses and stops when the catalog cannot be reached. The `CascadeResult` has
 `error` set when no step found a record and at least one query failed.
-Convenience functions `search_nli()` and `search_lc()` wrap this.
 
 A publisher is asked for by the words that catalogs agree on
 (`publisher_words()`), and a Hebrew year as either of two Gregorian ones. NLI
 refuses a query that goes on after two years, so a date is last in its
-template. For a volume of the Talmud, `search_nli()` also looks for its set by
-title and publisher, and lists that search in the result's `also`.
+template. For a volume of the Talmud, a catalog with `set_steps`, which NLI
+has, is also searched for its set by title and publisher, and that search is
+listed in the result's `also`.
 
 A query asks for 50 records, in whatever order the catalog has them.
 `rank_candidates()` in `sources/score.py` then orders them by how well they
@@ -370,10 +389,10 @@ the one on the page when the words they share come first in both; words that
 follow do not matter. That puts a book before the books about it.
 
 The LC server reads ASCII only. A query in Hebrew script returns unrelated
-records, and a letter with a diacritic matches nothing. `search_lc()` sends
-each title in plain Latin letters ("hakshev" for "Haḳshev") and leaves out a
-title that has letters of another script. A Hebrew book is found there by its
-romanized title.
+records, and a letter with a diacritic matches nothing. Its entry is marked
+`latin_only`, so each title is sent in plain Latin letters ("hakshev" for
+"Haḳshev"), and one with letters of another script is left out. A Hebrew book
+is found there by its romanized title.
 
 ### Response caching
 
@@ -384,10 +403,11 @@ request, a response that is not SRU, and one with a diagnostic are not kept.
 
 ### ISBN lookup
 
-`isbn_lookup()` in `sources/cascade.py` queries NLI (`alma.isbn`), LC
-(`bath.isbn`) and DNB (`dnb.num`) for a given ISBN. It returns a
-`CascadeResult` for each catalog, keyed by its code, so that one catalog
-failing does not lose what the others found.
+`isbn_lookup()` in `sources/cascade.py` queries NLI, LC and DNB at the same
+time, each by the `isbn_index` in its entry. When none of them has the book, it
+queries the catalogs of last resort. It returns a `CascadeResult` for each
+catalog asked, keyed by its code, so that one catalog failing does not lose
+what the others found.
 
 The view removes hyphens and spaces from the number, and rejects one with the
 wrong length or check digit, before it calls `isbn_lookup()`.

@@ -21,6 +21,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import get_text_list
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -69,7 +70,8 @@ from ingest.series_workflow import (
 )
 from ingest.suggestions import KINDS, suggest
 from otzar.staff import is_phone_session
-from sources.cascade import at_once, isbn_lookup, search_lc, search_nli
+from sources.cascade import isbn_lookup, title_search
+from sources.catalogs import searched_by_title
 from sources.covers import fetch_cover
 from sources.normalize import in_gregorian
 from sources.score import rank_candidates, score_candidate
@@ -743,12 +745,7 @@ def title_page_upload(request):
         metadata = {
             field: request.POST.get(field, "").strip() for field in OCR_FIELDS
         }
-        answers = at_once(
-            {
-                "NLI": lambda: search_nli(metadata),
-                "LC": lambda: search_lc(metadata),
-            }
-        )
+        answers = title_search(metadata)
         candidates, scan.unanswered = _found(scan, answers)
         # cascade_info carries which step matched (or didn't) for each
         # catalog, so the template can tell a precise match from a
@@ -905,15 +902,8 @@ def run_ocr(request, scan_id):
             # success overwrites them. The metadata form is shown
             # again with the prior reading, plus a notice about this
             # attempt.
-            return render(
-                request,
-                "ingest/_ocr_results.html",
-                {
-                    "metadata": scan.ocr_output,
-                    "scan": scan,
-                    "ocr_failed": True,
-                    "problem": problem,
-                },
+            return _details_read(
+                request, scan, ocr_failed=True, problem=problem
             )
         # Never had a reading to protect. Reset to awaiting state so
         # the card in the poll pane keeps its Run OCR button. The
@@ -933,10 +923,22 @@ def run_ocr(request, scan_id):
     scan.ocr_output = metadata
     scan.save(update_fields=["status", "ocr_output", "updated_at"])
 
+    return _details_read(request, scan)
+
+
+def _details_read(request, scan, **context):
+    """What was read from a title page, to correct and search with."""
     return render(
         request,
         "ingest/_ocr_results.html",
-        {"metadata": metadata, "scan": scan},
+        {
+            "metadata": scan.ocr_output,
+            "scan": scan,
+            "catalogs": get_text_list(
+                [f"the {c.name}" for c in searched_by_title()], "and"
+            ),
+            **context,
+        },
     )
 
 
@@ -970,11 +972,7 @@ def edit_title_metadata(request, scan_id):
     scan = get_object_or_404(ScanResult, pk=scan_id)
     if scan.status != "pending" or not scan.ocr_output:
         return _notice(request, "Scan has no metadata to edit.", status=409)
-    return render(
-        request,
-        "ingest/_ocr_results.html",
-        {"metadata": scan.ocr_output, "scan": scan},
-    )
+    return _details_read(request, scan)
 
 
 @login_required

@@ -11,13 +11,39 @@ from catalog import credits
 from catalog.fields import NFCCharField, NFCTextField
 from catalog.id_generation import generate_record_id
 from catalog.relators import role_names, unique
+from sources.catalogs import CATALOGS, OWN_NUMBERS
 
-# The catalogs a record can come from, by code.
-SOURCE_CATALOGS = [
-    ("NLI", "National Library of Israel"),
-    ("LC", "Library of Congress"),
-    ("DNB", "Deutsche Nationalbibliothek"),
-]
+# Choices that come from the table of catalogs are functions, so that adding
+# a catalog to it needs no migration.
+
+
+def source_catalogs() -> list[tuple[str, str]]:
+    """The catalogs a record can come from, by code."""
+    return [(catalog.code, catalog.name) for catalog in CATALOGS]
+
+
+def subject_sources() -> list[tuple[str, str]]:
+    """Where a subject heading can come from."""
+    return [
+        *((catalog.code, catalog.short) for catalog in CATALOGS),
+        ("local", "Local"),
+    ]
+
+
+def identifier_types() -> list[tuple[str, str]]:
+    """The numbers a record can have."""
+    return [
+        ("ISBN", "ISBN"),
+        ("LCCN", "LCCN"),
+        ("LCC", "LC Classification"),
+        ("DDC", "Dewey Decimal"),
+        ("VIAF", "VIAF ID"),
+        ("OCLC", "OCLC Number"),
+        *(
+            (code, f"{catalog.short} Control Number")
+            for code, catalog in OWN_NUMBERS.items()
+        ),
+    ]
 
 
 class Record(models.Model):
@@ -106,7 +132,7 @@ class Record(models.Model):
     language = models.CharField(max_length=50, blank=True)
     source_marc = models.JSONField(null=True, blank=True)
     source_catalog = models.CharField(
-        max_length=10, choices=SOURCE_CATALOGS, blank=True
+        max_length=10, choices=source_catalogs, blank=True
     )
     notes = NFCTextField(
         blank=True, help_text="Your own notes about this copy."
@@ -320,7 +346,7 @@ class Subject(models.Model):
     heading_romanized = NFCCharField(max_length=500, blank=True)
     source = models.CharField(
         max_length=10,
-        choices=[("LC", "LC"), ("NLI", "NLI"), ("local", "Local")],
+        choices=subject_sources,
         blank=True,
     )
 
@@ -511,21 +537,10 @@ class Location(models.Model):
 
 
 class ExternalIdentifier(models.Model):
-    IDENTIFIER_TYPES: ClassVar[list[tuple[str, str]]] = [
-        ("ISBN", "ISBN"),
-        ("LCCN", "LCCN"),
-        ("LCC", "LC Classification"),
-        ("DDC", "Dewey Decimal"),
-        ("NLI", "NLI Control Number"),
-        ("VIAF", "VIAF ID"),
-        ("OCLC", "OCLC Number"),
-        ("DNB", "DNB Control Number"),
-    ]
-
     record = models.ForeignKey(
         Record, on_delete=models.CASCADE, related_name="external_identifiers"
     )
-    identifier_type = models.CharField(max_length=10, choices=IDENTIFIER_TYPES)
+    identifier_type = models.CharField(max_length=10, choices=identifier_types)
     value = models.CharField(max_length=100)
 
     class Meta:
@@ -552,7 +567,7 @@ class OtherSource(models.Model):
     record = models.ForeignKey(
         Record, on_delete=models.CASCADE, related_name="other_sources"
     )
-    catalog = models.CharField(max_length=10, choices=SOURCE_CATALOGS)
+    catalog = models.CharField(max_length=10, choices=source_catalogs)
     marc = models.JSONField(null=True, blank=True)
     gave = models.JSONField(default=dict, blank=True)
 

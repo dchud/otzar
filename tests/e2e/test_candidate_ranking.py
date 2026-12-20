@@ -75,16 +75,15 @@ class TestCandidateRanking:
         scan = self._pending_scan(staff_user)
         login(page, live_server)
 
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(
-                records=[_parsed(marc_fixtures.NLI_SRU_XML)]
-            )
-            mock_lc.return_value = CascadeResult(
-                records=[_parsed(marc_fixtures.LC_SRU_XML)]
-            )
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(
+                    records=[_parsed(marc_fixtures.NLI_SRU_XML)]
+                ),
+                "LC": CascadeResult(
+                    records=[_parsed(marc_fixtures.LC_SRU_XML)]
+                ),
+            }
             self._search(page, live_server, scan)
 
         expect(

@@ -75,6 +75,9 @@ endpoint and credentials of the media bucket above.
 | `SRU_NLI_URL` | No | `https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST` | National Library of Israel SRU endpoint. |
 | `SRU_LC_URL` | No | `http://lx2.loc.gov:210/LCDB` | Library of Congress SRU endpoint. |
 | `SRU_DNB_URL` | No | `https://services.dnb.de/sru/dnb` | Deutsche Nationalbibliothek SRU endpoint. |
+| `SRU_K10PLUS_URL` | No | `https://sru.k10plus.de/opac-de-627` | K10plus union catalog SRU endpoint. |
+| `SRU_PENN_URL` | No | `https://upenn.alma.exlibrisgroup.com/view/sru/01UPENN_INST` | University of Pennsylvania Libraries SRU endpoint. |
+| `SRU_UMN_URL` | No | `https://umn.alma.exlibrisgroup.com/view/sru/01UMN_INST` | University of Minnesota Libraries SRU endpoint. |
 | `SRU_VIAF_URL` | No | `https://viaf.org/viaf/search` | VIAF authority search endpoint. |
 | `SRU_REQUEST_DELAY` | No | `1` | Seconds from one request to a catalog to the next. VIAF waits 3 unless this is set. |
 

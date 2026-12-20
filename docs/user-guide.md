@@ -174,9 +174,11 @@ form is there again, empty, with a link to the book just added.
 
 Choose **Scan or enter ISBN**, which is **ISBN** on a phone. Use your phone or
 laptop camera to scan the barcode on a book. The app reads the ISBN from the
-camera feed and searches three external catalogs (National Library of Israel,
-Library of Congress, Deutsche Nationalbibliothek) for a matching bibliographic
-record.
+camera feed and looks for the book in the National Library of Israel, the
+Library of Congress and the Deutsche Nationalbibliothek. If none of them has
+it, the app tries three more: K10plus, the union catalog of many German
+libraries, and the libraries of the University of Pennsylvania and the
+University of Minnesota.
 
 You can also type the ISBN, with or without hyphens and spaces. The last digit
 of an ISBN is calculated from the others, so the app can usually tell when a

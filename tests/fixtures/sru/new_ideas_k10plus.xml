@@ -1,0 +1,71 @@
+<?xml version='1.0' encoding='utf-8'?>
+<zs:searchRetrieveResponse xmlns="http://www.loc.gov/MARC21/slim" xmlns:zs="http://www.loc.gov/zing/srw/">
+  <zs:version>1.1</zs:version>
+  <zs:numberOfRecords>1</zs:numberOfRecords>
+  <zs:records>
+    <zs:record>
+      <zs:recordSchema>marcxml</zs:recordSchema>
+      <zs:recordPacking>xml</zs:recordPacking>
+      <zs:recordData>
+        <record>
+          <leader>     cam a22      c 4500</leader>
+          <controlfield tag="001">1604361190</controlfield>
+          <controlfield tag="003">DE-627</controlfield>
+          <controlfield tag="005">20261029032554.0</controlfield>
+          <controlfield tag="007">tu</controlfield>
+          <controlfield tag="008">920129s1990    xxu|||||      00| ||eng c</controlfield>
+          <datafield tag="010" ind1=" " ind2=" ">
+            <subfield code="a">   89012666 </subfield>
+          </datafield>
+          <datafield tag="020" ind1=" " ind2=" ">
+            <subfield code="a">0452265339</subfield>
+            <subfield code="9">0-452-26533-9</subfield>
+          </datafield>
+          <datafield tag="020" ind1=" " ind2=" ">
+            <subfield code="a">0453006884</subfield>
+            <subfield code="9">0-453-00688-4</subfield>
+          </datafield>
+          <datafield tag="100" ind1="1" ind2=" ">
+            <subfield code="a">Buchholz, Todd G.</subfield>
+            <subfield code="0">(DE-588)170607348</subfield>
+            <subfield code="0">(DE-627)06072000X</subfield>
+            <subfield code="0">(DE-576)131477471</subfield>
+            <subfield code="4">aut</subfield>
+          </datafield>
+          <datafield tag="245" ind1="1" ind2="0">
+            <subfield code="a">New ideas from dead economists</subfield>
+            <subfield code="b">an introduction to modern economic thought</subfield>
+            <subfield code="c">Todd G. Buchholz</subfield>
+          </datafield>
+          <datafield tag="250" ind1=" " ind2=" ">
+            <subfield code="a">1. publ.</subfield>
+          </datafield>
+          <datafield tag="264" ind1=" " ind2="1">
+            <subfield code="a">New York, NY [u.a.]</subfield>
+            <subfield code="b">Plume</subfield>
+            <subfield code="c">1990</subfield>
+          </datafield>
+          <datafield tag="300" ind1=" " ind2=" ">
+            <subfield code="a">XI, 321 S.</subfield>
+          </datafield>
+          <datafield tag="650" ind1=" " ind2="7">
+            <subfield code="8">1.1\x</subfield>
+            <subfield code="a">Ökonomische Ideengeschichte</subfield>
+            <subfield code="0">(DE-627)091355249</subfield>
+            <subfield code="0">(DE-2867)16745-5</subfield>
+            <subfield code="2">stw</subfield>
+          </datafield>
+          <datafield tag="650" ind1=" " ind2="0">
+            <subfield code="a">Economists</subfield>
+            <subfield code="v">Biography</subfield>
+          </datafield>
+          <datafield tag="650" ind1=" " ind2="0">
+            <subfield code="a">Economics</subfield>
+            <subfield code="x">History</subfield>
+          </datafield>
+        </record>
+      </zs:recordData>
+      <zs:recordPosition>1</zs:recordPosition>
+    </zs:record>
+  </zs:records>
+</zs:searchRetrieveResponse>

@@ -780,12 +780,11 @@ class TestTitlePageHandoff:
 
         login(page, live_server)
 
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(records=WIDE_CANDIDATES)
-            mock_lc.return_value = CascadeResult(records=[])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=WIDE_CANDIDATES),
+                "LC": CascadeResult(records=[]),
+            }
 
             page.goto(f"{live_server.url}/ingest/scan-title/")
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
@@ -825,16 +824,15 @@ class TestTitlePageHandoff:
 
         login(page, live_server)
 
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(
-                query_used='alma.title="Mishneh Torah"',
-                step="title",
-                records=WIDE_CANDIDATES[:1],
-            )
-            mock_lc.return_value = CascadeResult(records=[])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(
+                    query_used='alma.title="Mishneh Torah"',
+                    step="title",
+                    records=WIDE_CANDIDATES[:1],
+                ),
+                "LC": CascadeResult(records=[]),
+            }
 
             page.goto(f"{live_server.url}/ingest/scan-title/")
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
@@ -890,17 +888,16 @@ class TestTheDetailsRead:
     def test_what_is_corrected_is_what_is_searched_for(self, form):
         form.get_by_label("Date, as printed").fill("תשסט")
         form.get_by_label("Edition").fill("מהדורה שניה")
-        with (
-            patch("ingest.views.search_nli") as nli,
-            patch("ingest.views.search_lc") as lc,
-        ):
-            nli.return_value = CascadeResult(records=WIDE_CANDIDATES[:1])
-            lc.return_value = CascadeResult()
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=WIDE_CANDIDATES[:1]),
+                "LC": CascadeResult(),
+            }
             form.get_by_role("button", name="Search catalogs").click()
             searched = form.get_by_text("Searched for")
             expect(searched).to_contain_text("תשסט (2008 or 2009)")
             expect(searched).to_contain_text("מהדורה שניה")
-        (metadata,) = nli.call_args.args
+        (metadata,) = search.call_args.args
         assert metadata["date"] == "תשסט"
         assert metadata["edition"] == "מהדורה שניה"
 
@@ -997,17 +994,11 @@ class TestSharedOCRProgress:
 
         login(page, live_server)
 
-        def slow_nli(_metadata):
+        def slow_search(_metadata):
             time.sleep(3)
-            return CascadeResult(records=WIDE_CANDIDATES[:2])
+            return {"NLI": CascadeResult(records=WIDE_CANDIDATES[:2])}
 
-        with (
-            patch("ingest.views.search_nli", side_effect=slow_nli),
-            patch(
-                "ingest.views.search_lc",
-                return_value=CascadeResult(records=[]),
-            ),
-        ):
+        with patch("ingest.views.title_search", side_effect=slow_search):
             page.goto(f"{live_server.url}/ingest/scan-title/")
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000

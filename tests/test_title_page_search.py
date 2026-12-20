@@ -10,10 +10,12 @@ from unittest.mock import patch
 
 import pytest
 
-from sources.cascade import MAX_RECORDS, search_nli
+from sources.cascade import MAX_RECORDS, title_search
+from sources.catalogs import CATALOGS
 from sources.score import rank_candidates
 from sources.sru import SRUResult
 
+NLI = next(catalog for catalog in CATALOGS if catalog.code == "NLI")
 ANSWERS = Path(__file__).parent / "fixtures" / "sru"
 
 MISHNAH_BERURAH = {
@@ -61,8 +63,15 @@ def library():
             return SRUResult(success=True, data=NOTHING)
 
     library = Library()
-    with patch("sources.cascade.nli_client", library):
+    with (
+        patch("sources.cascade.client_for", lambda catalog: library),
+        patch("sources.cascade.searched_by_title", lambda: [NLI]),
+    ):
         yield library
+
+
+def search_nli(metadata):
+    return title_search(metadata)["NLI"]
 
 
 def ranked(metadata):
