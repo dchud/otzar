@@ -18,7 +18,9 @@ requests it after a run where both succeeded, and requests it with
 ``/fail`` appended, carrying the errors, after any failure. The service
 behind the URL alerts when the success ping is late, which covers a
 scheduler that stopped running the command as well as a failed run.
-Any failure also exits non-zero.
+``--no-ping`` leaves that out, for a run the scheduler did not start: its
+success would hide that the daily runs had stopped. Any failure also
+exits non-zero.
 """
 
 import httpx
@@ -50,6 +52,11 @@ class Command(BaseCommand):
             type=float,
             default=300.0,
             help="Seconds to allow the test restore (default 300).",
+        )
+        parser.add_argument(
+            "--no-ping",
+            action="store_true",
+            help="Do not request BACKUP_PING_URL, for a run by hand.",
         )
 
     def handle(self, *args, **options):
@@ -105,7 +112,8 @@ class Command(BaseCommand):
                         "holds the new write"
                     )
 
-        self._ping(errors)
+        if not options["no_ping"]:
+            self._ping(errors)
         if errors:
             raise CommandError("; ".join(errors))
 

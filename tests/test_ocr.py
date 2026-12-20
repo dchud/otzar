@@ -1,4 +1,3 @@
-import io
 import json
 from unittest.mock import MagicMock, patch
 
@@ -6,14 +5,22 @@ import pytest
 from django.contrib.auth.models import User
 from django.test import Client
 
-from ingest.models import APIUsageLog, ScanResult, staging_image_path
+from ingest.models import (
+    OCR_LEASE_TIMEOUT,
+    APIUsageLog,
+    ScanResult,
+    staging_image_path,
+)
 from ingest.ocr import (
     OCR_FIELDS,
     OCR_PROMPT,
     OCR_RESPONSE_SCHEMA,
+    OCR_TIMEOUT,
+    OCRUnavailable,
     extract_metadata_from_image,
 )
 from tests.candidates import named, published_by
+from tests.photographs import photograph
 from tests.scans import scan_with
 
 
@@ -119,11 +126,15 @@ class TestResponseSchema:
 
 class TestExtractMetadataFromImage:
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""})
-    def test_no_api_key_returns_none(self):
-        metadata, usage = extract_metadata_from_image(b"fake image bytes")
-        assert metadata is None
-        # No request was ever sent, so there is nothing to log.
-        assert usage is None
+    def test_no_api_key_is_said_to_be_the_reason(self):
+        with pytest.raises(OCRUnavailable, match="access to the reading"):
+            extract_metadata_from_image(b"fake image bytes")
+
+    def test_a_call_is_over_before_its_lease_is(self):
+        """Another device may read the same photograph once the lease
+        runs out, so the wait for an answer has to end first."""
+        waits = (OCR_TIMEOUT.connect, OCR_TIMEOUT.write, OCR_TIMEOUT.read)
+        assert sum(waits) < OCR_LEASE_TIMEOUT.total_seconds()
 
     @patch("ingest.ocr.anthropic.Anthropic")
     @patch.dict(
@@ -249,7 +260,7 @@ class TestExtractMetadataFromImage:
 
     @patch("ingest.ocr.anthropic.Anthropic")
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
-    def test_api_error_returns_none(self, mock_anthropic_cls):
+    def test_an_error_without_a_status_is_no_answer(self, mock_anthropic_cls):
         import anthropic
 
         mock_client = MagicMock()
@@ -260,10 +271,9 @@ class TestExtractMetadataFromImage:
             body=None,
         )
 
-        metadata, usage = extract_metadata_from_image(b"fake image bytes")
-        assert metadata is None
-        # No response was ever received, so nothing was spent to log.
-        assert usage is None
+        with pytest.raises(OCRUnavailable, match="did not answer") as raised:
+            extract_metadata_from_image(b"fake image bytes")
+        assert raised.value.may_be_charged is False
 
     @patch("ingest.ocr.anthropic.Anthropic")
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
@@ -368,8 +378,7 @@ class TestTitlePageUploadView:
     ):
         settings.MEDIA_ROOT = str(tmp_path)
 
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
 
         response = client_logged_in.post(
             "/ingest/upload-title/",
@@ -406,22 +415,21 @@ class TestTitlePageUploadView:
 
         settings.MEDIA_ROOT = str(tmp_path)
 
-        def upload(payload):
-            image = io.BytesIO(payload)
-            image.name = "image.jpg"
+        def upload(color):
+            image = photograph("image.jpg", color)
             client_logged_in.post(
                 "/ingest/upload-title/", {"image": image}, format="multipart"
             )
             return ScanResult.objects.filter(scan_type="ocr").latest("id")
 
-        first = upload(b"first photo")
+        first = upload("red")
         first_name = first.image.name
 
         client_logged_in.post(f"/ingest/scan-title/{first.pk}/discard/")
         first.refresh_from_db()
         assert not first.image
 
-        second = upload(b"second photo")
+        second = upload("blue")
         assert second.image.name != first_name
 
     def test_two_uploads_of_one_filename_get_distinct_urls(
@@ -431,9 +439,8 @@ class TestTitlePageUploadView:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        for payload in (b"photo one", b"photo two"):
-            image = io.BytesIO(payload)
-            image.name = "image.jpg"
+        for color in ("red", "blue"):
+            image = photograph("image.jpg", color)
             client_logged_in.post(
                 "/ingest/upload-title/", {"image": image}, format="multipart"
             )
@@ -448,7 +455,7 @@ class TestTitlePageUploadView:
 
     def test_upload_no_image_keeps_no_scan(self, client_logged_in):
         response = client_logged_in.post("/ingest/upload-title/")
-        assert response.status_code == 200
+        assert response.status_code == 422
         assert b"No image uploaded" in response.content
         from ingest.models import ScanResult
 
@@ -459,8 +466,7 @@ class TestTitlePageUploadView:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -761,8 +767,7 @@ class TestTitlePagePoll:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "p.jpg"
+        image = photograph("p.jpg")
         c.post("/ingest/upload-title/", {"image": image}, format="multipart")
         return ScanResult.objects.filter(scan_type="ocr").first()
 
@@ -793,8 +798,7 @@ class TestTitlePagePoll:
         )
         c_other = Client()
         c_other.force_login(User.objects.get(username="other"))
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "x.jpg"
+        image = photograph("x.jpg")
         c_other.post(
             "/ingest/upload-title/", {"image": image}, format="multipart"
         )
@@ -887,8 +891,7 @@ class TestTitlePagePoll:
         # Non-staff user uploads.
         c_user = Client()
         c_user.force_login(User.objects.get(username="cataloger"))
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "p.jpg"
+        image = photograph("p.jpg")
         c_user.post(
             "/ingest/upload-title/", {"image": image}, format="multipart"
         )
@@ -1053,8 +1056,7 @@ class TestOCRLease:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -1202,8 +1204,7 @@ class TestSearchProgress:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -1264,8 +1265,7 @@ class TestOCRLeaseRaces:
         from ingest.models import ScanResult
 
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -1363,8 +1363,7 @@ class TestOCRLeaseRaces:
         done.ocr_output = SAMPLE_OCR_RESPONSE
         done.save(update_fields=["status", "ocr_output"])
 
-        image = io.BytesIO(b"second photo")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         upload = client_logged_in.post(
             "/ingest/upload-title/", {"image": image}, format="multipart"
         )
@@ -1388,6 +1387,17 @@ class TestAPIUsageLog:
     def test_cap_reads_the_env_var(self, monkeypatch):
         monkeypatch.setenv("OCR_DAILY_CALL_CAP", "7")
         assert APIUsageLog.daily_cap() == 7
+
+    def test_an_empty_env_var_is_the_default(self, monkeypatch):
+        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "")
+        assert APIUsageLog.daily_cap() == 500
+
+    def test_reserving_stops_at_the_cap(self, monkeypatch, user):
+        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "2")
+        assert APIUsageLog.reserve(user) is not None
+        assert APIUsageLog.reserve(user) is not None
+        assert APIUsageLog.reserve(user) is None
+        assert APIUsageLog.calls_today() == 2
 
     def test_calls_today_counts_ocr_rows_only(self, user):
         APIUsageLog.objects.create(
@@ -1424,8 +1434,7 @@ class TestOCRDailyCap:
 
     def _upload_scan(self, client_logged_in, tmp_path, settings):
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -1495,6 +1504,25 @@ class TestOCRDailyCap:
         assert APIUsageLog.objects.count() == 2
 
     @patch("ingest.views.extract_metadata_from_image")
+    def test_a_call_is_counted_before_it_is_made(
+        self, mock_ocr, client_logged_in, user, tmp_path, settings
+    ):
+        """Calls run for seconds, so one counted only afterwards would
+        let every other request in that time past the cap."""
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        counted = []
+
+        def read(_image_bytes):
+            counted.append(APIUsageLog.calls_today())
+            return SAMPLE_OCR_RESPONSE, SAMPLE_USAGE
+
+        mock_ocr.side_effect = read
+        client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        assert counted == [1]
+        assert APIUsageLog.calls_today() == 1
+
+    @patch("ingest.views.extract_metadata_from_image")
     def test_cap_is_a_shared_budget_across_users(
         self, mock_ocr, client_logged_in, tmp_path, settings, monkeypatch
     ):
@@ -1558,14 +1586,12 @@ class TestOCRDailyCap:
 
 @pytest.mark.django_db
 class TestAPIUsageLogWriteFailure:
-    """A failure logging usage must not cost the user their scan --
-    the same shape of problem as title-page image promotion in
-    ``_attach_title_page_image``."""
+    """A call that cannot be counted is not made, and one already made
+    is not lost because its cost could not be written down."""
 
     def _upload_scan(self, client_logged_in, tmp_path, settings):
         settings.MEDIA_ROOT = str(tmp_path)
-        image = io.BytesIO(b"fake jpeg data")
-        image.name = "test.jpg"
+        image = photograph("test.jpg")
         client_logged_in.post(
             "/ingest/upload-title/",
             {"image": image},
@@ -1581,7 +1607,7 @@ class TestAPIUsageLogWriteFailure:
         scan = self._upload_scan(client_logged_in, tmp_path, settings)
 
         with patch(
-            "ingest.views.APIUsageLog.objects.create",
+            "ingest.views.APIUsageLog.record_usage",
             side_effect=Exception("database is down"),
         ):
             response = client_logged_in.post(
@@ -1595,8 +1621,90 @@ class TestAPIUsageLogWriteFailure:
         assert scan.status == "pending"
         assert scan.ocr_output == SAMPLE_OCR_RESPONSE
 
-        assert not APIUsageLog.objects.exists()
-        assert "Failed to record OCR usage" in caplog.text
+        assert APIUsageLog.calls_today() == 1
+        assert "Failed to record the usage" in caplog.text
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_a_call_that_cannot_be_counted_is_not_made(
+        self, mock_ocr, client_logged_in, tmp_path, settings
+    ):
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+
+        with (
+            patch(
+                "ingest.views.APIUsageLog.objects.create",
+                side_effect=RuntimeError("database is down"),
+            ),
+            pytest.raises(RuntimeError),
+        ):
+            client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        mock_ocr.assert_not_called()
+        scan.refresh_from_db()
+        assert scan.ocr_started_at is None
+
+
+@pytest.mark.django_db
+class TestReadingUnavailable:
+    """Why there is no reading is said, when the photograph is not why."""
+
+    @pytest.fixture
+    def scan(self, client_logged_in, tmp_path, settings):
+        settings.MEDIA_ROOT = str(tmp_path)
+        client_logged_in.post("/ingest/upload-title/", {"image": photograph()})
+        return ScanResult.objects.get()
+
+    def _read(self, client, scan, error):
+        with patch(
+            "ingest.views.extract_metadata_from_image", side_effect=error
+        ):
+            return client.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+    def test_the_reason_takes_the_place_of_the_advice(
+        self, client_logged_in, scan
+    ):
+        response = self._read(
+            client_logged_in, scan, OCRUnavailable("It is switched off.")
+        )
+
+        html = response.content.decode()
+        assert "It is switched off." in html
+        assert "sharper" not in html
+        scan.refresh_from_db()
+        assert scan.status == "awaiting_ocr"
+        assert scan.ocr_started_at is None
+
+    def test_an_earlier_reading_is_kept(self, client_logged_in, scan):
+        scan.status = "pending"
+        scan.ocr_output = SAMPLE_OCR_RESPONSE
+        scan.save()
+
+        response = self._read(
+            client_logged_in, scan, OCRUnavailable("It is switched off.")
+        )
+
+        html = response.content.decode()
+        assert "It is switched off." in html
+        assert "Mishneh Torah" in html
+        scan.refresh_from_db()
+        assert scan.ocr_output == SAMPLE_OCR_RESPONSE
+
+    def test_a_call_that_spent_nothing_is_not_counted(
+        self, client_logged_in, scan
+    ):
+        self._read(client_logged_in, scan, OCRUnavailable("No."))
+        assert APIUsageLog.calls_today() == 0
+
+    def test_a_call_that_may_have_been_charged_is_counted(
+        self, client_logged_in, scan
+    ):
+        self._read(
+            client_logged_in, scan, OCRUnavailable("No.", may_be_charged=True)
+        )
+        call = APIUsageLog.objects.get()
+        assert call.api == "ocr"
+        assert call.model == ""
+        assert call.produced_reading is False
 
 
 class TestStagingImagePath:

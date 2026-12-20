@@ -36,6 +36,53 @@ OCR_RESPONSE_SCHEMA = {
     "additionalProperties": False,
 }
 
+# How long to wait for an answer: less, in all, than the two minutes
+# after which another device may read the same photograph
+# (``ingest.models.OCR_LEASE_TIMEOUT``).
+OCR_TIMEOUT = anthropic.Timeout(80, connect=10, write=20)
+
+NOT_SET_UP = (
+    "Title pages cannot be read: this site's access to the reading service "
+    "is missing or was refused. An administrator can find the reason in the "
+    "app's log. Until then, scan the barcode or enter the book by hand."
+)
+REFUSED = (
+    "The reading service refused this request. Try another photograph; if "
+    "that is refused too, tell an administrator."
+)
+NO_ANSWER = (
+    "The reading service did not answer. Try again in a few minutes. If it "
+    "keeps happening, tell an administrator."
+)
+
+
+class OCRUnavailable(Exception):
+    """No reading was made, for a reason other than the photograph.
+
+    The message is for the person who asked. ``may_be_charged`` is true
+    when the call may have been answered and billed all the same.
+    """
+
+    def __init__(self, message, *, may_be_charged=False):
+        super().__init__(message)
+        self.may_be_charged = may_be_charged
+
+
+def _unavailable(error):
+    """Say what an error from the Anthropic SDK means to the person."""
+    if isinstance(error, anthropic.APITimeoutError):
+        return OCRUnavailable(NO_ANSWER, may_be_charged=True)
+    status = getattr(error, "status_code", None)
+    # 401, 402 and 403: the key or its account. 404: the model's name.
+    if status in (401, 402, 403, 404):
+        return OCRUnavailable(NOT_SET_UP)
+    # 400 is a spending limit reached as well as an image that cannot be
+    # processed, and nothing but the wording tells them apart.
+    if status in (400, 413, 422):
+        return OCRUnavailable(REFUSED)
+    return OCRUnavailable(NO_ANSWER)
+
+
 OCR_PROMPT = (
     "This is a photograph of a Hebrew book title page. "
     "Read ALL the Hebrew text on the page and extract:\n"
@@ -84,30 +131,33 @@ def extract_metadata_from_image(image_bytes):
         value a string or None. A page the model could read nothing from
         comes back with every value None: that is a reading, and what to
         do with an empty one is the caller's decision. None is returned
-        only when the call produced no reading at all \u2014 an API failure,
-        a refusal, a reply cut short, or a reply with no text in it \u2014
-        and the log names which.
+        when the model answered without a reading \u2014 a refusal, a reply
+        cut short, or a reply with no text in it \u2014 and the log names
+        which.
 
         ``usage`` is a dict with ``model``, ``input_tokens`` and
-        ``output_tokens`` whenever the Anthropic API returned a
-        response \u2014 which it does for every ``metadata`` outcome above
-        except an outright failure to reach it. It is None only when no
-        response was ever received (no API key configured, or the
-        request itself raised): nothing was spent, so there is nothing
-        to log. Logging is the caller's job, not this function's \u2014 see
-        ``ingest.views.run_ocr``, which is what knows the scan and the
-        user the call is billed against.
+        ``output_tokens``. Logging it is the caller's job, not this
+        function's \u2014 see ``ingest.views.run_ocr``, which is what knows
+        the scan and the user the call is billed against.
+
+    Raises:
+        OCRUnavailable: the model gave no answer. The service is not set
+            up here, refused the request, or could not be reached.
     """
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         logger.error("ANTHROPIC_API_KEY not set")
-        return None, None
+        raise OCRUnavailable(NOT_SET_UP)
 
-    model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+    model = os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-5"
     image_data = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     try:
-        client = anthropic.Anthropic(api_key=api_key)
+        # Not retried: each try can be charged, and the person who
+        # asked is there to ask again.
+        client = anthropic.Anthropic(
+            api_key=api_key, timeout=OCR_TIMEOUT, max_retries=0
+        )
         message = client.messages.create(
             model=model,
             max_tokens=8192,
@@ -137,12 +187,9 @@ def extract_metadata_from_image(image_bytes):
                 }
             ],
         )
-    except anthropic.APIError:
-        logger.exception("OCR API error")
-        return None, None
-    except Exception:
-        logger.exception("Unexpected error calling the Anthropic API")
-        return None, None
+    except Exception as error:
+        logger.exception("The Anthropic API gave no answer")
+        raise _unavailable(error) from error
 
     # A response was received, so the call is billed regardless of what
     # follows below. ``message.model`` (not the requested alias) is what

@@ -1,15 +1,15 @@
 """The site password gate, and the system check that it is on."""
 
-import time
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.checks import Tags, run_checks
-from django.core.signing import TimestampSigner, b62_encode
 from django.test import Client
 
 from otzar.checks import check_site_password
+from tests.phones import phone_path
 
 GATE = "This site requires a password"
 
@@ -142,36 +142,84 @@ class TestGate:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("gate")
 class TestPhoneHandoffThroughTheGate:
-    def test_valid_token_logs_in_and_reaches_the_scan_page(self, user):
-        token = TimestampSigner().sign(f"{user.pk}:title")
+    def test_a_link_signs_in_and_reaches_the_scan_page(self, user):
         client = Client()
 
-        response = client.get(f"/ingest/phone-auth/{token}/")
+        response = client.get(phone_path(user, "title"))
 
         assert response.status_code == 302
         assert response.url == "/ingest/scan-title/"
-        assert client.session["_auth_user_id"] == str(user.pk)
         page = client.get("/ingest/scan-title/")
         assert page.status_code == 200
         assert not _is_gate(page)
 
-    def test_expired_token_is_refused(self, user):
-        two_hours_ago = b62_encode(int(time.time()) - 7200)
-        with patch.object(
-            TimestampSigner, "timestamp", return_value=two_hours_ago
-        ):
-            token = TimestampSigner().sign(f"{user.pk}:title")
+    def test_a_link_that_does_not_work_opens_nothing(self, user):
+        client = Client()
 
-        response = Client().get(f"/ingest/phone-auth/{token}/")
+        response = client.get("/ingest/phone-auth/made-up/")
 
-        assert response.status_code == 403
+        assert response.status_code == 410
+        assert _is_gate(client.get("/"))
 
-    def test_tampered_token_is_refused(self, user):
-        token = TimestampSigner().sign(f"{user.pk}:title") + "x"
 
-        response = Client().get(f"/ingest/phone-auth/{token}/")
+@pytest.mark.django_db
+@pytest.mark.usefixtures("gate")
+class TestGuessing:
+    """An address gets ten wrong passwords, then waits an hour."""
 
-        assert response.status_code == 400
+    def _guess(self, password="wrong", address="198.51.100.7"):
+        return Client().post(
+            "/", {"site_password": password}, REMOTE_ADDR=address
+        )
+
+    def test_a_wrong_password_is_said_to_be_wrong(self):
+        assert "not right" in self._guess().content.decode()
+        assert "not right" not in Client().get("/").content.decode()
+
+    def test_the_right_password_is_refused_after_ten_wrong_ones(self):
+        assert [self._guess().status_code for _ in range(10)] == [200] * 10
+
+        response = self._guess("open-sesame")
+
+        assert response.status_code == 429
+        assert "Try again in an hour" in response.content.decode()
+
+    def test_another_address_is_not_affected(self):
+        for _ in range(10):
+            self._guess()
+
+        response = self._guess("open-sesame", address="203.0.113.9")
+
+        assert response.status_code == 303
+
+    def test_the_right_password_clears_the_count(self):
+        for _ in range(9):
+            self._guess()
+        self._guess("open-sesame")
+
+        assert self._guess().status_code == 200
+        assert self._guess("open-sesame").status_code == 303
+
+    def test_the_count_runs_out(self):
+        for _ in range(10):
+            self._guess()
+        cache.clear()
+
+        assert self._guess("open-sesame").status_code == 303
+
+    def test_a_form_sent_without_a_password_is_not_a_guess(self):
+        for _ in range(11):
+            Client().post("/ingest/new/", {"title": "A book"})
+
+        assert self._guess("open-sesame", "127.0.0.1").status_code == 303
+
+    def test_someone_logged_in_is_not_refused(self, user):
+        client = Client(REMOTE_ADDR="198.51.100.7")
+        client.force_login(user)
+        for _ in range(10):
+            self._guess()
+
+        assert client.get("/").status_code == 200
 
 
 class TestSitePasswordCheck:

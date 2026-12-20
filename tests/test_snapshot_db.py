@@ -234,6 +234,24 @@ def test_command_pings_success_when_both_checks_pass(s3, database, settings):
 
 
 @pytest.mark.django_db
+def test_a_run_by_hand_can_leave_the_ping_out(s3, database, settings):
+    """A ping says the daily run is happening, which a deploy's is not."""
+    settings.BACKUP_PING_URL = PING
+
+    with (
+        litestream_runs(s3),
+        patch(f"{COMMAND}.httpx.get") as get,
+        patch(f"{COMMAND}.httpx.post") as post,
+    ):
+        run("--no-ping")
+        with pytest.raises(CommandError, match="replication has stopped"):
+            run("--no-ping", "--replica-timeout", "0")
+
+    get.assert_not_called()
+    post.assert_not_called()
+
+
+@pytest.mark.django_db
 def test_a_replica_that_receives_nothing_is_a_failure(s3, database, settings):
     """Old objects under the replica path do not count: only one that
     appears after the probe write shows Litestream is running."""

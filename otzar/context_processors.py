@@ -3,6 +3,7 @@
 from django.conf import settings
 
 from otzar.build_info import GITHUB_URL
+from otzar.staff import is_staff_session
 
 # The main navigation's sections, by the URL names that belong to each.
 # Browse is matched by path instead, since every page under /browse/ is
@@ -35,7 +36,8 @@ def nav_section(request):
 
 
 def site_chrome(request):
-    """Repository link, build identity and the current section.
+    """Repository link, build identity, the current section, and whether
+    to show what only staff may do.
 
     ``build_info`` is None when the running tree carries no git
     metadata, and the footer then shows no build line.
@@ -44,4 +46,5 @@ def site_chrome(request):
         "github_url": GITHUB_URL,
         "build_info": settings.BUILD_INFO,
         "nav_section": nav_section(request),
+        "staff_session": is_staff_session(request),
     }

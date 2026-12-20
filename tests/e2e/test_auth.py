@@ -1,10 +1,10 @@
 """End-to-end tests for authentication and authorization."""
 
 import pytest
-from django.core.signing import TimestampSigner
 from playwright.sync_api import expect
 
 from tests.e2e.conftest import log_out, login, open_account_menu
+from tests.phones import phone_path
 
 
 @pytest.mark.django_db(transaction=True)
@@ -139,6 +139,18 @@ class TestSitePasswordGate:
         page.get_by_role("button", name="Log in").click()
         expect(page.get_by_role("button", name="Account")).to_be_visible()
 
+    def test_a_wrong_password_is_said_to_be_wrong(
+        self, page, live_server, staff_user
+    ):
+        page.goto(live_server.url)
+        for _ in range(10):
+            page.get_by_label("Site password").fill("open-barley")
+            page.get_by_role("button", name="Enter").click()
+            expect(page.get_by_role("alert")).to_contain_text("not right")
+
+        page.reload()
+        expect(page.get_by_text("Try again in an hour")).to_be_visible()
+
     def test_gate_stays_open_across_logout(
         self, page, live_server, staff_user
     ):
@@ -172,8 +184,7 @@ class TestSitePasswordGate:
         self._log_in(desktop)
 
         phone = browser.new_context().new_page()
-        token = TimestampSigner().sign(f"{staff_user.pk}:title")
-        phone.goto(f"{live_server.url}/ingest/phone-auth/{token}/")
+        phone.goto(live_server.url + phone_path(staff_user, "title"))
 
         expect(phone).to_have_url(f"{live_server.url}/ingest/scan-title/")
         expect(

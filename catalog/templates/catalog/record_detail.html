@@ -32,7 +32,7 @@
   {% if user.is_authenticated %}
   <span class="flex items-center sm:gap-2 ms-auto">
     <a href="{% url 'edit_record' record_id=record.record_id %}{% if list_query %}?{{ list_query }}{% endif %}" class="btn btn-secondary record-bar-action">Edit</a>
-    {% if user.is_staff %}
+    {% if staff_session %}
     <span class="relative" x-data="{ open: false }"
           @keydown.escape.window="open = false" @click.outside="open = false">
       <button type="button" class="btn btn-secondary record-bar-action" @click="open = !open"

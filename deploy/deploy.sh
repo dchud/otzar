@@ -2,16 +2,19 @@
 # Deploy one commit's image to the instance, with the same commit's
 # deploy/ directory on standard input:
 #
-#   git archive <sha> deploy/ | ssh <host> sudo /opt/otzar/deploy.sh <sha>
+#   git archive <sha> deploy/ |
+#       ssh <host> sudo /opt/otzar/deploy.sh [--no-snapshot] <sha>
 #
 # In order:
 #
 #   1. Unpacks the directory into releases/<sha>/. When that commit's
 #      deploy.sh differs from the one running, runs it instead, so each
 #      commit is deployed by its own steps.
-#   2. If the app is running, takes a snapshot with snapshot_db. With no
-#      image deployed before, or the app stopped, there is nothing to
-#      snapshot, and it says so. Nothing on the host has changed yet.
+#   2. If the app is running, takes a snapshot with snapshot_db, and
+#      stops if that fails. With no image deployed before, or the app
+#      stopped, there is nothing to snapshot, and it says so.
+#      --no-snapshot skips this step, for an app too broken to take one
+#      and for a rollback. Nothing on the host has changed yet.
 #   3. Installs each file that differs from the one in place, so
 #      compose.yml, the Caddyfile and these scripts always come from the
 #      commit being deployed, and writes caddy.env, Caddy's
@@ -24,21 +27,28 @@
 #   4. Pulls the image unless it is already on the host.
 #   5. Sets OTZAR_IMAGE in .env to the image and starts it, so every
 #      later docker compose command, and a reboot, uses the image
-#      deployed last. If docker compose fails, OTZAR_IMAGE goes back to
-#      the previous image. The entrypoint migrates the database and
-#      rebuilds the search index before gunicorn starts.
+#      deployed last. Prints how to roll back first, so the moment to
+#      return to is on screen whatever happens next. If docker compose
+#      fails, OTZAR_IMAGE goes back to the previous image. The
+#      entrypoint migrates the database and rebuilds the search index
+#      before gunicorn starts.
 #   6. Waits up to 60 s for /health/ to answer through Caddy, removes
 #      this repository's images other than the running one and the one
-#      before it, which a rollback needs, prints the moment to roll back
-#      to, and prints the age of the newest backups.
+#      before it, which a rollback needs, and prints the age of the
+#      newest backups and how to roll back.
 #
 # Every failure up to the health check exits non-zero. The backup report
 # and the image removal at the end only warn, since the deploy has
 # succeeded by then.
 #
-# Rolling back is `just rebuild --at <the printed moment>`, then `just
-# deploy <the previous commit>`. The pre-deploy snapshot is the same
-# state, but a later snapshot the same UTC day replaces it.
+# Rolling back is `just deploy --no-snapshot <the previous commit>`,
+# then, if the deploy changed the database, `just rebuild --at <the
+# printed moment>`. The image goes first: an image migrates whatever
+# database it starts with, so a database restored under the newer image
+# would be migrated again. Without --no-snapshot, the rollback's
+# snapshot would replace the one taken before the deploy, since a day
+# keeps one. A deploy with --no-snapshot prints no way back itself, so
+# that the moment a rollback needs is the only one on screen.
 #
 # Assumptions about the host, overridable from the environment:
 #
@@ -68,10 +78,15 @@ die() {
     exit 1
 }
 
+# In the environment, where the commit's own deploy.sh finds it below.
+if [[ ${1:-} == --no-snapshot ]]; then
+    export DEPLOY_NO_SNAPSHOT=1
+    shift
+fi
 sha=${1:-}
 # It reaches a root shell and names a directory; nothing else is valid.
 [[ $# -eq 1 && $sha =~ ^[0-9a-f]{40}$ ]] ||
-    die "usage: deploy.sh <40-character commit SHA>, with the deploy/ tree on standard input"
+    die "usage: deploy.sh [--no-snapshot] <40-character commit SHA>, with the deploy/ tree on standard input"
 
 cd "$OTZAR_HOME"
 [[ -f .env ]] || die "no .env in $OTZAR_HOME"
@@ -110,6 +125,8 @@ done
 previous=$(env_value OTZAR_IMAGE)
 if [[ -z $previous ]]; then
     echo "deploy: no image deployed before; no snapshot to take"
+elif [[ -n ${DEPLOY_NO_SNAPSHOT:-} ]]; then
+    echo "deploy: no snapshot taken, as asked"
 else
     # Assigned on its own line, so that a failing docker compose stops
     # the deploy rather than reading as "not running".
@@ -117,7 +134,9 @@ else
     if [[ -z $running ]]; then
         echo "deploy: $APP_SERVICE is not running; no snapshot to take"
     else
-        docker compose exec -T "$APP_SERVICE" python manage.py snapshot_db
+        docker compose exec -T "$APP_SERVICE" \
+            python manage.py snapshot_db --no-ping ||
+            die "the snapshot failed, so nothing was changed; to deploy without one: just deploy --no-snapshot $sha"
     fi
 fi
 
@@ -192,6 +211,13 @@ fi
 # 5. Start it. The moment before the switch is the state to roll back
 # to.
 rollback_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+how_to_roll_back() {
+    [[ -n $previous && $previous != "$image" ]] || return 0
+    [[ -z ${DEPLOY_NO_SNAPSHOT:-} ]] || return 0
+    echo "deploy: to roll back: just deploy --no-snapshot ${previous##*:}"
+    echo "deploy: then, only if this deploy changed the database: just rebuild --at $rollback_at (discards everything entered since)"
+}
+how_to_roll_back
 set_env_value OTZAR_IMAGE "$image"
 echo "deploy: starting $image (previously ${previous:-none})"
 if ! docker compose up -d; then
@@ -205,8 +231,10 @@ fi
 deadline=$((SECONDS + 60))
 until curl -fs -o /dev/null --max-time 5 \
     --resolve "$site:443:127.0.0.1" "https://$site/health/"; do
-    ((SECONDS < deadline)) ||
-        die "https://$site/health/ did not answer within 60 s; check: docker compose logs $APP_SERVICE"
+    if ((SECONDS >= deadline)); then
+        how_to_roll_back >&2
+        die "https://$site/health/ did not answer within 60 s; $image is in place; check: just deploy-logs"
+    fi
     sleep 2
 done
 echo "deploy: https://$site/health/ answers"
@@ -225,9 +253,7 @@ else
     echo "deploy: could not list the images of $IMAGE_REPO" >&2
 fi
 
-if [[ -n $previous ]]; then
-    echo "deploy: to roll back: just rebuild --at $rollback_at, then just deploy ${previous##*:}"
-fi
 docker compose exec -T "$APP_SERVICE" python manage.py backup_status ||
     echo "deploy: backup_status failed; the deploy itself succeeded" >&2
+how_to_roll_back
 echo "deploy: done, $image"

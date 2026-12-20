@@ -18,14 +18,17 @@ from urllib.parse import parse_qs, urlparse
 
 import boto3
 import pytest
+from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 from moto import mock_aws
 
 from ingest.models import ScanResult
+from tests.photographs import jpeg_bytes
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 BUCKET = "otzar-test-media"
@@ -152,6 +155,23 @@ def test_url_is_presigned_for_six_hours(s3_media):
     assert BUCKET in url.netloc or url.path.startswith(f"/{BUCKET}/")
     assert query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
     assert query["X-Amz-Expires"] == ["21600"]
+
+
+@pytest.mark.django_db
+def test_an_uploaded_photograph_is_stored_as_a_jpeg(s3_media, client):
+    """The bucket serves a file as the type it was stored with, and the
+    browser that uploads one can call it anything."""
+    client.force_login(User.objects.create_user("alice"))
+
+    client.post(
+        "/ingest/upload-title/",
+        {"image": SimpleUploadedFile("x.html", jpeg_bytes(), "text/html")},
+    )
+
+    stored = boto3.client("s3", region_name="us-east-1").head_object(
+        Bucket=BUCKET, Key=ScanResult.objects.get().image.name
+    )
+    assert stored["ContentType"] == "image/jpeg"
 
 
 @pytest.mark.django_db

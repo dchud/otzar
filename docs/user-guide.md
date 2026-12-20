@@ -156,6 +156,14 @@ is sent with it, and the ISBN and manual paths do not use it at all.
 Best for older materials without ISBNs. The image is resized client-side before
 upload for speed.
 
+The photograph must be a JPEG, which is what phone cameras and the resized
+image produce. The app checks the file when it arrives, and the page says so if
+the file is damaged, is not a JPEG, or is too large to be read.
+
+If the photograph cannot be read, the page says why. When the reason is the
+photograph, take a sharper one. When it is the reading service, the photograph
+stays on the page: choose **Run OCR** again later.
+
 ### The review queue
 
 Scans (both barcode and title page) land in a review queue at `/ingest/queue/`
@@ -191,13 +199,19 @@ than rejected work, and nothing deletes it.
 
 ### Using your phone
 
-The ingest page offers a QR code at `/ingest/qr/` that links directly to the
-phone scanning interface. Scan the QR code from your phone to open the scanning
-page, pre-authenticated with your session. No need to type URLs or log in
-separately on your phone.
+On a computer, the barcode and title page screens each show a QR code. Scan it
+with your phone to open the same screen there, signed in as you. There is no
+address to type and no password to enter.
+
+Each code signs in one phone, and works for a few minutes. The page keeps
+showing new ones. If your phone says **Scan a new code**, reload the page on
+the computer and scan the code it shows. For another phone, scan again.
+
+The phone stays signed in for 12 hours. It can add and edit records, but not
+delete them.
 
 Typical workflow:
-1. Log in on your laptop.
+1. Log in on your laptop and open the barcode or title page screen.
 2. Scan the QR code with your phone.
 3. Walk to the shelves and scan barcodes or photograph title pages on your
    phone.

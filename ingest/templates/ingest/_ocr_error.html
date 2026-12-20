@@ -1,8 +1,12 @@
 <div class="border-2 border-danger-line rounded-control p-4 space-y-3 bg-danger-soft"
      role="alert">
   <p class="text-sm text-danger">
+    {% if problem %}
+    {{ problem }}
+    {% else %}
     OCR could not extract metadata from this image. Try again, or discard
     the photo and take a sharper one.
+    {% endif %}
   </p>
   <button type="button"
           hx-post="{% url 'run_ocr' scan.id %}"

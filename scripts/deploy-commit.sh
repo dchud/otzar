@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The operator's half of a deploy, run by `just deploy [COMMIT]`: check
-# the commit, then send its deploy/ directory to the instance and run
-# deploy/deploy.sh there, as root, over SSH.
+# The operator's half of a deploy, run by `just deploy [--no-snapshot]
+# [COMMIT]`: check the commit, then send its deploy/ directory to the
+# instance and run deploy/deploy.sh there, as root, over SSH.
+# --no-snapshot passes to it: deploy without a snapshot first.
 #
 # COMMIT defaults to the head of main on GitHub, after a fetch; any name
 # git resolves will do. It is refused unless:
@@ -25,7 +26,13 @@ die() {
     exit 1
 }
 
-[[ $# -le 1 ]] || die "usage: just deploy [COMMIT]"
+options=
+if [[ ${1:-} == --no-snapshot ]]; then
+    options=--no-snapshot
+    shift
+fi
+[[ $# -le 1 && ${1:-} != -* ]] ||
+    die "usage: just deploy [--no-snapshot] [COMMIT]"
 
 # Fetched by URL, so the check does not depend on what this checkout
 # calls its remotes, or on whether one of them is a fork.
@@ -57,4 +64,5 @@ case $status in
 esac
 
 echo "deploy: $(git log -1 --format='%h %s' "$sha")"
-git archive --format=tar "$sha" deploy/ | scripts/on-host.sh deploy.sh "$sha"
+git archive --format=tar "$sha" deploy/ |
+    scripts/on-host.sh deploy.sh ${options:+"$options"} "$sha"

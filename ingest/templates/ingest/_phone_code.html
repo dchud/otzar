@@ -1,0 +1,19 @@
+{% comment %}
+The QR code that signs a phone in. A link works once and for a few
+minutes, so the code is drawn again while the page is open, and when a
+person comes back to it.
+{% endcomment %}
+<div class="shrink-0 text-center hidden md:block"
+     x-data="{ drawn: 0 }"
+     x-init="setInterval(() => drawn++, 120000)"
+     @visibilitychange.document="if (!document.hidden) drawn++">
+  <p class="text-sm font-medium mb-2">{{ heading }}</p>
+  <img src="{% url 'qr_code' %}?target={{ target }}"
+       :src="'{% url 'qr_code' %}?target={{ target }}' + (drawn ? '&drawn=' + drawn : '')"
+       alt="{{ alt }}"
+       class="bg-surface p-2 rounded-control border border-line"
+       width="180" height="180">
+  <p class="text-xs text-muted mt-2 max-w-[180px] text-balance">
+    Signs in one phone, for 12 hours
+  </p>
+</div>

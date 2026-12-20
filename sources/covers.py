@@ -33,7 +33,9 @@ _IDENTIFIER_ORDER = [
 
 
 def _get_base_url() -> str:
-    return os.environ.get("COVER_API_URL", "https://covers.openlibrary.org/b")
+    return (
+        os.environ.get("COVER_API_URL") or "https://covers.openlibrary.org/b"
+    )
 
 
 @dataclass

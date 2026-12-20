@@ -3,17 +3,17 @@
 from unittest.mock import patch
 
 import pytest
-from django.core.signing import TimestampSigner
 from playwright.sync_api import expect
 
 from catalog.search import ensure_fts_table
-from ingest.models import ScanResult
+from ingest.models import PhoneLink, ScanResult
 from tests.candidates import answers
-from tests.e2e.conftest import login
+from tests.e2e.conftest import login, open_account_menu
 from tests.e2e.test_ingest import (
     MOCK_GERMAN_ISBN_RESULT,
     MOCK_ISBN_RESULT,
 )
+from tests.phones import phone_path
 
 
 @pytest.mark.django_db(transaction=True)
@@ -76,10 +76,7 @@ class TestPhoneScannerMode:
         self, page, live_server, staff_user
     ):
         """Phone auth sets phone_scanner flag, scan page shows phone UI."""
-        signer = TimestampSigner()
-        token = signer.sign(str(staff_user.pk))
-
-        page.goto(f"{live_server.url}/ingest/phone-auth/{token}/")
+        page.goto(live_server.url + phone_path(staff_user))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
 
         expect(page.locator("h1")).to_contain_text("Phone Scanner")
@@ -96,9 +93,7 @@ class TestPhoneScannerMode:
         mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
         ensure_fts_table()
 
-        signer = TimestampSigner()
-        token = signer.sign(str(staff_user.pk))
-        page.goto(f"{live_server.url}/ingest/phone-auth/{token}/")
+        page.goto(live_server.url + phone_path(staff_user))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
 
         page.fill("#isbn-input", "0875847625")
@@ -194,35 +189,50 @@ class TestQRCodeHandoff:
         self, page, live_server, staff_user
     ):
         """Phone auth endpoint validates token, logs user in, redirects to scan."""
-        signer = TimestampSigner()
-        token = signer.sign(str(staff_user.pk))
-
-        page.goto(f"{live_server.url}/ingest/phone-auth/{token}/")
+        page.goto(live_server.url + phone_path(staff_user))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
         expect(page.locator("h1")).to_contain_text("Phone Scanner")
 
-    def test_phone_auth_expired_token(self, page, live_server, staff_user):
-        """Expired token shows an error message."""
-        signer = TimestampSigner()
-        token = signer.sign(str(staff_user.pk))
-
-        with patch(
-            "ingest.views.TimestampSigner.unsign",
-            side_effect=__import__(
-                "django.core.signing", fromlist=["SignatureExpired"]
-            ).SignatureExpired,
-        ):
-            response = page.request.get(
-                f"{live_server.url}/ingest/phone-auth/{token}/"
-            )
-            assert response.status == 403
-
-    def test_phone_auth_bad_token(self, page, live_server, db):
-        """Invalid token returns 400."""
-        response = page.request.get(
-            f"{live_server.url}/ingest/phone-auth/bad-token/"
+    def test_a_code_signs_in_one_phone(
+        self, page, browser, live_server, staff_user
+    ):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan/")
+        expect(page.get_by_text("Signs in one phone")).to_be_visible()
+        expect(page.get_by_alt_text("QR code")).to_have_js_property(
+            "complete", True
         )
-        assert response.status == 400
+        link = PhoneLink.objects.latest("created_at")
+        url = f"{live_server.url}/ingest/phone-auth/{link.token}/"
+
+        phone = browser.new_context().new_page()
+        phone.goto(url)
+        expect(
+            phone.get_by_role("heading", name="Phone Scanner")
+        ).to_be_visible()
+        open_account_menu(phone)
+        expect(phone.get_by_text("Signed in as")).to_be_visible()
+        expect(phone.get_by_role("link", name="Admin")).to_have_count(0)
+
+        another = browser.new_context().new_page()
+        another.goto(url)
+        expect(
+            another.get_by_role("heading", name="Scan a new code")
+        ).to_be_visible()
+
+    def test_the_code_is_drawn_again_on_coming_back_to_the_page(
+        self, page, live_server, staff_user
+    ):
+        """A code works for a few minutes, and the page may have been in
+        the background for longer."""
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan/")
+        code = page.get_by_alt_text("QR code")
+        before = code.get_attribute("src")
+
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+        expect(code).not_to_have_attribute("src", before)
 
     def test_scan_poll_endpoint(self, page, live_server, staff_user):
         """Poll endpoint returns pending scans for the current user."""

@@ -204,12 +204,7 @@
   </div>
 
   <!-- QR code sidebar for phone handoff (hidden on small/mobile screens) -->
-  <div class="shrink-0 text-center hidden md:block">
-    <p class="text-sm font-medium mb-2">Scan on your phone</p>
-    <img src="{% url 'qr_code' %}" alt="QR code to open barcode scanner on your phone"
-         class="bg-surface p-2 rounded-control border border-line" width="180" height="180">
-    <p class="text-xs text-muted mt-2">Valid for 1 hour</p>
-  </div>
+  {% include "ingest/_phone_code.html" with target="isbn" heading="Scan on your phone" alt="QR code to open barcode scanner on your phone" %}
 </div>
 
 <script src="{% static 'js/barcode-scan.js' %}" defer></script>
