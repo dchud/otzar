@@ -92,6 +92,7 @@
           <div id="account-menu" x-show="open" x-cloak
                class="absolute end-0 top-full z-40 mt-1 w-56 rounded-panel border border-line bg-surface py-1 shadow-overlay">
             <p class="px-4 py-2 text-xs text-muted">Signed in as <b class="text-ink">{{ user.username }}</b></p>
+            <a href="{{ help_url }}" target="_blank" rel="noopener" class="menu-item">Help<span class="sr-only"> (opens in a new tab)</span></a>
             <a href="{% url 'password_change' %}" class="menu-item">Change password</a>
             {% if staff_session %}
             <a href="/admin/" class="menu-item">Admin</a>
@@ -127,6 +128,8 @@
   <footer class="border-t border-line mt-auto">
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 text-sm text-muted flex flex-wrap items-center gap-4">
       <span>otzar</span>
+      <a href="{{ help_url }}" target="_blank" rel="noopener"
+         class="hover:underline hover:text-ink min-h-[44px] inline-flex items-center">Help<span class="sr-only"> (opens in a new tab)</span></a>
       <a href="{{ github_url }}" target="_blank" rel="noopener"
          class="rounded-control hover:bg-hover hover:text-ink min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
          aria-label="otzar on GitHub, opens in a new tab">

@@ -215,6 +215,18 @@ which are off. These groups can be changed and deleted like any other. They are
 added once, when the list is created, and an upgrade does not put back what was
 changed or deleted.
 
+### Shelves
+
+The boxes that ask for a shelf offer every shelf the catalog has, so setting
+the shelves up before cataloging keeps each one written one way. Log in at
+`/admin/`, open **Shelves**, and choose **Add shelf**. **Save and add another**
+goes straight on to the next.
+
+The list shows how many records each shelf has. Changing a shelf's name changes
+it on all of its records. A shelf that somebody typed by mistake stays in the
+boxes until it is deleted: choose **No linked records** beside the list, and
+delete it there.
+
 ### Phones signed in with the QR code
 
 The code on the scanning pages holds a link that signs a phone in as the user

@@ -5,6 +5,9 @@ from django.conf import settings
 from otzar.build_info import GITHUB_URL
 from otzar.staff import is_staff_session
 
+# The user guide, where MkDocs publishes it: `site_url` in mkdocs.yml.
+HELP_URL = "https://dchud.github.io/otzar/user-guide/"
+
 # The main navigation's sections, by the URL names that belong to each.
 # Browse is matched by path instead, since every page under /browse/ is
 # part of it.
@@ -36,7 +39,7 @@ def nav_section(request):
 
 
 def site_chrome(request):
-    """Repository link, build identity, the current section, and whether
+    """Repository and help links, build identity, the current section, and whether
     to show what only staff may do.
 
     ``build_info`` is None when the running tree carries no git
@@ -44,6 +47,7 @@ def site_chrome(request):
     """
     return {
         "github_url": GITHUB_URL,
+        "help_url": HELP_URL,
         "build_info": settings.BUILD_INFO,
         "nav_section": nav_section(request),
         "staff_session": is_staff_session(request),

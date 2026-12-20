@@ -1,12 +1,28 @@
 # User guide
 
-A guide for catalogers and community members using the otzar catalog.
+How to find books in the catalog, and how to add them. **Help**, at the foot of
+every page and in the account menu, opens this guide.
+
+## Your first book
+
+1. **Log in**, at the top right, with the account you were given.
+2. Choose **Add books**. On a phone it is **Add**, at the bottom of the screen.
+3. If the book has a barcode or an ISBN, stay on the first tab and scan it or
+   type the number. If it has neither, choose **Title page** and photograph the
+   page with the title.
+4. Look through the records found, and choose **Use this record** on the one
+   that matches the book in your hand.
+5. Say which shelf the book is on, if you like, and press **Add to catalog**.
+
+If no record matches, see
+[When a search does not find the book](#when-a-search-does-not-find-the-book).
+To scan with your phone while you work on a computer, see
+[Using your phone](#using-your-phone).
 
 ## Searching the catalog
 
-The search bar is available on the home page and at `/search/`. Type any
-combination of title, author, subject, or other terms to search across all
-records.
+The search box is at the top of every page. Type any combination of title,
+author, subject, or other terms to search across all records.
 
 ### Search tips
 
@@ -86,9 +102,9 @@ offers "Bialystok".
 
 ## Browsing the catalog
 
-The browse page at `/browse/` has a list for each way into the collection:
-authors, titles, subjects, series, publishers, places, dates and shelves. It
-opens on the authors. Each entry shows how many records it has.
+**Browse** has a list for each way into the collection: authors, titles,
+subjects, series, publishers, places, dates and shelves. It opens on the
+authors. Each entry shows how many records it has.
 
 - **Open an entry** to see its records in the catalog, narrowed to that entry.
   From there you can add filters or search within them. On a wide screen, the
@@ -139,28 +155,27 @@ reference; the slug is cosmetic.
 
 ## For catalogers
 
-Cataloging features require a login. Go to `/accounts/login/` and sign in with
-the account provided by your administrator.
-
-Once logged in, the ingest interface is available at `/ingest/`.
+Adding and editing records takes a login. Once you are logged in, **Add books**
+and **Queue** are at the top of every page, or at the bottom on a phone.
 
 ### Adding records
 
-There are three ways to add a record. They can be used in any combination for a
-single item.
+**Add books** has a tab for each of the three ways to add a record, and one for
+the queue. They can be used in any combination for a single item.
 
 #### Manual entry
 
-Go to `/ingest/new/`. Fill in the bibliographic fields (title, author,
-publisher, date, etc.) directly. Use this when you have the information at hand
-or when barcode and OCR methods do not produce a match.
+Choose **Enter manually** and type in what you know of the book. Only the title
+is needed. Use this when no catalog has the book.
+[Editing a record](#editing-a-record) says how the form works.
 
 #### Scan or enter an ISBN
 
-Go to `/ingest/scan/`. Use your phone or laptop camera to scan the barcode on a
-book. The app reads the ISBN from the camera feed and searches three external
-catalogs (National Library of Israel, Library of Congress, Deutsche
-Nationalbibliothek) for a matching bibliographic record.
+Choose **Scan or enter ISBN**, which is **ISBN** on a phone. Use your phone or
+laptop camera to scan the barcode on a book. The app reads the ISBN from the
+camera feed and searches three external catalogs (National Library of Israel,
+Library of Congress, Deutsche Nationalbibliothek) for a matching bibliographic
+record.
 
 You can also type the ISBN, with or without hyphens and spaces. The last digit
 of an ISBN is calculated from the others, so the app can usually tell when a
@@ -177,7 +192,7 @@ book may be there: use **Search again** in the review queue later.
 
 #### Title page photograph
 
-Go to `/ingest/scan-title/`. Photograph the title page with your phone camera.
+Choose **Title page**. Photograph the title page with your phone camera.
 The image is sent to the Anthropic API, which returns structured metadata:
 title, author, publisher, place, date, and romanized forms. That metadata
 drives a search against external catalogs (National Library of Israel, Library
@@ -205,6 +220,20 @@ If the photograph cannot be read, the page says why. When the reason is the
 photograph, take a sharper one. When it is the reading service, the photograph
 stays on the page: choose **Run OCR** again later.
 
+#### When a search does not find the book
+
+- **Check what was read.** On the title page tab, **Change** goes back to the
+  details. Correct them and search again. Look at the year first: a Hebrew year
+  can be misread, and a wrong year hides the right book. If the right year finds
+  nothing, try the year before it.
+- **Photograph a second page as well.** The publisher and the year are often on
+  a second title page, or on the back of the first. Open the book so that both
+  pages show, and take one photograph of the two.
+- **Look for the whole set.** A volume of the Talmud may be cataloged only as
+  part of its set. Search with the title of the set, "תלמוד בבלי", with the
+  publisher and the year, and leave the place empty.
+- **Enter it by hand**, if no catalog has it.
+
 ### Choosing a record
 
 The same cards show what was found after a barcode, after a title page and in
@@ -224,9 +253,9 @@ and its shelf. You can still add it, which makes a record for another copy.
 
 **Use this record** opens the record on a page of its own. Choose the one that
 describes your book best; the others can fill in what it leaves out, as the
-next section says. Nothing is added until you press **Add to catalog** there. The page asks for the shelf, offering
-the last three you used, and for notes on your copy. Both can be left empty. It
-may also ask about the author; see
+next section says. Nothing is added until you press **Add to catalog** there.
+The page asks for the [shelf](#shelves) and for notes on your copy. Both can be
+left empty. It may also ask about the author; see
 [Names already in the catalog](#names-already-in-the-catalog). Afterwards you
 are back where you chose the record, with a link to the one just added.
 
@@ -256,10 +285,9 @@ If you rewrite a detail yourself, it is no longer credited to the catalog.
 
 ### The review queue
 
-Scans (both barcode and title page) land in a review queue at `/ingest/queue/`
-rather than being added to the catalog immediately. This supports a workflow
-where one or more people scan books on their phones while another person
-reviews the matches on a laptop.
+Books that were scanned, by ISBN or by title page, wait in the **Queue** until
+somebody adds or discards them. One or more people can scan books on their
+phones while another reviews the matches on a laptop.
 
 Each scan is one row: the title, how many records were found and in which
 catalogs, and who scanned it. The newest is open. Press a row to open or close
@@ -267,6 +295,7 @@ it. A title page scan also keeps its photograph and what was read from it,
 under **Read from the title page**.
 
 From the queue, you can:
+
 - **Use this record**: look over a match and add it to the catalog.
 - **Search again**: repeat the search with the same details. This is offered
   when nothing was found, and when a catalog could not be searched. If a
@@ -300,7 +329,8 @@ the computer and scan the code it shows. For another phone, scan again.
 The phone stays signed in for 12 hours. It can add and edit records, but not
 delete them.
 
-Typical workflow:
+A typical session:
+
 1. Log in on your laptop and open the ISBN or title page screen.
 2. Scan the QR code with your phone.
 3. Walk to the shelves and scan barcodes or photograph title pages on your
@@ -317,13 +347,9 @@ from the catalog record, and you can correct it. Log in, then:
 - When the catalog is showing the records of a publisher's series, choose
   **Edit series**.
 
-The same page adds volumes to a set.
-
-After cataloging one volume, you can indicate which other volumes you hold
-without repeating the full search for each. For example, after finding volume 1
-of a 13-volume set, mark "I have volumes 1, 3, 5, 7" or "I have all 13." The
-app uses known series metadata (title, publisher, total volumes) to streamline
-lookup of additional volumes.
+On a set's page, **Edit** also adds volumes to its list: type "1-13", "all 13"
+or "1, 3, 5". A volume listed this way counts as missing until a record for it
+is added, so this says what the set has and not which volumes you own.
 
 A volume is missing when you have entered it without having it, when its
 number falls between two volumes you have, or when the set's total says there
@@ -357,16 +383,36 @@ added as a new one.
 
 ### Editing a record
 
-To edit an existing record, go to `/ingest/edit/<record-id>/`. This opens the
-same form as manual entry, pre-filled with the record's current data.
+**Edit**, at the top of a record's page, opens the same form as **Enter
+manually**, with what the record has.
 
+- **People, publishers, subjects and shelves** are offered as you type, from
+  those the catalog has, with the best match first. Press one, or use the arrow
+  keys and Enter. The last line of the list adds what you typed as a new one.
+- **Languages and roles** can only be chosen from lists that libraries share,
+  so that each is written one way. If you are not sure of one, leave it out.
+- **The first person** is the one the book is listed under. **Move up** changes
+  the order.
+- **A year** can be known to the year, the decade or the century.
+- **Your copy** has notes, the history of who owned the book, and the text of a
+  bookplate, a dedication or a stamp.
 
-## Physical locations
+Only staff can delete a record. **Delete record** is under **More**, and is not
+there on a phone signed in with the QR code.
 
-Each record can have one or more physical locations describing where the item
-is shelved. Locations are freeform text, not a fixed hierarchy.
+## Shelves
 
-For consistency, adopt a convention within your community. A common pattern is:
+A record can say where the book stands. The name of a shelf is whatever you
+type, and a record can have more than one.
+
+The **Shelf** box offers the shelves the catalog has as you type, with the best
+match first. Press one, or use the arrow keys and Enter. On the page that adds
+a book, the last three shelves you used are buttons under the box. Whoever runs
+the catalog can also [set up the shelves](administration.md#shelves) before
+there are books on them.
+
+A shelf written two ways becomes two shelves, so agree on one way of writing
+them. A common pattern goes from the large to the small:
 
 ```
 Floor 1, Main Hall, Shelf A
@@ -374,9 +420,4 @@ Floor 2, Study Room, Shelf B
 Floor 1, Rare Books, Case 1
 ```
 
-Use whatever scheme makes sense for your space. The location browse view groups
-items by their location text, so consistent labeling helps items appear
-together correctly.
-
-If your community later develops a more structured location scheme (building,
-floor, room, shelf, section), the system can be extended to support it.
+**Browse** has a list of the shelves, and each opens to the books on it.
