@@ -5,8 +5,10 @@ from catalog import views
 app_name = "catalog"
 
 urlpatterns = [
+    # Before the record, and not under it: a title can be "Delete", and
+    # no record has that for its id.
     path(
-        "<str:record_id>/delete/",
+        "delete/<str:record_id>/",
         views.delete_record,
         name="delete_record",
     ),
