@@ -260,10 +260,16 @@ _GEMATRIA = {
     "ת": 400,
 }
 
-# Hebrew printing begins in the 1470s, so no title page carries an
-# earlier year; the upper bound leaves room without admitting nonsense.
+# Letters without their thousands are a year of Hebrew printing, which
+# begins in the 1470s. Most shorter sums are abbreviations.
 _HEBREW_YEAR_MIN = 5230
 _HEBREW_YEAR_MAX = 6000
+
+# A year that says which thousand it is in: ה'תש"ע, or ד'תתק"ץ in a
+# manuscript. A mark after each letter makes a word, not a year.
+_WITH_THOUSANDS_RE = re.compile(
+    rf"([דה])['‘’׳]([{_HEBREW_LETTERS}]+(?:[\"“”״][{_HEBREW_LETTERS}])?)"
+)
 
 # The Hebrew year beginning in the autumn of Gregorian year N runs
 # mostly through N+1, and that is the year the catalogs record.
@@ -271,25 +277,26 @@ _HEBREW_GREGORIAN_OFFSET = 3760
 
 
 def _hebrew_year(token: str) -> int | None:
-    """The year a run of Hebrew letters adds up to, or None for one
-    outside the range of Hebrew printing.
+    """The year a run of Hebrew letters adds up to, or None for one that
+    is not a year.
 
-    A leading ה with more letters after it is always the thousands
-    marker, because the letters of a year run from high to low and ה,
-    worth five, could only come last. Without the marker the fifth
-    millennium is assumed, as it is on the page.
+    A leading ה with more letters after it is the thousands even without
+    its mark, because the letters of a year run from high to low and ה,
+    worth five, could only come last. With no thousands the year is
+    after 5000, as it is on the page.
     """
+    if marked := _WITH_THOUSANDS_RE.fullmatch(token):
+        year = 1000 * _GEMATRIA[marked[1]] + _sum(marked[2])
+        return year if year <= _HEBREW_YEAR_MAX else None
     letters = [char for char in token if char in _GEMATRIA]
-    thousands = 0
     if len(letters) > 1 and letters[0] == "ה":
-        thousands = 5000
         letters = letters[1:]
-    year = sum(_GEMATRIA[char] for char in letters)
-    if thousands:
-        year += thousands
-    elif year < 1000:
-        year += 5000
+    year = 5000 + _sum(letters)
     return year if _HEBREW_YEAR_MIN <= year <= _HEBREW_YEAR_MAX else None
+
+
+def _sum(letters) -> int:
+    return sum(_GEMATRIA.get(char, 0) for char in letters)
 
 
 def hebrew_year_to_gregorian(value: str | None) -> int | None:
@@ -300,7 +307,7 @@ def hebrew_year_to_gregorian(value: str | None) -> int | None:
     :func:`page_years` gives both years a Hebrew one covers.
 
     Returns None for anything that is not a year: a word without a
-    geresh or gershayim, a sum outside the range of Hebrew printing
+    geresh or gershayim, a sum too small to be a year of Hebrew printing
     (לפ"ק, the "small count" tag that follows a year, sums to 210), or
     empty input.
     """

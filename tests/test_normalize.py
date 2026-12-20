@@ -40,7 +40,23 @@ class TestTheYearsOnAPage:
         assert page_years('תער"ב') == page_years('תרע"ב') == {1911, 1912}
         assert page_years('תשד"מ') == {1983, 1984}
 
-    @pytest.mark.parametrize("printed", [None, "", "שנת", "לפ״ק", "ירושלים"])
+    @pytest.mark.parametrize(
+        "written, years",
+        [
+            ("ה'א", {1240, 1241}),
+            ("ד'תתק\"ץ", {1229, 1230}),
+            ("ד׳תש״ס", {999, 1000}),
+            ("ד'ת\"ק", {739, 740}),
+        ],
+    )
+    def test_a_year_before_printing_is_read_from_its_thousands(
+        self, written, years
+    ):
+        assert page_years(written) == years
+
+    @pytest.mark.parametrize(
+        "printed", [None, "", "שנת", "לפ״ק", "ירושלים", "ד'ב'ר'"]
+    )
     def test_a_word_is_not_a_year(self, printed):
         assert page_years(printed) == frozenset()
         assert in_gregorian(printed) == ""
