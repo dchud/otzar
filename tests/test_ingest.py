@@ -266,7 +266,7 @@ class TestCandidateRecordCreation:
         "source_catalog": "NLI",
         "source_marc": {"leader": "00000nam a2200000 a 4500"},
         "subjects": ["Bible. Old Testament -- Criticism"],
-        "additional_authors": ["Rudolph, Wilhelm"],
+        "additional_authors": [{"name": "Rudolph, Wilhelm", "roles": []}],
         "isbn": "9783438052285",
         "lccn": "75950123",
     }

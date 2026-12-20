@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load bidi %}
+{% load bidi relators %}
 {% load language_names %}
 
 {% block title %}Confirm record — otzar{% endblock %}
@@ -20,9 +20,9 @@
     {% if candidate.author %}
     <div>
       <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Author{{ candidate.additional_authors|length|yesno:",s," }}</h3>
-      <p>{{ candidate.author|bdi }}</p>
-      {% for name in candidate.additional_authors %}
-      <p class="text-muted">{{ name|bdi }}</p>
+      <p>{{ candidate.author|bdi }}{% if candidate.author_roles %} <span class="text-muted">({{ candidate.author_roles|role_names|bdi }})</span>{% endif %}</p>
+      {% for added in candidate.additional_authors %}
+      <p class="text-muted">{{ added.name|bdi }}{% if added.roles %} ({{ added.roles|role_names|bdi }}){% endif %}</p>
       {% endfor %}
     </div>
     {% endif %}

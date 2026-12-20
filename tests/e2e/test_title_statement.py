@@ -29,7 +29,9 @@ MULTIVOLUME_CANDIDATE = {
     "volume_part_title": "Sefer Mishpatim /",
     "statement_of_responsibility": STATEMENT,
     "author": "Rashi,",
-    "additional_authors": ["Herczeg, Yisrael Isser Zvi."],
+    "additional_authors": [
+        {"name": "Herczeg, Yisrael Isser Zvi.", "roles": []}
+    ],
     "date": "1999",
     "publisher": "Mesorah Publications",
     "place": "Brooklyn, N.Y.",

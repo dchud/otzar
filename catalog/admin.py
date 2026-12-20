@@ -1,12 +1,15 @@
 from collections.abc import Callable
 from typing import ClassVar
 
+from django import forms
 from django.contrib import admin
 from django.db.models import Count
 
+from catalog.forms import RolesField
 from catalog.language_codes import language_name
 from catalog.models import (
     Author,
+    Contribution,
     ExternalIdentifier,
     Location,
     Publisher,
@@ -120,6 +123,19 @@ class IndexedAdmin(admin.ModelAdmin):
         reindex_records(record_ids)
 
 
+class ContributionForm(forms.ModelForm):
+    roles = RolesField(
+        widget=forms.TextInput(attrs={"aria-label": "Roles", "size": 40})
+    )
+
+
+class ContributionInline(admin.TabularInline):
+    model = Contribution
+    form = ContributionForm
+    autocomplete_fields: ClassVar[list[str]] = ["author"]
+    extra = 1
+
+
 class ExternalIdentifierInline(admin.TabularInline):
     model = ExternalIdentifier
     extra = 1
@@ -163,12 +179,12 @@ class RecordAdmin(IndexedAdmin):
         "updated_at",
     ]
     filter_horizontal: ClassVar[list[str]] = [
-        "authors",
         "subjects",
         "publishers",
         "locations",
     ]
     inlines: ClassVar[list[type[admin.TabularInline]]] = [
+        ContributionInline,
         ExternalIdentifierInline,
         TitlePageImageInline,
     ]

@@ -1,4 +1,4 @@
-{% load bidi language_names %}{% comment %}
+{% load bidi language_names relators %}{% comment %}
   The record picked from the results, beside them: its title as on the
   item with the romanized form beneath, its shelf, and the fields a
   reader checks before opening it. Where the record came from is always
@@ -29,12 +29,12 @@
   </p>
 
   <dl class="preview-fields">
-    {% if preview.authors.all %}
-    <dt>Author{{ preview.authors.all|length|pluralize }}</dt>
+    {% if preview.contributions.all %}
+    <dt>Author{{ preview.contributions.all|length|pluralize }}</dt>
     <dd>
-      {% for author in preview.authors.all %}
-      <span class="block"><a href="{% url 'author-detail-no-slug' pk=author.pk %}" class="text-link hover:underline">{{ author.name|bdi }}</a></span>
-      {% if author.name_romanized %}<span class="block text-muted">{{ author.name_romanized|bdi }}</span>{% endif %}
+      {% for contribution in preview.contributions.all %}
+      <span class="block"><a href="{% url 'author-detail-no-slug' pk=contribution.author.pk %}" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>{% if contribution.roles %} <span class="text-muted">{{ contribution.roles|role_names|bdi }}</span>{% endif %}</span>
+      {% if contribution.author.name_romanized %}<span class="block text-muted">{{ contribution.author.name_romanized|bdi }}</span>{% endif %}
       {% endfor %}
     </dd>
     {% endif %}

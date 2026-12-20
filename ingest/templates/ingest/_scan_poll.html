@@ -1,4 +1,4 @@
-{% load bidi language_names %}
+{% load bidi language_names relators %}
 {% if scans %}
 {% for scan in scans %}
 <div class="border border-line rounded-panel p-6 space-y-4"
@@ -54,10 +54,11 @@
           {% if candidate.author %}
           <p><span class="font-medium">Author:</span> {{ candidate.author|bdi }}
             {% if candidate.author_alternate %}<span class="text-ink"> / {{ candidate.author_alternate|bdi }}</span>{% endif %}
+            {% if candidate.author_roles %}<span class="text-muted">({{ candidate.author_roles|role_names|bdi }})</span>{% endif %}
           </p>
           {% endif %}
           {% if candidate.additional_authors %}
-          <p><span class="font-medium">Additional authors:</span> {% for name in candidate.additional_authors %}{{ name|bdi }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+          <p><span class="font-medium">Additional authors:</span> {% for added in candidate.additional_authors %}{{ added.name|bdi }}{% if added.roles %} <span class="text-muted">({{ added.roles|role_names|bdi }})</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
           {% endif %}
         </div>
 

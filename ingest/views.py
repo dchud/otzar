@@ -28,7 +28,7 @@ from catalog.models import (
     TitlePageImage,
 )
 from catalog.search import ensure_fts_table, index_record
-from catalog.utils import strip_marc_punctuation
+from catalog.utils import description_text, strip_marc_punctuation
 from ingest.authority import (
     candidate_author_forms,
     find_author_matches,
@@ -290,6 +290,7 @@ def _create_record_from_candidate(
         language=candidate.get("language") or "",
         source_marc=candidate.get("source_marc"),
         source_catalog=candidate.get("source_catalog") or "",
+        **description_text(candidate),
         notes=notes,
         created_by=user,
     )
@@ -297,7 +298,7 @@ def _create_record_from_candidate(
 
     author = resolve_candidate_author(candidate, author_choice)
     if author is not None:
-        record.authors.add(author)
+        record.add_contributor(author, candidate.get("author_roles"))
 
     publisher_name = strip_marc_punctuation(candidate.get("publisher"))
     if publisher_name:
@@ -619,10 +620,11 @@ def edit_record(request, record_id):
             )
     else:
         initial = {}
-        first_author = record.authors.first()
-        if first_author:
-            initial["author_name"] = first_author.name
-            initial["author_name_romanized"] = first_author.name_romanized
+        first = record.contributions.select_related("author").first()
+        if first:
+            initial["author_name"] = first.author.name
+            initial["author_name_romanized"] = first.author.name_romanized
+            initial["author_roles"] = first.roles
 
         first_publisher = record.publishers.first()
         if first_publisher:
@@ -979,7 +981,9 @@ def _attach_related(record, cleaned_data):
                 ).strip()
             },
         )
-        record.authors.add(author)
+        contribution, _ = record.contributions.get_or_create(author=author)
+        contribution.roles = cleaned_data["author_roles"]
+        contribution.save()
 
     publisher_name = cleaned_data.get("publisher_name", "").strip()
     if publisher_name:
@@ -1002,11 +1006,11 @@ def _attach_from_candidate(record, candidate):
     from catalog.models import ExternalIdentifier, Subject
 
     # Additional authors from MARC 700 fields
-    for author_name in candidate.get("additional_authors", []):
-        author_name = strip_marc_punctuation(author_name)
+    for added in candidate.get("additional_authors", []):
+        author_name = strip_marc_punctuation(added["name"])
         if author_name:
             author, _ = Author.objects.get_or_create(name=author_name)
-            record.authors.add(author)
+            record.add_contributor(author, added["roles"])
 
     # Subjects from MARC 650 fields
     for heading in candidate.get("subjects", []):
