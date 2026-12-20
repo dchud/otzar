@@ -13,7 +13,7 @@ def record_detail(request, record_id, slug=None):
         record = Record.objects.prefetch_related(
             "contributions__author",
             "subjects",
-            "publishers",
+            results.PUBLISHERS_IN_ORDER,
             "locations",
             "series",
             "external_identifiers",

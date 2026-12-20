@@ -5,7 +5,7 @@ import pytest
 from django.test import Client, RequestFactory
 
 from catalog import results
-from catalog.models import Location, Record, Subject
+from catalog.models import Author, Location, Publisher, Record, Subject
 from catalog.search import ensure_fts_table, index_record, reindex_all
 
 
@@ -255,3 +255,33 @@ class TestPreview:
         content = response.content.decode()
         preview = content[content.index('id="preview"') :]
         assert "Manuscript four" in preview
+
+
+@pytest.mark.parametrize(
+    "people, line",
+    [
+        (5, "A; B; C; D; E"),
+        (6, "A; B; C; and 3 more"),
+    ],
+)
+def test_a_result_counts_the_names_past_the_first_few(db, people, line):
+    ensure_fts_table()
+    record = _record("Archive")
+    for name in "ABCDEF"[:people]:
+        record.add_contributor(Author.objects.create(name=name))
+    (row,) = results.find(_selection()).rows
+    assert row.byline == [line]
+
+
+def test_a_result_names_people_and_publishers_in_the_records_order(db):
+    ensure_fts_table()
+    record = _record("Sefer", place_of_publication="Yerushalayim")
+    for name in ("Zunz, Leopold", "American Academy for Jewish Research"):
+        record.add_contributor(Author.objects.create(name=name))
+    for name in ("Mosad Byaliḳ", "Magnes"):
+        record.publishers.add(Publisher.objects.create(name=name))
+    (row,) = results.find(_selection()).rows
+    assert row.byline == [
+        "Zunz, Leopold; American Academy for Jewish Research",
+        "Yerushalayim : Mosad Byaliḳ, Magnes",
+    ]
