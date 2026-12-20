@@ -140,6 +140,8 @@ Key files:
 - `ingest/comparison.py` -- which candidates may be one book, and the facts on
   which they disagree
 - `ingest/cards.py` -- lays candidates out as the cards a person chooses from
+- `ingest/filling.py` -- what a chosen candidate leaves out that other
+  catalogs' candidates for the same book give
 - `ingest/photographs.py` -- checks an uploaded photograph before it is stored
 - `ingest/phone.py` -- the session of a phone signed in with the QR code
 - `ingest/models.py` -- `ScanResult`, `APIUsageLog` and `PhoneLink` models
@@ -185,12 +187,16 @@ Data flows through the system in this sequence:
    are grouped, and the facts they disagree on are marked. A card's notes and
    MARC load when they are opened. The user chooses one and adds it on a page
    of its own (`confirm_candidate`). The links to that page carry the list they
-   are in as `from`, and adding or discarding leads back there.
+   are in as `from`, and adding or discarding leads back there. That page
+   offers the other candidates for the book as ones to include: each ticked one
+   fills what the chosen one leaves out and replaces nothing
+   (`ingest/filling.py`).
 
 6. **Record creation** -- The selected candidate becomes a `Record` in the
    catalog, with related `Author`, `Subject`, `Publisher`,
-   `ExternalIdentifier`, and other entities created as needed. The record is
-   indexed for full-text search.
+   `ExternalIdentifier`, and other entities created as needed. Each included
+   candidate is kept as an `OtherSource`. The record is indexed for full-text
+   search.
 
 7. **VIAF enrichment** -- Author records can be enriched via `sources/viaf.py`,
    which searches the Virtual International Authority File to resolve VIAF IDs,
@@ -206,9 +212,16 @@ All models live in `catalog/models.py` except `ScanResult`, `APIUsageLog` and
 The central model. Holds a unique `record_id` (auto-generated with a
 configurable prefix), title (with optional romanized form), subtitle,
 publication date (both integer for sorting and display string), place of
-publication, language, source catalog (NLI or LC), and the original MARC data
-as JSON in `source_marc`. Linked to a creating user. Has M2M relationships to
-Author, Subject, Publisher, and Location.
+publication, language, source catalog (NLI, LC or DNB), and the original MARC
+data as JSON in `source_marc`. Linked to a creating user. Has M2M relationships
+to Author, Subject, Publisher, and Location.
+
+### OtherSource
+
+Another catalog's record for the same book, included when the `Record` was
+made. Holds the catalog, its MARC as JSON, and in `gave` the values taken from
+it, by detail. `catalog/credits.py` compares those with what the record has, so
+a value that a person has since rewritten is not credited to the catalog.
 
 ### Author
 

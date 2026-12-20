@@ -1,0 +1,7 @@
+{% load bidi %}{% comment %}The paragraph of a card, in ISBD order, with
+what other records for the book disagree on marked. Takes "card", an
+ingest.cards.Card.{% endcomment %}
+{% for pieces in card.statements %}
+{% if not forloop.first %}<span class="text-muted">—</span>{% endif %}
+{% for piece in pieces %}{% if piece.punctuation %}{{ piece.text }}{% elif piece.differs %}<mark class="differs">{{ piece.text|bdi:card.record.language }}</mark>{% else %}{{ piece.text|bdi:card.record.language }}{% endif %}{% endfor %}.
+{% endfor %}

@@ -23,6 +23,8 @@
     {% include "ingest/_card.html" with alone=True %}
   </div>
 
+  {% if offers %}{% include "ingest/_other_records.html" %}{% endif %}
+
   <section class="record-copy" aria-labelledby="copy-heading">
     <h2 id="copy-heading" class="text-base font-semibold">This copy</h2>
     <div x-data="picker({ items: chosenNow('shelves'), url: '{% url 'suggestions' 'shelf' %}', adds: 'shelf' })">

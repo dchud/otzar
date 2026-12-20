@@ -43,10 +43,7 @@ Context:
       <dt class="sr-only">Published</dt>
       <dd>
         {% if card.printed %}<span class="block">{{ card.printed|bdi:record.language }}</span>{% endif %}
-        {% for pieces in card.statements %}
-        {% if not forloop.first %}<span class="text-muted">—</span>{% endif %}
-        {% for piece in pieces %}{% if piece.punctuation %}{{ piece.text }}{% elif piece.differs %}<mark class="differs">{{ piece.text|bdi:record.language }}</mark>{% else %}{{ piece.text|bdi:record.language }}{% endif %}{% endfor %}.
-        {% endfor %}
+        {% include "ingest/_statements.html" %}
       </dd>
       {% endif %}
       {% if card.subjects %}

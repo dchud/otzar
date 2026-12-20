@@ -222,12 +222,37 @@ after **Not given**.
 A book you already have is marked **Already in the catalog**, with a link to it
 and its shelf. You can still add it, which makes a record for another copy.
 
-**Use this record** opens the record on a page of its own. Nothing is added
-until you press **Add to catalog** there. The page asks for the shelf, offering
+**Use this record** opens the record on a page of its own. Choose the one that
+describes your book best; the others can fill in what it leaves out, as the
+next section says. Nothing is added until you press **Add to catalog** there. The page asks for the shelf, offering
 the last three you used, and for notes on your copy. Both can be left empty. It
 may also ask about the author; see
 [Names already in the catalog](#names-already-in-the-catalog). Afterwards you
 are back where you chose the record, with a link to the one just added.
+
+### Adding details from other catalogs
+
+When other records may be for the same book, the page has a section for them,
+**Add details from other catalogs**. Each one has a box, and the words beside
+the box say what ticking it adds, such as "Add the romanized title and LCCN
+from the Library of Congress". The values are shown under it.
+
+- A record you tick fills in what the one you chose leaves out. It changes
+  nothing that the one you chose already gives.
+- If two give the same detail, the first in the list is used.
+- Under each is whether it agrees with the one you chose, or what it differs
+  in. A different year, edition or number of pages can mean a different
+  edition of the book. Leave that one out.
+- Subjects are added only when the record you chose has none. A name gets its
+  romanized form only when the other record gives the same name in its own
+  script.
+- Every ISBN is kept, and each library's own number for the book, so that the
+  book is recognized if you scan it again.
+
+The page of the new record says at the end where it came from, such as "Record
+from the National Library of Israel; romanized title and LCCN from the Library
+of Congress". Press that line to see the records as those catalogs sent them.
+If you rewrite a detail yourself, it is no longer credited to the catalog.
 
 ### The review queue
 

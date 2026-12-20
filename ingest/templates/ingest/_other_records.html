@@ -1,0 +1,37 @@
+{% comment %}The other records for the book, on the page that adds one of
+them: a box for each, which says what ticking it adds.
+
+Context:
+  offers    ingest.filling.Offer for each
+  included  the keys of those already ticked
+  gone      true when one that was ticked is no longer on the scan
+  card      the ingest.cards.Card of the record being added
+{% endcomment %}
+{% load bidi %}
+<section class="record-others" aria-labelledby="others-heading">
+  <h2 id="others-heading" class="text-base font-semibold">Add details from other catalogs</h2>
+  {% if gone %}<p class="text-danger" role="alert">These records have been searched for again since you opened this page. Choose again what to add.</p>{% endif %}
+  {% if offers|length == 1 %}
+  <p>There is another record that may be for this book. Tick it to combine the two: it fills in what is missing here and changes nothing already here. Leave it out if it is for a different edition.</p>
+  {% else %}
+  <p>There are {{ offers|length }} other records that may be for this book. Tick any to combine them with this one: they fill in what is missing here and change nothing already here. Leave out any that is for a different edition. Where two give the same detail, the first is used.</p>
+  {% endif %}
+  {% for offer in offers %}
+  <div class="offer">
+    {% if offer.what %}
+    <label class="offer-choice">
+      <input type="checkbox" name="include" value="{{ offer.key }}" aria-describedby="offer-{{ offer.key }}"{% if offer.key in included %} checked{% endif %}>
+      <span>Add {{ offer.what }} from {% if offer.card.source == card.source %}another {{ offer.card.source }} record{% else %}the {{ offer.card.source }}{% endif %}</span>
+    </label>
+    {% endif %}
+    <div id="offer-{{ offer.key }}" class="offer-about">
+      {% if offer.what %}
+      <p class="record-numbers">{% for name, value in offer.values %}<span><span class="text-muted">{{ name|capfirst }}</span> {{ value|bdi }}</span>{% endfor %}</p>
+      {% else %}
+      <p>{% if offer.card.source == card.source %}Another {{ offer.card.source }} record{% else %}The {{ offer.card.source }} record{% endif %} adds nothing to this one.</p>
+      {% endif %}
+      <p class="text-muted">{% if offer.card.differs %}It differs from this one in {{ offer.card.differences }}{% else %}It agrees with this one wherever both give a fact{% endif %}: {% include "ingest/_statements.html" with card=offer.card %}</p>
+    </div>
+  </div>
+  {% endfor %}
+</section>
