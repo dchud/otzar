@@ -7,15 +7,15 @@
 {% if preview %}
 <article class="preview" aria-labelledby="preview-title">
   <p class="font-mono text-xs text-muted">{{ preview.record_id }}</p>
-  <h2 id="preview-title" class="text-xl font-semibold"{{ preview.title|dir_attr }}>{{ preview.title }}</h2>
+  <h2 id="preview-title" tabindex="-1" class="text-xl font-semibold"{{ preview.title|text_attrs:preview.language }}>{{ preview.title }}</h2>
   {% if preview.subtitle %}
-  <p class="text-sm"{{ preview.subtitle|dir_attr }}>{{ preview.subtitle }}</p>
+  <p class="text-sm"{{ preview.subtitle|text_attrs:preview.language }}>{{ preview.subtitle }}</p>
   {% endif %}
   {% if preview.title_romanized and preview.title_romanized != preview.title %}
-  <p class="text-sm text-muted"{{ preview.title_romanized|dir_attr }}>{{ preview.title_romanized }}</p>
+  <p class="text-sm text-muted"{{ preview.title_romanized|text_attrs:preview.language }}>{{ preview.title_romanized }}</p>
   {% endif %}
   {% if preview.statement_of_responsibility %}
-  <p class="text-sm"{{ preview.statement_of_responsibility|dir_attr }}>{{ preview.statement_of_responsibility }}</p>
+  <p class="text-sm"{{ preview.statement_of_responsibility|text_attrs:preview.language }}>{{ preview.statement_of_responsibility }}</p>
   {% endif %}
 
   {% include "catalog/_shelf.html" with shelved=preview shelf_class="my-2.5" %}
@@ -26,21 +26,21 @@
     <dd>
       {% for contribution in preview.contributions.all %}
       <span class="block"><a href="{% url 'home' %}?author={{ contribution.author.pk }}" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>{% if contribution.roles %} <span class="text-muted">{{ contribution.roles|role_names|bdi }}</span>{% endif %}</span>
-      {% if contribution.author.name_romanized %}<span class="block text-muted">{{ contribution.author.name_romanized|bdi }}</span>{% endif %}
+      {% if contribution.author.name_romanized %}<span class="block text-muted">{{ contribution.author.name_romanized|romanized_bdi:contribution.author.name }}</span>{% endif %}
       {% endfor %}
     </dd>
     {% endif %}
     {% if preview.place_of_publication or preview.publishers.all or preview.get_date_display %}
     <dt>Published</dt>
     <dd>
-      {% if preview.place_of_publication %}<span class="block">{{ preview.place_of_publication|bdi }}</span>{% endif %}
-      {% for publisher in preview.publishers.all %}<span class="block">{{ publisher.name|bdi }}</span>{% endfor %}
+      {% if preview.place_of_publication %}<span class="block">{{ preview.place_of_publication|bdi:preview.language }}</span>{% endif %}
+      {% for publisher in preview.publishers.all %}<span class="block">{{ publisher.name|bdi:preview.language }}</span>{% endfor %}
       {% if preview.get_date_display %}<span class="block">{{ preview.get_date_display|bdi }}</span>{% endif %}
     </dd>
     {% endif %}
     {% if preview.series.all %}
     <dt>Series</dt>
-    <dd>{% for series in preview.series.all %}<span class="block">{{ series.title|bdi }}</span>{% endfor %}</dd>
+    <dd>{% for series in preview.series.all %}<span class="block">{{ series.title|bdi:preview.language }}</span>{% endfor %}</dd>
     {% endif %}
     {% if preview.language %}
     <dt>Language</dt>

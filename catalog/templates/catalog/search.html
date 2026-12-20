@@ -72,6 +72,9 @@
     {% if found.chosen %}
     <a href="{{ selection.clear_url }}" class="text-link text-sm hover:underline">Clear filters</a>
     {% endif %}
+    {% if user.is_authenticated and selection.series|length == 1 %}
+    <a href="{% url 'series_manage' series_id=selection.series.0 %}" class="text-link text-sm hover:underline">Edit series</a>
+    {% endif %}
     <span class="flex-1"></span>
     <a href="#filters" class="btn btn-secondary md:hidden">
       <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
@@ -100,9 +103,9 @@
          @click="show($event, $el)"
          :aria-current="isPicked($el) ? 'true' : null">
         <div class="result-text">
-          <h2 class="result-title"{{ row.record.title|dir_attr }}>{{ row.record.title }}</h2>
-          {% if row.record.subtitle %}<p class="result-subtitle"{{ row.record.subtitle|dir_attr }}>{{ row.record.subtitle }}</p>{% endif %}
-          {% if row.romanized_title %}<p class="result-subtitle"{{ row.romanized_title|dir_attr }}>{{ row.romanized_title }}</p>{% endif %}
+          <h2 class="result-title"{{ row.record.title|text_attrs:row.record.language }}>{{ row.record.title }}</h2>
+          {% if row.record.subtitle %}<p class="result-subtitle"{{ row.record.subtitle|text_attrs:row.record.language }}>{{ row.record.subtitle }}</p>{% endif %}
+          {% if row.romanized_title %}<p class="result-subtitle"{{ row.romanized_title|text_attrs:row.record.language }}>{{ row.romanized_title }}</p>{% endif %}
           {% if row.byline %}
           <p class="result-line"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>
           {% endif %}

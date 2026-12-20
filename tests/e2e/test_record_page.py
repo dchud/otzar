@@ -214,6 +214,31 @@ class TestTheWayBack:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestTheLanguageOfTheText:
+    """What a screen reader picks a voice by."""
+
+    def test_each_form_of_a_title_is_marked(self, page, live_server, db):
+        record = Record.objects.create(
+            title="משנה תורה",
+            title_romanized="Mishneh Torah",
+            language="heb",
+        )
+        open_record(page, live_server, record)
+        title = page.get_by_role("heading", level=1)
+        assert title.evaluate("el => el.closest('[lang]').lang") == "he"
+        romanized = page.get_by_text("Mishneh Torah", exact=True)
+        expect(romanized).to_have_attribute("lang", "he-Latn")
+
+    def test_a_result_is_marked(self, page, live_server, sample_record):
+        german = Record.objects.create(title="Der Zauberberg", language="ger")
+        index_record(german)
+        page.goto(live_server.url)
+        expect(
+            search_results(page).get_by_role("heading", name="Der Zauberberg")
+        ).to_have_attribute("lang", "de")
+
+
+@pytest.mark.django_db(transaction=True)
 class TestRelatedRecords:
     def test_the_rest_of_an_authors_works_open_in_search(
         self, page, live_server, sample_record
@@ -226,10 +251,11 @@ class TestRelatedRecords:
             index_record(record)
         open_record(page, live_server, sample_record)
         expect(
-            page.get_by_role("heading", name="By Duguid, Paul · 4")
+            page.get_by_role("heading", name="Also by Duguid, Paul")
         ).to_be_visible()
 
-        page.get_by_role("link", name="All by Duguid, Paul").click()
+        # The number is the one the link opens, this record included.
+        page.get_by_role("link", name="All 5 by Duguid, Paul").click()
         expect(search_results(page).get_by_role("listitem")).to_have_count(5)
         page.get_by_role(
             "link", name="Remove filter: Author, Duguid, Paul"
@@ -245,7 +271,7 @@ class TestRelatedRecords:
         )
         open_record(page, live_server, sample_record)
         expect(
-            page.get_by_role("heading", name="On the same subjects · 1")
+            page.get_by_role("heading", name="Also on the same subjects")
         ).to_be_visible()
         page.get_by_role("link", name="Community of Practice").click()
         expect(page.get_by_role("heading", level=1)).to_have_text(
@@ -270,6 +296,18 @@ class TestActions:
         delete.click()
         page.wait_for_url(f"{live_server.url}/")
         assert not Record.objects.exists()
+
+    def test_a_record_called_delete_can_be_read(
+        self, page, live_server, staff_user
+    ):
+        record = Record.objects.create(title="Delete")
+        login(page, live_server)
+        open_record(page, live_server, record)
+        expect(page).to_have_url(
+            f"{live_server.url}/catalog/{record.record_id}/delete/"
+        )
+        expect(page.get_by_role("heading", level=1)).to_have_text("Delete")
+        assert Record.objects.exists()
 
     def test_a_cataloger_can_edit_and_not_delete(
         self, page, live_server, sample_record, django_user_model

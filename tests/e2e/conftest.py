@@ -91,7 +91,9 @@ def sample_record(db, staff_user):
         source_catalog="LC",
         created_by=staff_user,
     )
-    record.authors.add(author, author2)
+    # One at a time, which is the order the record names them in.
+    record.authors.add(author)
+    record.authors.add(author2)
     record.publishers.add(publisher)
     record.subjects.add(subject, subject2)
     record.locations.add(location)

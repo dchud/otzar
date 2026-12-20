@@ -2,7 +2,11 @@ import pycountry
 import pytest
 from django.template import Context, Template
 
-from catalog.language_codes import language_name
+from catalog.language_codes import (
+    language_name,
+    language_tag,
+    text_language,
+)
 from catalog.models import Record
 from catalog.templatetags.language_names import (
     language_name as language_name_filter,
@@ -261,6 +265,13 @@ class TestAdminLanguageFilter:
         assert ">German<" in body
         assert ">English<" in body
 
+    def test_blanks_are_not_a_language_to_filter_by(
+        self, superuser_client, records
+    ):
+        Record.objects.create(title="Blank", language="   ")
+        response = superuser_client.get("/admin/catalog/record/")
+        assert "?language=+" not in response.content.decode()
+
     def test_filtering_by_code_narrows_the_list(
         self, superuser_client, records
     ):
@@ -268,3 +279,86 @@ class TestAdminLanguageFilter:
         body = response.content.decode()
         assert "Ein Buch" in body
         assert "A book" not in body
+
+
+class TestLanguageTag:
+    """The tag an HTML lang attribute takes, from a MARC code."""
+
+    @pytest.mark.parametrize(
+        ("code", "tag"),
+        [
+            ("heb", "he"),
+            ("yid", "yi"),
+            ("ger", "de"),
+            ("eng", "en"),
+            ("lad", "lad"),  # no two-letter code
+            ("grc", "grc"),
+            ("scr", "hr"),  # withdrawn from MARC
+            (" HEB ", "he"),
+        ],
+    )
+    def test_names_the_language(self, code, tag):
+        assert language_tag(code) == tag
+
+    @pytest.mark.parametrize(
+        "code", ["", None, "   ", "|||", "mul", "und", "zxx", "gem"]
+    )
+    def test_nothing_for_a_code_that_names_no_one_language(self, code):
+        assert language_tag(code) == ""
+
+
+class TestTextLanguage:
+    @pytest.mark.parametrize(
+        ("text", "code", "tag"),
+        [
+            ("משנה תורה", "heb", "he"),
+            ("טביה דער מילכיקער", "yid", "yi"),
+            ("Der Zauberberg", "ger", "de"),
+            ("Война и мир", "rus", "ru"),
+            ("紅樓夢", "chi", "zh"),
+            ("雪国", "jpn", "ja"),
+        ],
+    )
+    def test_a_title_in_the_records_language(self, text, code, tag):
+        assert text_language(text, code) == tag
+
+    @pytest.mark.parametrize(
+        ("text", "code", "tag"),
+        [
+            ("Mishneh Torah", "heb", "he-Latn"),
+            ("Ṭevyeh der milkhiḳer", "yid", "yi-Latn"),
+            ("ʻIvrit", "heb", "he-Latn"),  # the ayn is in no script
+            ("Voĭna i mir", "rus", "ru-Latn"),
+        ],
+    )
+    def test_a_romanized_title(self, text, code, tag):
+        assert text_language(text, code) == tag
+
+    @pytest.mark.parametrize(
+        ("text", "code", "tag"),
+        [
+            ("משנה תורה", "eng", "he"),  # a Hebrew title, English record
+            ("משנה תורה", "mul", "he"),
+            ("משנה תורה", "", "he"),  # a name, which has no record
+            ("كتاب", "", "ar"),
+            ("Толстой", "", "ru"),
+            ("101 תוכנות", "heb", "he"),  # digits are in no script
+        ],
+    )
+    def test_the_script_decides_when_the_record_does_not(
+        self, text, code, tag
+    ):
+        assert text_language(text, code) == tag
+
+    @pytest.mark.parametrize(
+        ("text", "code"),
+        [
+            ("Weber, Max", ""),
+            ("Essays", "mul"),
+            ("1984", "heb"),
+            ("", "heb"),
+            (None, "heb"),
+        ],
+    )
+    def test_nothing_when_nothing_says(self, text, code):
+        assert text_language(text, code) == ""

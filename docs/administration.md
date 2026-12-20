@@ -97,7 +97,8 @@ ways:
 Users, and add a new user. Staff status is not required for cataloging; any
 authenticated user can access ingest features. Staff status opens the admin and
 allows records to be deleted, but not on a phone signed in with the QR code,
-where every account has only a cataloger's access.
+where every account has only a cataloger's access. Deleting a record deletes
+its cover and the photographs of its title page.
 
 **Via command line** (initial setup). On the deployed site, from the
 owner's machine:
@@ -458,8 +459,9 @@ aws s3 rm --recursive s3://<backup bucket>/<old path>/
 ```
 
 Images are not rolled back with the database. They stay in the media bucket,
-so a restored record points at an image that still exists unless the image was
-deleted more than 30 days earlier.
+so a restored record points at an image that still exists. The exception is a
+record that had been deleted: its cover and its photographs were deleted with
+it, and for 30 days each can be brought back as described below.
 
 ### Backing up a local database
 

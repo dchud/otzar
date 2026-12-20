@@ -169,7 +169,7 @@ class TestThePhonesSession:
 
     def test_it_cannot_delete_a_record(self, phone):
         record = Record.objects.create(title="Essays")
-        response = phone.post(f"/catalog/{record.record_id}/delete/")
+        response = phone.post(f"/catalog/delete/{record.record_id}/")
         assert response.url.startswith("/admin/login/")
         assert Record.objects.filter(pk=record.pk).exists()
 

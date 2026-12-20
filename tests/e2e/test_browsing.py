@@ -135,6 +135,24 @@ class TestBrowseLists:
             page.get_by_role("link", name="Remove filter: Author, Duguid")
         ).to_be_visible()
 
+    def test_an_entry_picked_with_the_keyboard_goes_to_its_records(
+        self, page, live_server, sample_record
+    ):
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(f"{live_server.url}/browse/authors/")
+        row = page.get_by_role("link", name="Duguid, Paul 1 record")
+        row.press("Enter")
+        preview = page.get_by_role("complementary", name="Preview")
+        expect(
+            preview.get_by_role("heading", name="Duguid, Paul")
+        ).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(
+            preview.get_by_role("link", name="The social life of information")
+        ).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(row).to_be_focused()
+
     def test_a_place_with_an_apostrophe_shows_its_records(
         self, page, live_server, staff_user
     ):

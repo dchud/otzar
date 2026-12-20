@@ -1,5 +1,7 @@
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from catalog import record_page, results
 from catalog.models import Record
@@ -53,13 +55,11 @@ def record_detail(request, record_id, slug=None):
 
 
 @staff_session_required
+@require_POST
 def delete_record(request, record_id):
-    """Delete a record (staff only, POST required)."""
+    """Delete a record and its entry in the search index, or neither."""
     record = get_object_or_404(Record, record_id=record_id)
-    if request.method == "POST":
-        remove_from_index(record_id)
+    with transaction.atomic():
         record.delete()
-        return redirect("home")
-    return redirect(
-        "catalog:record_detail", record_id=record_id, slug=record.slug
-    )
+        remove_from_index(record_id)
+    return redirect("home")

@@ -101,6 +101,10 @@ Key files:
 - `catalog/search.py` -- FTS5 virtual table management and search functions
 - `catalog/results.py` -- search results, filters and the order they are in
 - `catalog/browse.py`, `catalog/filing.py` -- the browse lists and their order
+- `catalog/sets.py` -- the volumes of a set, and which are missing
+- `catalog/language_codes.py` -- the name of a language from its MARC code, and
+  the tag that marks text in it
+- `catalog/image_files.py` -- deletes an image's file when its row is deleted
 - `catalog/id_generation.py` -- record ID generation logic
 - `catalog/urls.py`, `catalog/search_urls.py`, `catalog/browse_urls.py` -- URL
   routing
@@ -211,6 +215,8 @@ Name, optional romanized name, and place.
 `Series` represents a named series with optional publisher link and total
 volume count. `SeriesVolume` is a join model linking a Series to a Record with
 a volume number and a `held` flag (whether the volume is in the collection).
+`Series.kind` says whether a series is a set, which has a page of its own at
+`/browse/series/<id>/`, or a publisher's series, which opens as its records.
 
 ### Location
 
@@ -224,10 +230,10 @@ ID, or OCLC number. Compound unique constraint on (record, type, value).
 
 ### TitlePageImage
 
-An uploaded image of a book's title page, linked to a Record. Has a `staged`
-flag for images not yet associated with a confirmed record. Images are stored
-under `title-pages/` in the media storage: `DATA_DIR/media/` locally, or the
-media bucket when one is configured.
+An uploaded image of a book's title page, linked to a Record and deleted with
+it. Has a `staged` flag for images not yet associated with a confirmed record.
+Images are stored under `title-pages/` in the media storage: `DATA_DIR/media/`
+locally, or the media bucket when one is configured.
 
 ### ScanResult (ingest app)
 

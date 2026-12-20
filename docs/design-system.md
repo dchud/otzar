@@ -177,12 +177,13 @@ after them, so a template can still give one a width or a margin.
 | Browse lists | `browse-lists` holding `browse-lists-link`s | Every browse list with its size, the one shown on `selected`: a column, or on a phone a row that scrolls sideways |
 | Letters   | `letters` holding `letter`s | Narrows a browse list to the headings under one letter; the Hebrew ones run from the right. The chosen letter is filled with the accent, and one with nothing under it is not a link |
 | Entry     | `entry`, with `entry-heading`, `entry-line` and `entry-count` | One heading in a browse list, as a single link: the heading, another form of it, and how many records it has |
-| Record preview | `preview`, with `preview-fields` | The picked record beside the results; where the record came from is its last field |
+| Record preview | `preview`, with `preview-fields` | The picked record beside the results; where the record came from is its last field. A row picked with the keyboard moves the focus to its heading, and Escape moves it back: `static/js/preview-list.js` |
 | Shelf     | `shelf-box` | Where a copy stands, in the preview and on the record page: `catalog/templates/catalog/_shelf.html` |
 | Record page | `record-page` holding `record-bar` and `record-columns`, which holds `record-card`, `record-copy` and `record-related` | The edition, this copy, and what else the catalog has. From 64rem up the copy stands beside the other two; below that they are one column |
 | Record card | `record-card`, with `record-description`, `record-subjects`, `record-numbers` and `record-source` | The edition, set out like a catalog card: edition, imprint, extent, series and language run on in one paragraph in ISBD order, and subjects are numbered in line. A part that its place and form make plain has no visible label, only a name for a screen reader; a number keeps its label |
 | Folded text | `folded-text`, `folded-rest` | A long summary or note cut to its first five lines, and the rest of a long run of numbers, each with a button that opens it. Without scripting nothing is folded |
 | Volume    | `volume`, or with `volume-missing` | One volume of a set: a link to it, filled with the accent when it is the one on the page, dashed when it is not held |
+| Set page  | `set-page` holding a `record-card` with `set-volumes`, each a `set-volume` with `set-volume-number` and `set-volume-name` | A set's volumes by number, title and year, in as many columns as fit, under the numbers of those missing: `catalog/templates/catalog/_set_volumes.html` |
 
 Other components are patterns of utilities, each kept in one template or
 partial:
@@ -199,4 +200,4 @@ partial:
 | Candidate row | `ingest/templates/ingest/_candidate_row.html` | One candidate record in the list a person chooses from |
 | Form field | `ingest/templates/ingest/_field.html` | A label in `text-sm font-medium` over the box, what to put in it in `text-sm text-muted` under it, and what is wrong with it in `danger` |
 | Picker | `ingest/templates/ingest/_picker.html`, `static/js/picker.js` | Chooses from a list that opens under the box as a person types. What it holds is chips beside the box, each removed by pressing it. Where a new one can be added, the offer to add it is last in the list and never chosen by Enter alone |
-| Catalog values | `catalog/templatetags/bidi.py` | `dir_attr` sets the direction of a block holding one value; `bdi` isolates a value inside other text |
+| Catalog values | `catalog/templatetags/bidi.py` | `text_attrs` sets the direction and the language of a block holding one value; `bdi` isolates a value inside other text and marks both. What is copied from the book takes the record's language as an argument. A name or a subject takes none, and its script decides. `romanized_bdi` is for the romanized form of a name. `dir_attr` and `lang_attr` set one of the two |

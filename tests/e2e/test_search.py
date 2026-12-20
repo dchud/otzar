@@ -415,6 +415,44 @@ class TestPreview:
         preview(page).get_by_role("link", name="Open record").click()
         expect(page.get_by_role("heading", level=1)).to_have_text(TITLE)
 
+    def test_picking_a_result_with_the_keyboard_goes_to_the_preview(
+        self, page, live_server, sample_record, german_record
+    ):
+        """The heading is read out, what follows it is one Tab away, and
+        Escape goes back to the row."""
+        page.set_viewport_size(DESK)
+        page.goto(live_server.url)
+        row = search_results(page).get_by_role("link", name=re.compile(TITLE))
+        row.press("Enter")
+
+        expect(
+            preview(page).get_by_role("heading", name=TITLE)
+        ).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(row).to_be_focused()
+
+        # The one already shown can be gone to as well.
+        row.press("Enter")
+        opens = preview(page).get_by_role("link", name="Open record")
+        heading = preview(page).get_by_role("heading", name=TITLE)
+        expect(heading).to_be_focused()
+        for _ in range(10):
+            page.keyboard.press("Tab")
+            if opens.evaluate("el => el === document.activeElement"):
+                break
+        expect(opens).to_be_focused()
+
+    def test_picking_a_result_with_the_mouse_leaves_the_focus(
+        self, page, live_server, sample_record, german_record
+    ):
+        page.set_viewport_size(DESK)
+        page.goto(live_server.url)
+        row = search_results(page).get_by_role("link", name=re.compile(TITLE))
+        row.click()
+        heading = preview(page).get_by_role("heading", name=TITLE)
+        expect(heading).to_be_visible()
+        expect(row).to_be_focused()
+
     def test_without_room_for_the_preview_a_result_opens_its_record(
         self, page, live_server, sample_record
     ):

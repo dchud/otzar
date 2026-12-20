@@ -1,0 +1,10 @@
+{% load bidi %}<li>
+  {% if volume.record %}
+  <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="set-volume"{{ volume.name|dir_attr }}>
+    {% if volume.number %}<span class="set-volume-number">{{ volume.number|bdi:volume.record.language }}</span>{% endif %}
+    <span class="set-volume-name"><span class="text-link"{{ volume.name|lang_attr:volume.record.language }}>{{ volume.name }}</span>{% if volume.record.year_display %} <span class="text-muted text-sm">{{ volume.record.year_display }}</span>{% endif %}</span>
+  </a>
+  {% else %}
+  <span class="set-volume"><span class="set-volume-number">{{ volume.number|bdi }}</span> <span class="text-muted">No record</span></span>
+  {% endif %}
+</li>

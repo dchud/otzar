@@ -1318,7 +1318,55 @@
     }
   }
 
+  /* A set's volumes: the number, then the title and the year, in the
+     direction the title reads, so that the number is beside it. In as
+     many columns as there is room for, since a set can have dozens. */
+  .set-volumes {
+    columns: 20rem;
+    column-gap: calc(var(--spacing) * 8);
+  }
+
+  .set-volumes > li {
+    break-inside: avoid;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .set-volume {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--spacing) * 3);
+    padding-block: calc(var(--spacing) * 2.5);
+  }
+
+  .set-volume-number {
+    min-width: 2ch;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .set-volume-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  a.set-volume:hover .text-link {
+    text-decoration: underline;
+  }
+
+  @media (width >= 48rem) {
+    .set-volume {
+      padding-block: calc(var(--spacing) * 1.5);
+    }
+  }
+
   @media (width >= 64rem) {
+    .set-page {
+      max-width: 64rem;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 8)
+        calc(var(--spacing) * 10);
+    }
+
     .record-page {
       background-color: var(--color-canvas);
     }

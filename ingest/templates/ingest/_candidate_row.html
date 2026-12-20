@@ -15,9 +15,9 @@ alignment.
 {% load bidi %}
 <td class="py-2 pr-2 text-muted">{{ counter }}</td>
 <td class="py-2 pr-3 min-w-0">
-  <div class="font-medium"{{ item.data.title|dir_attr }}>{{ item.data.title|default:"[No title]" }}</div>
+  <div class="font-medium"{{ item.data.title|text_attrs }}>{{ item.data.title|default:"[No title]" }}</div>
   {% if item.data.title_romanized %}
-  <div class="text-xs text-muted"{{ item.data.title_romanized|dir_attr }}>{{ item.data.title_romanized }}</div>
+  <div class="text-xs text-muted"{{ item.data.title_romanized|text_attrs }}>{{ item.data.title_romanized }}</div>
   {% endif %}
   {% comment %}The part designation sits with the title because that is
   what it belongs to: 245 $n and $p name a part of this title, while the
@@ -39,7 +39,7 @@ alignment.
   translation or edition from another. The whole of it is on the record
   page; a scanning table is not the place for a paragraph.{% endcomment %}
   {% if item.data.statement_of_responsibility %}
-  <div class="text-xs italic text-muted mt-0.5"{{ item.data.statement_of_responsibility|dir_attr }}>
+  <div class="text-xs italic text-muted mt-0.5"{{ item.data.statement_of_responsibility|text_attrs }}>
     {{ item.data.statement_of_responsibility|truncatechars:120 }}
   </div>
   {% endif %}
