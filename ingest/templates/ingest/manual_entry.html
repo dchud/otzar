@@ -78,7 +78,7 @@
       {% include "ingest/_picker.html" with label="Publisher" adds="publisher" %}
       {% if form.publishers.errors %}<p class="text-danger text-sm mt-1">{{ form.publishers.errors.0 }}</p>{% endif %}
     </div>
-    {% include "ingest/_field.html" with field=form.publication_statement label="Publication statement in the original script" %}
+    {% include "ingest/_field.html" with field=form.publication_statement label="Publication statement as printed" %}
     <div x-data="picker({ items: chosenNow('language'), url: '{% url 'suggestions' 'language' %}', single: true })">
       {{ form.language }}
       {% include "ingest/_picker.html" with label="Language" %}

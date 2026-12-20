@@ -123,7 +123,7 @@ class TestNotKnown:
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")
         expect(
             page.get_by_role("definition").filter(has_text="1980")
-        ).to_have_text("[S.l. : s.n.], 1980 1980.")
+        ).to_have_text("[S.l. : s.n.], 1980")
 
     def test_a_language_coded_in_041_is_named(
         self, page, live_server, staff_user

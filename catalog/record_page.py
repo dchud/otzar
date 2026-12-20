@@ -91,6 +91,11 @@ def _statements(text):
     return [line for line in lines if line]
 
 
+# Around what a cataloger supplied: one pair can enclose a whole
+# statement, where each value taken from it has a pair of its own.
+_BRACKETS = re.compile(r"[\[\]]")
+
+
 @dataclass
 class Imprint:
     """Place, publisher and date: "Boston : Beacon Press, 1994"."""
@@ -102,6 +107,15 @@ class Imprint:
 
     def __bool__(self):
         return bool(self.place or self.publishers or self.date)
+
+    def repeats(self, statement):
+        """Whether *statement*, the place, publisher and date as
+        printed, says everything this does."""
+        printed = _BRACKETS.sub("", statement)
+        return all(
+            _BRACKETS.sub("", value) in printed
+            for value in (self.place, *self.publishers, self.date, self.year)
+        )
 
 
 def imprint(record):
@@ -145,16 +159,22 @@ class SeriesStatement:
 
 def description(record, sets):
     """The card's paragraph as (kind, value) parts, in ISBD order:
-    edition, imprint, extent, series, and the language as a note."""
+    edition, imprint, extent, series, and the language as a note.
+
+    The imprint is left out when the statement as printed, which the
+    page gives above it, already says all of it."""
     series = {
         entry.series: SeriesStatement(entry.series, entry.volume)
         for entry in sets
     }
     for other in record.series.all():
         series.setdefault(other, SeriesStatement(other))
+    published = imprint(record)
+    if published.repeats(record.publication_statement):
+        published = None
     parts = [
         *(("text", line) for line in _statements(record.edition)),
-        ("imprint", imprint(record)),
+        ("imprint", published),
         *(("text", line) for line in _statements(record.physical_description)),
         *(("series", statement) for statement in series.values()),
         ("text", language_note(record.language)),
