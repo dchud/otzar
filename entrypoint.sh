@@ -2,7 +2,8 @@
 # Container entrypoint.
 #
 #   /entrypoint.sh          restore if needed, then serve under Litestream
-#   /entrypoint.sh serve    migrate and run gunicorn (what Litestream runs)
+#   /entrypoint.sh serve    migrate, rebuild the search index and run
+#                           gunicorn (what Litestream runs)
 #
 # With a backup bucket configured, the database is replicated to
 # s3://$AWS_S3_BACKUP_BUCKET/$LITESTREAM_REPLICA_PATH. LITESTREAM_MODE
@@ -21,6 +22,13 @@ set -eu
 
 serve() {
     python manage.py migrate --noinput
+
+    # The index holds text as the code that built it read it, so each
+    # start builds it again, before the first search rather than in it.
+    # The rebuild is one transaction: if it fails, the index is as it
+    # was, and the catalog is served with that.
+    python manage.py reindex ||
+        echo "entrypoint: the search index was not rebuilt; run manage.py reindex" >&2
 
     # Threads rather than sync workers: OCR and the SRU cascade both run
     # inside the request and can each hold it for tens of seconds, and

@@ -179,8 +179,8 @@ uv run python manage.py shell -c \
 
 The deployed site is updated with `just deploy`, which puts a commit's image on
 the instance; see [Deployment](deployment.md). The image's entrypoint runs
-`manage.py migrate --noinput` before starting gunicorn, so a deploy applies
-pending migrations.
+`manage.py migrate --noinput` and `manage.py reindex` before starting gunicorn,
+so a deploy applies pending migrations and rebuilds the search index.
 
 A local checkout is updated with:
 
@@ -188,6 +188,7 @@ A local checkout is updated with:
 git pull
 uv sync
 uv run python manage.py migrate
+uv run python manage.py reindex
 ```
 
 Restart the development server afterwards so it picks up the new code and any
@@ -238,9 +239,10 @@ every record in one transaction, then reports how many records it
 indexed. A record it cannot index is skipped and listed by record id
 rather than aborting the rebuild.
 
-The application rebuilds the index by itself when the set of indexed
-fields changes, so this is for recovery: after restoring a database, or
-when search returns nothing for queries that should match.
+The container runs it at every start. If it fails there, the app starts with
+the index it had, and the log says "the search index was not rebuilt". Run it
+by hand after restoring a database, or when search returns nothing for queries
+that should match.
 
 ### `cleanup_staging`
 

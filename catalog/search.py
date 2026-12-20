@@ -3,6 +3,9 @@ import re
 
 from django.db import connection, transaction
 
+from catalog import letters
+from catalog.isbn import both_forms, compact, has_check_digit
+
 logger = logging.getLogger(__name__)
 
 FTS_TABLE = "catalog_fts"
@@ -16,6 +19,7 @@ FTS_TEXT_COLUMNS = {
     "title": "title",
     "title_romanized": "title_romanized",
     "subtitle": "subtitle",
+    "part_title": "volume_part_title",
     "place": "place_of_publication",
     "publication": "publication_statement",
     "notes": "notes",
@@ -26,11 +30,26 @@ FTS_TEXT_COLUMNS = {
 }
 
 # Columns assembled from related objects rather than a single attribute.
-FTS_RELATED_COLUMNS = ("authors", "subjects", "publishers", "identifiers")
+FTS_RELATED_COLUMNS = (
+    "authors",
+    "subjects",
+    "publishers",
+    "series",
+    "identifiers",
+)
+
+# What to fetch along with records that are about to be indexed.
+_INDEXED_RELATIONS = (
+    "authors",
+    "subjects",
+    "publishers",
+    "series",
+    "external_identifiers",
+)
 
 # Columns derived from the other columns rather than from the record:
-# the particle-stripped forms of its Hebrew words.
-FTS_DERIVED_COLUMNS = ("stems",)
+# what their words are also found by.
+FTS_DERIVED_COLUMNS = ("other_forms",)
 
 # The full column list, in the order the table declares them.
 FTS_COLUMNS = (
@@ -40,14 +59,15 @@ FTS_COLUMNS = (
     *FTS_DERIVED_COLUMNS,
 )
 
-# bm25 weights by column; a column not listed weighs 1. A stripped form
-# is a guess at the word, so a hit on one counts for half a hit on the
-# text as written. That is what ranks a record carrying ספר above one
-# carrying only הספר or מספר.
-FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "stems": 0.5}
+# bm25 weights by column; a column not listed weighs 1. Another form is
+# a guess at the word, so a hit on one counts for half a hit on the text
+# as written. That is what ranks a record carrying ספר above one carrying
+# only הספר or מספר.
+FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5}
 
-# Punctuation that FTS5 treats as syntax or that MARC leaves as trailing noise
-_PUNCT_RE = re.compile(r"[,;:!?@#$%^&*()\[\]{}<>=/\\|~`]")
+# The words taken from one query. Each is looked up several ways, so a
+# query of thousands would hold up everyone else's.
+MAX_QUERY_WORDS = 32
 
 # The letters Hebrew attaches to the front of a word (in, the, and, as,
 # to, from, that). The tokenizer keeps them as part of the word, so a
@@ -61,32 +81,8 @@ HEBREW_PARTICLES = "בהוכלמש"
 MAX_PARTICLES = 2
 MIN_STEM_LETTERS = 2
 
-_HEBREW_LETTER = "\u05d0-\u05ea"
-# Vowel points and cantillation. They sit on the letter before them and
-# leave with it. Maqaf, paseq and sof pasuq share the Unicode block but
-# are punctuation, and the tokenizer splits a word at them.
-_HEBREW_MARK = "\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7"
-# Geresh and gershayim, and the straight quotes typed for them. They
-# mark an abbreviation inside a word (רמב״ם), so a stripped form has to
-# keep them for its tokens to fall next to each other the way the
-# written word's do. Maqaf joins two words and is left to split them.
-_HEBREW_ABBREVIATION_MARK = "\u05f3\u05f4\"'"
-
-_HEBREW_LETTER_RE = re.compile(f"[{_HEBREW_LETTER}]")
-_HEBREW_WORD_RE = re.compile(
-    f"[{_HEBREW_LETTER}]"
-    f"[{_HEBREW_LETTER}{_HEBREW_MARK}{_HEBREW_ABBREVIATION_MARK}]*"
-)
-_PARTICLE_RE = re.compile(
-    f"^[{HEBREW_PARTICLES}][{_HEBREW_MARK}]*(?=[{_HEBREW_LETTER}])"
-)
-
-
-def _clean(text):
-    """Strip MARC/FTS punctuation from text for indexing and searching."""
-    if not text:
-        return ""
-    return _PUNCT_RE.sub(" ", text).strip()
+_HEBREW_LETTER_RE = re.compile("[\u05d0-\u05ea]")
+_PARTICLE_RE = re.compile(f"^[{HEBREW_PARTICLES}](?=[\u05d0-\u05ea])")
 
 
 def hebrew_stems(word):
@@ -116,17 +112,25 @@ def hebrew_stems(word):
     return stems
 
 
-def _hebrew_stems_text(values):
-    """Return the stripped forms of every Hebrew word in values, as text.
+def _other_forms(values):
+    """What the words of *values* are also found by, as text.
 
-    Each form appears once, whichever fields it came from.
+    Hebrew words without their particles, tied words closed up, and what
+    follows an apostrophe. Each form appears once, whichever fields it
+    came from. Numbers are not closed up: 1939-1945 is not a number.
     """
-    stems = {}
+    forms = {}
     for value in values:
-        for word in _HEBREW_WORD_RE.findall(value):
-            for stem in hebrew_stems(word):
-                stems[stem] = None
-    return " ".join(stems)
+        words = letters.words(value)
+        found = [stem for word in words for stem in hebrew_stems(word)]
+        found += [
+            word
+            for word in letters.closed_up(value)
+            if word not in words and not word.isdecimal()
+        ]
+        found += letters.after_apostrophes(value)
+        forms.update(dict.fromkeys(found))
+    return " ".join(forms)
 
 
 def _table_columns():
@@ -162,13 +166,14 @@ def ensure_fts_table():
     created from scratch.
 
     The shape is the only thing this can compare cheaply -- it runs
-    ahead of every search, so it cannot go counting records -- and a
-    table with the right columns and no rows looks exactly like one
-    that is up to date. `reindex_all` is what keeps that state from
-    arising: it recreates and fills the table in a single transaction,
-    so an interruption between the two rolls back to the table that was
-    working, which fails the comparison here and gets rebuilt on the
-    next call.
+    ahead of every search, so it cannot go counting records. It does not
+    notice a change to how words are read, which ``manage.py reindex``
+    applies. And a table with the right columns and no rows looks
+    exactly like one that is up to date. `reindex_all` is what keeps
+    that state from arising: it recreates and fills the table in a
+    single transaction, so an interruption between the two rolls back to
+    the table that was working, which fails the comparison here and gets
+    rebuilt on the next call.
     """
     if _table_columns() == list(FTS_COLUMNS):
         return
@@ -201,9 +206,7 @@ def _index_all_records():
     skipped = []
     first_error = None
 
-    for record in Record.objects.prefetch_related(
-        "authors", "subjects", "publishers", "external_identifiers"
-    ).all():
+    for record in Record.objects.prefetch_related(*_INDEXED_RELATIONS).all():
         try:
             # A savepoint per record, so a database error rolls back to
             # a usable transaction instead of poisoning the rebuild.
@@ -225,30 +228,56 @@ def _index_all_records():
     return indexed, skipped
 
 
+def _record_text(record):
+    """The text one record is found by, as written, by column."""
+    text = {
+        column: getattr(record, attribute)
+        for column, attribute in FTS_TEXT_COLUMNS.items()
+    }
+    related = {
+        "authors": [
+            name
+            for author in record.authors.all()
+            for name in (
+                author.name,
+                author.name_romanized,
+                *map(str, author.variant_names),
+            )
+        ],
+        "subjects": [
+            heading
+            for subject in record.subjects.all()
+            for heading in (subject.heading, subject.heading_romanized)
+        ],
+        "publishers": [
+            name
+            for publisher in record.publishers.all()
+            for name in (publisher.name, publisher.name_romanized)
+        ],
+        "series": [
+            title
+            for series in record.series.all()
+            for title in (series.title, series.title_romanized)
+        ],
+        "identifiers": [
+            identifier.value
+            for identifier in record.external_identifiers.all()
+        ],
+    }
+    for column in FTS_RELATED_COLUMNS:
+        text[column] = " ".join(related[column])
+    return text
+
+
 def _row_values(record):
     """Return one record's indexed values, ordered to match FTS_COLUMNS."""
-    row = {"record_id": record.record_id}
-    for column, attribute in FTS_TEXT_COLUMNS.items():
-        row[column] = _clean(getattr(record, attribute))
-    row["authors"] = " ".join(
-        _clean(
-            " ".join([a.name, a.name_romanized, *map(str, a.variant_names)])
-        )
-        for a in record.authors.all()
-    )
-    row["subjects"] = " ".join(
-        _clean(f"{s.heading} {s.heading_romanized}")
-        for s in record.subjects.all()
-    )
-    row["publishers"] = " ".join(
-        _clean(f"{p.name} {p.name_romanized}") for p in record.publishers.all()
-    )
-    row["identifiers"] = " ".join(
-        ei.value for ei in record.external_identifiers.all()
-    )
-    row["stems"] = _hebrew_stems_text(
-        row[column] for column in (*FTS_TEXT_COLUMNS, *FTS_RELATED_COLUMNS)
-    )
+    text = _record_text(record)
+    row = {
+        column: " ".join(letters.words(value))
+        for column, value in text.items()
+    }
+    row["record_id"] = record.record_id
+    row["other_forms"] = _other_forms(text.values())
     return [row[column] for column in FTS_COLUMNS]
 
 
@@ -275,47 +304,62 @@ def remove_from_index(record_id):
         )
 
 
-def _phrase(word):
-    """Quote a word as an FTS5 string, doubling any quote it carries."""
-    return '"' + word.replace('"', '""') + '"'
+def _phrase(words):
+    """*words* next to each other, as FTS5 syntax."""
+    return f'"{" ".join(words)}"'
 
 
-def _match_group(word):
-    """Return the alternatives one query word may match, as FTS5 syntax.
+def _match_group(piece):
+    """Return the alternatives one run of tied words may match, as FTS5
+    syntax. Most runs are a single word.
 
-    The word as written, whole and as a prefix: FTS5's ranking does not
-    tell a whole word from a longer one, so a record carrying the
-    longer word several times would outrank the record carrying the
-    word itself. Asking for both lets the whole-word record score on
-    two phrases and come first.
+    The words as written, next to each other, whole and as a prefix:
+    FTS5's ranking does not tell a whole word from a longer one, so a
+    record carrying the longer word several times would outrank the
+    record carrying the word itself. Asking for both lets the whole-word
+    record score on two phrases and come first.
 
-    Then each particle-stripped form, whole only. A prefix on the stem
-    would turn every Hebrew word beginning with a particle letter into
-    a broad search: במדבר, the book of Numbers, strips to דבר and would
-    match דברים, Deuteronomy.
+    Then the other ways it may be written, whole only: closed up, which
+    is also how a number typed with hyphens is stored; an ISBN in its
+    other length; and without a Hebrew particle. A prefix would turn
+    these into broad searches: U.S. would match "using", and במדבר, the
+    book of Numbers, which strips to דבר, would match דברים,
+    Deuteronomy.
     """
-    phrase = _phrase(word)
-    alternatives = [phrase, phrase + "*"]
-    alternatives += [_phrase(stem) for stem in hebrew_stems(word)]
-    return "(" + " OR ".join(alternatives) + ")"
+    closed = "".join(piece)
+    first, *rest = piece
+    written = _phrase(piece)
+    alternatives = [
+        written,
+        written + "*",
+        _phrase([closed]),
+        *(_phrase([form]) for form in both_forms(closed)),
+        *(_phrase([stem, *rest]) for stem in hebrew_stems(first)),
+    ]
+    return "(" + " OR ".join(dict.fromkeys(alternatives)) + ")"
 
 
 def _sanitize_query(query):
     """Turn a query string into an FTS5 MATCH expression, or None.
 
     Every word has to match, each by the alternatives `_match_group`
-    builds. A word with no letter or digit in it tokenizes to nothing,
-    and a phrase of nothing matches nothing, so requiring it would fail
-    the whole query; such words are left out.
+    builds, up to `MAX_QUERY_WORDS` of them. Only letters and numbers
+    reach the expression, so nothing typed is read as FTS5 syntax. An
+    ISBN can also be typed with spaces in it.
     """
-    words = [
-        word
-        for word in _clean(query).split()
-        if any(char.isalnum() for char in word)
-    ]
-    if not words:
+    pieces, room = [], MAX_QUERY_WORDS
+    for piece in letters.pieces(query):
+        if room <= 0:
+            break
+        pieces.append(piece[:room])
+        room -= len(piece)
+    if not pieces:
         return None
-    return " AND ".join(_match_group(word) for word in words)
+    expression = " AND ".join(dict.fromkeys(map(_match_group, pieces)))
+    isbn = compact(query)
+    if len(pieces) > 1 and isbn and has_check_digit(isbn):
+        expression = f"({expression}) OR {_match_group([isbn])}"
+    return expression
 
 
 def _rank_expression():
@@ -413,8 +457,8 @@ def reindex_records(record_ids):
 
     Each id is reindexed from the record that holds it, or dropped from
     the index if no record holds it any more. One call therefore covers
-    an edit, a delete, and a change to an author, subject or publisher
-    whose text the record's index entry is built from.
+    an edit, a delete, and a change to an author, subject, publisher or
+    series whose text the record's index entry is built from.
     """
     from catalog.models import Record
 
@@ -427,9 +471,7 @@ def reindex_records(record_ids):
         record.record_id: record
         for record in Record.objects.filter(
             record_id__in=record_ids
-        ).prefetch_related(
-            "authors", "subjects", "publishers", "external_identifiers"
-        )
+        ).prefetch_related(*_INDEXED_RELATIONS)
     }
     for record_id in record_ids:
         record = records.get(record_id)

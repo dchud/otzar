@@ -23,6 +23,10 @@ NSE = "\u009c"
 DIRTY_TITLE = f"{NSB}The{NSE} Complete Piano Etudes"
 CLEAN_TITLE = "The Complete Piano Etudes"
 
+# Search reads a control character as a space, so one inside a word is
+# what shows whether the index has been brought up to date.
+SPLIT_TITLE = f"The Com{NSB}plete Piano Etudes"
+
 
 def run(*args):
     """Call the command, returning its stdout."""
@@ -107,12 +111,12 @@ class TestReportingRun:
 
     def test_report_leaves_the_index_alone(self):
         ensure_fts_table()
-        record = Record.objects.create(title=DIRTY_TITLE)
+        record = Record.objects.create(title=SPLIT_TITLE)
         index_record(record)
 
         run()
 
-        assert NSB in indexed_column(record, "title")
+        assert "com plete" in indexed_column(record, "title")
 
 
 @pytest.mark.django_db
@@ -189,31 +193,29 @@ class TestRepair:
 
 @pytest.mark.django_db
 class TestReindexing:
-    """A repaired record is re-indexed, or the old bytes stay searchable."""
+    """A repaired record is re-indexed, or it is found by its old text."""
 
     def test_index_reflects_a_repaired_title(self):
         ensure_fts_table()
-        record = Record.objects.create(title=DIRTY_TITLE)
+        record = Record.objects.create(title=SPLIT_TITLE)
         index_record(record)
-        assert NSB in indexed_column(record, "title")
+        assert "com plete" in indexed_column(record, "title")
 
         run("--apply")
 
-        assert indexed_column(record, "title") == CLEAN_TITLE
+        assert indexed_column(record, "title") == CLEAN_TITLE.lower()
 
     def test_index_reflects_a_repaired_author(self):
         ensure_fts_table()
         record = Record.objects.create(title=CLEAN_TITLE)
-        author = Author.objects.create(name=f"{NSB}Bach{NSE}, Johann")
+        author = Author.objects.create(name=f"Ba{NSB}ch, Johann")
         record.authors.add(author)
         index_record(record)
-        assert NSB in indexed_column(record, "authors")
+        assert indexed_column(record, "authors") == "ba ch johann"
 
         run("--apply")
 
-        authors = indexed_column(record, "authors")
-        assert NSB not in authors
-        assert "Bach" in authors
+        assert indexed_column(record, "authors") == "bach johann"
 
     def test_index_is_not_duplicated(self):
         ensure_fts_table()

@@ -19,7 +19,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.urls import reverse
 
-from catalog import filing, results
+from catalog import filing, letters, results
 from catalog.models import (
     Author,
     Contribution,
@@ -51,13 +51,14 @@ class Entry:
 
     @cached_property
     def words(self):
-        return filing.words(self.heading)
+        return letters.words(self.heading)
 
     def is_called(self, wanted):
-        """The name *wanted* is found in, or None."""
+        """The name one of the spellings *wanted* is found in, or None."""
         for name in (self.heading, self.subtitle, *self.others):
-            if wanted in " ".join(filing.words(name)):
-                return name
+            for spelling in letters.spellings(name):
+                if any(each in spelling for each in wanted):
+                    return name
         return None
 
 
@@ -67,7 +68,7 @@ def _other_names(heading, romanized, variants=()):
     romanized title goes."""
     names = []
     for name in (romanized, *variants):
-        if name not in (heading, *names) and filing.words(name):
+        if name not in (heading, *names) and letters.words(name):
             names.append(name)
     return names
 
@@ -366,10 +367,10 @@ class Page:
                 key=lambda each: (filing.sort_key(each.words), each.heading)
             )
         self._matched = {}
-        wanted = " ".join(filing.words(choice.find))
         if choice.find:
+            wanted = letters.spellings(choice.find)
             for entry in entries:
-                name = entry.is_called(wanted) if wanted else None
+                name = entry.is_called(wanted)
                 if name is not None:
                     self._matched[entry.value] = name
             entries = [each for each in entries if each.value in self._matched]

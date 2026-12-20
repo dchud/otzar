@@ -91,15 +91,15 @@ class IndexedAdmin(admin.ModelAdmin):
     """Admin for a model the search index reads text from.
 
     The index denormalizes a record's own text together with the names
-    of the authors, subjects and publishers it links to, so a write
-    through the admin has to reindex every record that draws on the
-    object saved or deleted -- otherwise a record edited here keeps its
+    of the authors, subjects, publishers and series it links to, so a
+    write through the admin has to reindex every record that draws on
+    the object saved or deleted -- otherwise a record edited here keeps its
     old text in search, a deleted one keeps an orphaned entry, and a
     renamed author leaves every one of their records stale.
 
     The default covers the models a record links to. `Record` itself
-    overrides it. Models the index holds no text from, such as
-    `Location` and `Series`, do not need this at all.
+    overrides it. A model the index holds no text from, such as
+    `Location`, does not need this at all.
     """
 
     def indexed_record_ids(self, obj):
@@ -299,7 +299,7 @@ class PublisherAdmin(IndexedAdmin):
 
 
 @admin.register(Series)
-class SeriesAdmin(admin.ModelAdmin):
+class SeriesAdmin(IndexedAdmin):
     """Admin for series, including which kind each one is.
 
     Changing the kind here is a person deciding, so it is marked as

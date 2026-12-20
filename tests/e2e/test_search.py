@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from catalog.models import Author, Record, Subject
+from catalog.models import Author, Record, Series, Subject
 from catalog.search import ensure_fts_table, index_record
 from tests.e2e.conftest import search_results
 
@@ -82,6 +82,56 @@ class TestCatalogSearch:
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "for “Harvard Business School Press,”"
         )
+
+
+@pytest.mark.django_db(transaction=True)
+class TestHoweverItIsTyped:
+    """A book is found by what a person would type on their keyboard."""
+
+    @pytest.fixture
+    def book(self):
+        ensure_fts_table()
+        record = Record.objects.create(
+            title="בְּרֵאשִׁית רַבָּה", title_romanized="Toldot Erets-Yiśraʼel"
+        )
+        record.authors.add(Author.objects.create(name="Yehudah ha-Leṿi"))
+        record.series.add(Series.objects.create(title="ArtScroll series"))
+        record.external_identifiers.create(
+            identifier_type="ISBN", value="9780827609426"
+        )
+        index_record(record)
+
+    @pytest.mark.parametrize(
+        "typed",
+        [
+            "erets yisrael",
+            "toldot erets-yisra'el",
+            "halevi",
+            "בראשית רבה",
+            "artscroll series",
+            "978-0-8276-0942-6",
+            "978 0 8276 0942 6",
+            "0827609426",
+        ],
+    )
+    def test_the_book_is_found(self, page, live_server, book, typed):
+        page.goto(live_server.url)
+        header_search(page).fill(typed)
+        header_search(page).press("Enter")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "1 result"
+        )
+        expect(
+            search_results(page).get_by_text("Toldot Erets-Yiśraʼel")
+        ).to_be_visible()
+
+    def test_a_search_with_no_letters_in_it_finds_nothing(
+        self, page, live_server, book
+    ):
+        for typed in ("%00", "%22", "--"):
+            response = page.goto(f"{live_server.url}/search/?q={typed}")
+            assert response.status == 200
+            expect(page.get_by_text("No records match")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)

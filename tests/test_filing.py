@@ -2,30 +2,13 @@
 
 import pytest
 
-from catalog import filing
+from catalog import filing, letters
 
 
 def _in_order(*headings):
     return sorted(
-        headings, key=lambda text: filing.sort_key(filing.words(text))
+        headings, key=lambda text: filing.sort_key(letters.words(text))
     )
-
-
-@pytest.mark.parametrize(
-    "heading,words",
-    [
-        ('"AMANA"', ["amana"]),
-        ("Abū l-ʿAlāʾ", ["abu", "l", "ala"]),
-        ("Be'er-Sheva", ["beer", "sheva"]),
-        ("N.Y.", ["ny"]),
-        ("7 1/2 %", ["7", "1", "2"]),
-        ("Łódź", ["lodz"]),
-        ("בֵּית־דִּין", ["בית", "דין"]),
-        ("<>", []),
-    ],
-)
-def test_only_letters_and_numbers_count(heading, words):
-    assert filing.words(heading) == words
 
 
 @pytest.mark.parametrize(
@@ -41,7 +24,7 @@ def test_only_letters_and_numbers_count(heading, words):
     ],
 )
 def test_the_letter_a_heading_is_under(heading, letter):
-    assert filing.letter(filing.words(heading)) == letter
+    assert filing.letter(letters.words(heading)) == letter
 
 
 def test_case_accents_and_quotation_marks_do_not_move_a_heading():
@@ -58,6 +41,14 @@ def test_a_shorter_word_comes_before_a_longer_one_that_begins_with_it():
         "New",
         "New York",
         "Newark",
+    ]
+
+
+def test_initials_are_words_of_one_letter():
+    assert _in_order("Naples", "N.Y.", "Nablus") == [
+        "N.Y.",
+        "Nablus",
+        "Naples",
     ]
 
 

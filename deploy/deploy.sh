@@ -25,8 +25,8 @@
 #   5. Sets OTZAR_IMAGE in .env to the image and starts it, so every
 #      later docker compose command, and a reboot, uses the image
 #      deployed last. If docker compose fails, OTZAR_IMAGE goes back to
-#      the previous image. The entrypoint migrates the database before
-#      gunicorn starts.
+#      the previous image. The entrypoint migrates the database and
+#      rebuilds the search index before gunicorn starts.
 #   6. Waits up to 60 s for /health/ to answer through Caddy, removes
 #      this repository's images other than the running one and the one
 #      before it, which a rollback needs, prints the moment to roll back
