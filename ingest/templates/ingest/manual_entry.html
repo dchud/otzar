@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% load bidi %}
-{% load language_names %}
+{% load static_version %}
 
 {% block title %}{% if record %}Edit record{% else %}Add record{% endif %} — otzar{% endblock %}
 
 {% block content %}
 {% if not record %}{% include "ingest/_ingest_nav.html" %}{% endif %}
 <h1 class="text-2xl font-semibold mb-6">{% if record %}Edit record{% else %}Add a new record{% endif %}</h1>
+
+{{ form.chosen|json_script:"chosen" }}
+<script src="{% versioned_static 'js/picker.js' %}"></script>
 
 <div class="max-w-2xl">
 <form method="post" class="space-y-6">
@@ -20,219 +22,106 @@
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Title</legend>
-    <div>
-      <label for="id_title" class="block text-sm font-medium mb-1">Title</label>
-      {{ form.title }}
-      {% if form.title.errors %}<p class="text-danger text-sm mt-1">{{ form.title.errors.0 }}</p>{% endif %}
-    </div>
-    <div>
-      <label for="id_title_romanized" class="block text-sm font-medium mb-1">Title (romanized)</label>
-      {{ form.title_romanized }}
-    </div>
-    <div>
-      <label for="id_subtitle" class="block text-sm font-medium mb-1">Subtitle</label>
-      {{ form.subtitle }}
-    </div>
+    {% include "ingest/_field.html" with field=form.title label="Title" %}
+    {% include "ingest/_field.html" with field=form.title_romanized label="Title (romanized)" %}
+    {% include "ingest/_field.html" with field=form.subtitle label="Subtitle" %}
   </fieldset>
 
   <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Author</legend>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div>
-        <label for="id_author_name" class="block text-sm font-medium mb-1">Author name</label>
-        <input type="text" name="author_name" id="id_author_name"
-               value="{{ form.author_name.value|default:'' }}"
-               class="input w-full" dir="auto">
-      </div>
-      <div>
-        <label for="id_author_name_romanized" class="block text-sm font-medium mb-1">Author name (romanized)</label>
-        <input type="text" name="author_name_romanized" id="id_author_name_romanized"
-               value="{{ form.author_name_romanized.value|default:'' }}"
-               class="input w-full">
-      </div>
-    </div>
-    <div>
-      <label for="id_author_roles" class="block text-sm font-medium mb-1">Role</label>
-      <input type="text" name="author_roles" id="id_author_roles"
-             value="{{ form.author_roles.value|default:'' }}"
-             class="input w-full" dir="auto">
-      <p class="text-sm text-muted mt-1">{{ form.author_roles.help_text }}</p>
+    <legend class="text-lg font-medium mb-2">People</legend>
+    <div x-data="people(chosenNow('people'), '{% url 'suggestions' 'person' %}')" class="space-y-4">
+      {{ form.people }}
+      <ol x-show="items.length" x-cloak class="border-y border-line divide-y divide-line" aria-label="People on this record">
+        <template x-for="(person, index) in items" :key="person.key">
+          <li class="py-3 space-y-2">
+            <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <p class="font-medium"><bdi x-text="person.label"></bdi> <template x-if="person.value === null"><span class="badge">New</span></template></p>
+                <p x-show="person.value !== null && person.romanized" class="text-sm text-muted" x-text="person.romanized"></p>
+              </div>
+              <button type="button" x-show="index > 0" @click="moveUp(index)" class="btn btn-secondary">Move up<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
+              <button type="button" @click="remove(index)" class="btn btn-secondary">Remove<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
+            </div>
+            <template x-if="person.value === null">
+              <div x-id="['romanized']">
+                <label :for="$id('romanized')" class="block text-sm font-medium mb-1">Name in Latin letters, if it is in another script</label>
+                <input type="text" :id="$id('romanized')" x-model="person.romanized" @keydown.enter.prevent maxlength="500" class="input w-full">
+              </div>
+            </template>
+            <div x-data="picker({ items: person.roles, url: '{% url 'suggestions' 'role' %}' })">
+              {% include "ingest/_picker.html" with label="Role" for_whom="person.label" %}
+            </div>
+          </li>
+        </template>
+      </ol>
+      <p x-show="items.length" x-cloak class="text-sm text-muted">Roles are chosen from a list that libraries share, so that an editor is the same thing on every record. If you are not sure of one, leave it out. <a href="https://www.loc.gov/marc/relators/relaterm.html" target="_blank" rel="noopener" class="text-link hover:underline">What each role means<span class="sr-only"> (opens in a new tab)</span></a></p>
+      {% if form.people.errors %}<p class="text-danger text-sm">{{ form.people.errors.0 }}</p>{% endif %}
+      {% include "ingest/_picker.html" with label="Add a person" adds="person" apart=True %}
+      <p class="text-sm text-muted">Everybody the book names: its author, an editor, a translator. The first is the one it is listed under. Type a surname first: “Duguid, Paul”.</p>
     </div>
   </fieldset>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Publication</legend>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div>
-        <label for="id_date_of_publication" class="block text-sm font-medium mb-1">Year</label>
-        {{ form.date_of_publication }}
-      </div>
+      {% include "ingest/_field.html" with field=form.date_of_publication label="Year" %}
       <div>
         <label for="id_date_of_publication_precision" class="block text-sm font-medium mb-1">Known to the</label>
         {{ form.date_of_publication_precision }}
       </div>
-      <div>
-        <label for="id_date_of_publication_display" class="block text-sm font-medium mb-1">Date as printed</label>
-        {{ form.date_of_publication_display }}
-      </div>
+      {% include "ingest/_field.html" with field=form.date_of_publication_display label="Date as printed" %}
     </div>
-    <p class="text-sm text-muted">For a decade or a century, any year in it will do: 1957 known to the decade is the 1950s.</p>
-    <div>
-      <label for="id_place_of_publication" class="block text-sm font-medium mb-1">Place of publication</label>
-      {{ form.place_of_publication }}
+    <p id="id_date_of_publication_precision_helptext" class="text-sm text-muted">{{ form.date_of_publication_precision.help_text }}</p>
+    {% include "ingest/_field.html" with field=form.place_of_publication label="Place of publication" %}
+    <div x-data="picker({ items: chosenNow('publishers'), url: '{% url 'suggestions' 'publisher' %}', adds: 'publisher' })">
+      {{ form.publishers }}
+      {% include "ingest/_picker.html" with label="Publisher" adds="publisher" %}
+      {% if form.publishers.errors %}<p class="text-danger text-sm mt-1">{{ form.publishers.errors.0 }}</p>{% endif %}
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div>
-        <label for="id_publisher_name" class="block text-sm font-medium mb-1">Publisher</label>
-        <input type="text" name="publisher_name" id="id_publisher_name"
-               value="{{ form.publisher_name.value|default:'' }}"
-               class="input w-full" dir="auto">
-      </div>
-      <div>
-        <label for="id_publisher_place" class="block text-sm font-medium mb-1">Publisher location</label>
-        <input type="text" name="publisher_place" id="id_publisher_place"
-               value="{{ form.publisher_place.value|default:'' }}"
-               class="input w-full">
-      </div>
-    </div>
-    <div>
-      <label for="id_publication_statement" class="block text-sm font-medium mb-1">Publication statement in the original script</label>
-      {{ form.publication_statement }}
-      <p class="text-sm text-muted mt-1">{{ form.publication_statement.help_text }}</p>
-    </div>
-    <div x-data="languageSearch('{{ form.language.value|default:''|escapejs }}', '{{ form.language.value|default:''|language_name|escapejs }}')" class="relative">
-      <label for="language-search" class="block text-sm font-medium mb-1">Language</label>
+    {% include "ingest/_field.html" with field=form.publication_statement label="Publication statement in the original script" %}
+    <div x-data="picker({ items: chosenNow('language'), url: '{% url 'suggestions' 'language' %}', single: true })">
       {{ form.language }}
-      <input type="text" id="language-search"
-             x-model="query"
-             @input.debounce.200ms="search()"
-             @focus="open = results.length > 0"
-             @click.away="open = false"
-             @keydown.escape="open = false"
-             @keydown.arrow-down.prevent="highlightNext()"
-             @keydown.arrow-up.prevent="highlightPrev()"
-             @keydown.enter.prevent="selectHighlighted()"
-             :placeholder="selected ? selected : 'Type to search (e.g. heb, Hebrew, Aramaic)'"
-             class="input w-full sm:w-64"
-             autocomplete="off">
-      <div x-show="open && results.length > 0" x-cloak
-           class="absolute z-10 mt-1 w-full sm:w-64 bg-surface border border-line rounded-control shadow-overlay max-h-48 overflow-y-auto">
-        <template x-for="(result, index) in results" :key="result.code">
-          <button type="button"
-                  @click="selectResult(result)"
-                  @mouseenter="highlight = index"
-                  :class="{'bg-selected': highlight === index}"
-                  class="block w-full text-left px-3 py-2 text-sm hover:bg-hover">
-            <span class="font-mono text-xs text-muted mr-2" x-text="result.code"></span>
-            <span x-text="result.name"></span>
-          </button>
-        </template>
-      </div>
+      {% include "ingest/_picker.html" with label="Language" %}
+      <p class="text-sm text-muted mt-1">Chosen from a list that libraries share, so that each language has one name. If you are not sure, leave it blank. <a href="https://www.loc.gov/marc/languages/language_name.html" target="_blank" rel="noopener" class="text-link hover:underline">See the whole list<span class="sr-only"> (opens in a new tab)</span></a></p>
+      {% if form.language.errors %}<p class="text-danger text-sm mt-1">{{ form.language.errors.0 }}</p>{% endif %}
     </div>
-
-    <script>
-    function languageSearch(initialCode, initialName) {
-      return {
-        query: '',
-        selected: initialCode ? initialCode + ' \u2014 ' + initialName : '',
-        results: [],
-        open: false,
-        highlight: 0,
-        async search() {
-          if (this.query.length < 2) { this.results = []; this.open = false; return; }
-          const resp = await fetch('/api/languages/?q=' + encodeURIComponent(this.query));
-          this.results = await resp.json();
-          this.open = this.results.length > 0;
-          this.highlight = 0;
-        },
-        selectResult(result) {
-          this.selected = result.code + ' \u2014 ' + result.name;
-          this.query = '';
-          this.open = false;
-          this.results = [];
-          document.getElementById('id_language').value = result.code;
-        },
-        highlightNext() {
-          if (!this.open && this.results.length > 0) { this.open = true; }
-          this.highlight = Math.min(this.highlight + 1, this.results.length - 1);
-        },
-        highlightPrev() {
-          this.highlight = Math.max(this.highlight - 1, 0);
-        },
-        selectHighlighted() {
-          if (this.highlight >= 0 && this.highlight < this.results.length) {
-            this.selectResult(this.results[this.highlight]);
-          }
-        },
-      }
-    }
-    </script>
   </fieldset>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Description</legend>
-    <div>
-      <label for="id_edition" class="block text-sm font-medium mb-1">Edition</label>
-      {{ form.edition }}
-      <p class="text-sm text-muted mt-1">{{ form.edition.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_physical_description" class="block text-sm font-medium mb-1">Physical description</label>
-      {{ form.physical_description }}
-      <p class="text-sm text-muted mt-1">{{ form.physical_description.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_summary" class="block text-sm font-medium mb-1">Summary</label>
-      {{ form.summary }}
-      <p class="text-sm text-muted mt-1">{{ form.summary.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_catalog_notes" class="block text-sm font-medium mb-1">Catalog notes</label>
-      {{ form.catalog_notes }}
-      <p class="text-sm text-muted mt-1">{{ form.catalog_notes.help_text }}</p>
+    {% include "ingest/_field.html" with field=form.edition label="Edition" %}
+    {% include "ingest/_field.html" with field=form.physical_description label="Physical description" %}
+    {% include "ingest/_field.html" with field=form.summary label="Summary" %}
+    {% include "ingest/_field.html" with field=form.catalog_notes label="Catalog notes" %}
+  </fieldset>
+
+  <fieldset class="space-y-4">
+    <legend class="text-lg font-medium mb-2">Subjects</legend>
+    <div x-data="picker({ items: chosenNow('subjects'), url: '{% url 'suggestions' 'subject' %}', adds: 'subject' })">
+      {{ form.subjects }}
+      {% include "ingest/_picker.html" with label="Subject" adds="subject" %}
+      <p class="text-sm text-muted mt-1">What the book is about. Choosing one the catalog has keeps books on one subject together.</p>
+      {% if form.subjects.errors %}<p class="text-danger text-sm mt-1">{{ form.subjects.errors.0 }}</p>{% endif %}
     </div>
   </fieldset>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Location</legend>
-    <div>
-      <label for="id_location_label" class="block text-sm font-medium mb-1">Physical location</label>
-      <input type="text" name="location_label" id="id_location_label"
-             value="{{ form.location_label.value|default:'' }}"
-             class="input w-full"
-             placeholder="e.g. Floor 1, Room B, Shelf 4a">
+    <div x-data="picker({ items: chosenNow('shelves'), url: '{% url 'suggestions' 'shelf' %}', adds: 'shelf' })">
+      {{ form.shelves }}
+      {% include "ingest/_picker.html" with label="Shelf" adds="shelf" %}
+      <p class="text-sm text-muted mt-1">Where this copy is kept: “Floor 1, Room B, Shelf 4a”.</p>
+      {% if form.shelves.errors %}<p class="text-danger text-sm mt-1">{{ form.shelves.errors.0 }}</p>{% endif %}
     </div>
   </fieldset>
 
   <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Notes</legend>
-    <label for="id_notes" class="sr-only">Notes</label>
-    {{ form.notes }}
-    <p class="text-sm text-muted mt-1">{{ form.notes.help_text }}</p>
-  </fieldset>
-
-  <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Provenance</legend>
-    <div>
-      <label for="id_provenance" class="block text-sm font-medium mb-1">Ownership history</label>
-      {{ form.provenance }}
-      <p class="text-sm text-muted mt-1">{{ form.provenance.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_bookplate_text" class="block text-sm font-medium mb-1">Bookplate</label>
-      {{ form.bookplate_text }}
-      <p class="text-sm text-muted mt-1">{{ form.bookplate_text.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_dedication_text" class="block text-sm font-medium mb-1">Dedication</label>
-      {{ form.dedication_text }}
-      <p class="text-sm text-muted mt-1">{{ form.dedication_text.help_text }}</p>
-    </div>
-    <div>
-      <label for="id_stamp_text" class="block text-sm font-medium mb-1">Stamp</label>
-      {{ form.stamp_text }}
-      <p class="text-sm text-muted mt-1">{{ form.stamp_text.help_text }}</p>
-    </div>
+    <legend class="text-lg font-medium mb-2">Your copy</legend>
+    {% include "ingest/_field.html" with field=form.notes label="Notes" %}
+    {% include "ingest/_field.html" with field=form.provenance label="Ownership history" %}
+    {% include "ingest/_field.html" with field=form.bookplate_text label="Bookplate" %}
+    {% include "ingest/_field.html" with field=form.dedication_text label="Dedication" %}
+    {% include "ingest/_field.html" with field=form.stamp_text label="Stamp" %}
   </fieldset>
 
   <div class="flex gap-4 pt-4">
@@ -241,14 +130,12 @@
       {% if record %}Save changes{% else %}Add record{% endif %}
     </button>
     {% if record %}
-    <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
+    <a href="{% url 'catalog:record_detail' record_id=record.record_id slug=record.slug %}"
        class="btn btn-secondary">
       Cancel
     </a>
     {% endif %}
   </div>
 </form>
-
-
 </div>
 {% endblock %}

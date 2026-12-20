@@ -157,3 +157,14 @@ def log_out(page: Page):
     """Log out through the account menu."""
     open_account_menu(page)
     page.get_by_role("button", name="Log out").click()
+
+
+def choose(page, label, name, typed=None):
+    """Choose *name* in one of the record form's pickers, by typing it."""
+    page.get_by_role("combobox", name=label, exact=True).fill(typed or name)
+    page.get_by_role("option", name=name).first.click()
+
+
+def add_new(page, label, name):
+    """Add *name* in one of the pickers as something the catalog lacks."""
+    choose(page, label, f"Add “{name}” as a new", typed=name)

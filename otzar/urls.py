@@ -6,7 +6,6 @@ from django.db import connection
 from django.http import JsonResponse
 from django.urls import include, path
 
-from catalog.language_views import language_search
 from catalog.search_views import catalog_search
 from otzar.views import LogoutView, robots_txt
 
@@ -55,7 +54,6 @@ urlpatterns = [
     path("ingest/", include("ingest.urls")),
     path("", include("catalog.search_urls")),
     path("browse/", include("catalog.browse_urls")),
-    path("api/languages/", language_search, name="language_search"),
 ]
 
 if settings.DEBUG:

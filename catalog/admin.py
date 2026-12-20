@@ -5,7 +5,11 @@ from django import forms
 from django.contrib import admin
 from django.db.models import Count
 
-from catalog.forms import RolesField
+from catalog.forms import (
+    RolesField,
+    refuse_unlisted_language,
+    refuse_unlisted_roles,
+)
 from catalog.language_codes import language_name
 from catalog.models import (
     Author,
@@ -128,6 +132,11 @@ class ContributionForm(forms.ModelForm):
         widget=forms.TextInput(attrs={"aria-label": "Roles", "size": 40})
     )
 
+    def clean_roles(self):
+        roles = self.cleaned_data["roles"]
+        refuse_unlisted_roles(roles, self.instance.roles)
+        return roles
+
 
 class ContributionInline(admin.TabularInline):
     model = Contribution
@@ -151,8 +160,21 @@ class TitlePageImageInline(admin.TabularInline):
     extra = 0
 
 
+class RecordAdminForm(forms.ModelForm):
+    class Meta:
+        help_texts: ClassVar[dict[str, str]] = {
+            "language": "A code from the MARC list: heb, yid, eng.",
+        }
+
+    def clean_language(self):
+        code = self.cleaned_data["language"]
+        refuse_unlisted_language(code, self.initial.get("language"))
+        return code
+
+
 @admin.register(Record)
 class RecordAdmin(IndexedAdmin):
+    form = RecordAdminForm
     list_display: ClassVar[list[str]] = [
         "record_id",
         "title",

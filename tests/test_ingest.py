@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from typing import Any, ClassVar
 from unittest.mock import patch
@@ -48,11 +49,9 @@ class TestManualEntry:
                 "place_of_publication": "New York",
                 "language": "eng",
                 "notes": "",
-                "author_name": "Test Author",
-                "author_name_romanized": "",
-                "publisher_name": "Test Publisher",
-                "publisher_place": "New York",
-                "location_label": "Shelf A",
+                "people": json.dumps([{"label": "Test Author"}]),
+                "publishers": json.dumps([{"label": "Test Publisher"}]),
+                "shelves": json.dumps([{"label": "Shelf A"}]),
             },
         )
         assert response.status_code == 302
@@ -75,11 +74,9 @@ class TestManualEntry:
                 "place_of_publication": "",
                 "language": "heb",
                 "notes": "",
-                "author_name": "רמבם",
-                "author_name_romanized": "Maimonides",
-                "publisher_name": "",
-                "publisher_place": "",
-                "location_label": "",
+                "people": json.dumps(
+                    [{"label": "רמבם", "romanized": "Maimonides"}]
+                ),
             },
         )
         assert response.status_code == 302
@@ -87,6 +84,7 @@ class TestManualEntry:
         assert record.slug == "mishneh-torah"
         author = record.authors.first()
         assert author.name == "רמבם"
+        assert author.name_romanized == "Maimonides"
 
     def test_create_minimal_record(self, client_logged_in):
         response = client_logged_in.post(
@@ -100,11 +98,6 @@ class TestManualEntry:
                 "place_of_publication": "",
                 "language": "",
                 "notes": "",
-                "author_name": "",
-                "author_name_romanized": "",
-                "publisher_name": "",
-                "publisher_place": "",
-                "location_label": "",
             },
         )
         assert response.status_code == 302
@@ -142,11 +135,6 @@ class TestEditRecord:
                 "place_of_publication": "",
                 "language": "",
                 "notes": "",
-                "author_name": "",
-                "author_name_romanized": "",
-                "publisher_name": "",
-                "publisher_place": "",
-                "location_label": "",
             },
         )
         assert response.status_code == 302

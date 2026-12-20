@@ -209,6 +209,24 @@ class Record(models.Model):
         contribution.roles = unique([*contribution.roles, *(roles or [])])
         contribution.save()
 
+    def set_contributors(self, people):
+        """Make *people* the ones on this record, as (author, roles), in
+        the order given. Somebody listed twice has the roles of both."""
+        wanted = {}
+        for author, roles in people:
+            wanted[author.pk] = unique([*wanted.get(author.pk, []), *roles])
+        now = list(self.contributions.values_list("author_id", "roles"))
+        if now == list(wanted.items()):
+            return
+        self.contributions.all().delete()
+        # Their order is the order they are added in.
+        Contribution.objects.bulk_create(
+            [
+                Contribution(record=self, author_id=pk, roles=roles)
+                for pk, roles in wanted.items()
+            ]
+        )
+
     @property
     def year_display(self):
         """The year as lists show it: 1950, 1950s or 20th century."""

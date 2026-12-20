@@ -1,0 +1,64 @@
+{% comment %}A picker: what it holds, each a pill that a press takes
+off, then the box to choose another in and the list that opens under it.
+It goes inside an element whose x-data is a picker() from picker.js.
+
+Context:
+  label    what it is called
+  for_whom an Alpine expression naming whom a role is for, if it is
+  adds     what a new one is called, where a new one can be added
+  apart    true where the page shows what it holds in its own way
+{% endcomment %}
+<div x-id="['box', 'list', 'option', 'status']" @focusout="leave($event)">
+  <label :for="$id('box')" class="block text-sm font-medium mb-1">{{ label }}{% if for_whom %}<span class="sr-only"> for <bdi x-text="{{ for_whom }}"></bdi></span>{% endif %}</label>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if not apart %}
+    <template x-for="(item, index) in items" :key="item.key">
+      <button type="button" @click="remove(index)" class="chip chip-chosen min-w-0 max-w-full shrink whitespace-normal text-start cursor-pointer">
+        <span class="sr-only">Remove </span><bdi x-text="item.label"></bdi>
+        <template x-if="item.value === null"><span class="text-muted">new</span></template>
+        <span aria-hidden="true">×</span>
+      </button>
+    </template>
+    {% endif %}
+    <div class="relative flex-1 basis-56">
+      <input type="text" :id="$id('box')" x-ref="box" x-model="query"
+             x-effect="$el.setCustomValidity(unfinished)"
+             role="combobox" aria-autocomplete="list"
+             :aria-expanded="open && offers.length > 0" :aria-controls="$id('list')"
+             :aria-activedescendant="open && highlight >= 0 ? $id('option', highlight) : null"
+             :aria-describedby="$id('status')"
+             @input="typing()"
+             @focus="focused()"
+             @click="open || search()"
+             @keydown.escape="close()"
+             @keydown.arrow-down.prevent="move(1)"
+             @keydown.arrow-up.prevent="move(-1)"
+             @keydown.enter.prevent="enter()"
+             :placeholder="hint"
+             class="input w-full" dir="auto" autocomplete="off">
+      <ul :id="$id('list')" role="listbox" aria-label="{{ label }}" x-show="open && offers.length" x-cloak
+          class="absolute z-10 mt-1 w-full max-h-72 overflow-y-auto bg-surface border border-line rounded-control shadow-overlay">
+        <template x-for="(offer, index) in offers" :key="offer.value ?? 'new'">
+          <li role="option" :id="$id('option', index)" :aria-selected="index === highlight"
+              @mousedown.prevent @mousemove="highlight = index" @click="choose(offer)"
+              :class="{'bg-selected': index === highlight, 'border-t border-line': offer.value === null && index > 0}"
+              class="flex flex-wrap items-baseline gap-x-2 px-3 py-2.5 text-sm cursor-pointer">
+            {% if adds %}
+            <template x-if="offer.value === null"><span class="font-medium">Add “<bdi x-text="offer.label"></bdi>” as a new {{ adds }}</span></template>
+            <template x-if="offer.value !== null"><bdi x-text="offer.label"></bdi></template>
+            {% else %}
+            <bdi x-text="offer.label"></bdi>
+            {% endif %}
+            <template x-if="offer.romanized"><bdi class="text-muted" x-text="offer.romanized"></bdi></template>
+            <template x-if="offer.detail"><span class="text-muted" x-text="offer.detail"></span></template>
+          </li>
+        </template>
+      </ul>
+    </div>
+  </div>
+  <p :id="$id('status')" role="status" class="text-sm">
+    <template x-if="failed"><span class="text-danger">The list could not be loaded. Check the connection and type again.</span></template>
+    <template x-if="!failed && open && typed && answers === typed && !offers.length"><span class="text-muted">Nothing {% if adds %}else {% else %}on the list {% endif %}matches “<bdi x-text="typed"></bdi>”.</span></template>
+    <template x-if="!failed && left && typed"><span class="text-danger">“<bdi x-text="typed"></bdi>” has not been added. <span x-text="unfinished"></span></span></template>
+  </p>
+</div>
