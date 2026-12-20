@@ -167,6 +167,13 @@ class TestSets:
         assert "Set, 2 volumes missing" in html
         assert 'class="entry-count">1<' in html
 
+    def test_a_volume_without_a_number_is_counted_with_the_rest(
+        self, client, talmud
+    ):
+        Record.objects.create(title="Index").series.add(talmud)
+        entry = _rows(client, "/browse/series/")[0].entry
+        assert (entry.count, entry.missing) == (2, 2)
+
     def test_a_set_opens_the_page_that_lays_out_its_volumes(
         self, client, talmud
     ):

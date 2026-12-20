@@ -374,6 +374,30 @@ class TestSeriesModel:
         )
         assert vol.volume_number == "supplement"
 
+    def test_volumes_are_in_the_order_of_their_numbers(self):
+        series = Series.objects.create(title="Test Series")
+        for number in ("10", "supplement", "2", "1"):
+            SeriesVolume.objects.create(series=series, volume_number=number)
+        assert [volume.volume_number for volume in series.volumes.all()] == [
+            "1",
+            "2",
+            "10",
+            "supplement",
+        ]
+
+    def test_a_place_without_a_number_is_refused(self):
+        series = Series.objects.create(title="Test Series")
+        with pytest.raises(IntegrityError):
+            SeriesVolume.objects.create(series=series, volume_number="")
+
+    def test_a_record_with_a_place_in_a_set_belongs_to_it(self):
+        series = Series.objects.create(title="Test Series")
+        record = Record.objects.create(title="Bava Metzia")
+        SeriesVolume.objects.create(
+            series=series, record=record, volume_number="1"
+        )
+        assert list(record.series.all()) == [series]
+
 
 @pytest.mark.django_db
 class TestExternalIdentifier:

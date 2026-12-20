@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import models
+from django.db.models import Value
+from django.db.models.functions import Cast, NullIf
 from django.utils.text import slugify
 
 from catalog.fields import NFCCharField, NFCTextField
@@ -422,6 +424,19 @@ class Series(models.Model):
         """Whether this series has volumes somebody can complete."""
         return self.kind == self.KIND_WORK
 
+    def unnumbered(self):
+        """The records in this set that have no place in its order."""
+        return self.records.exclude(
+            pk__in=self.volumes.filter(record__isnull=False).values("record")
+        ).order_by("title", "volume_part_title", "pk")
+
+
+# Volume 10 after volume 2, and a volume called "Index" after both:
+# text that does not begin with a number reads as 0, which is no volume.
+_BY_VOLUME_NUMBER = NullIf(
+    Cast("volume_number", models.IntegerField()), Value(0)
+).asc(nulls_last=True)
+
 
 class SeriesVolume(models.Model):
     """One position in a work-set, held or waiting to be.
@@ -430,6 +445,10 @@ class SeriesVolume(models.Model):
     set a record sits, which only a work-set has. A row with no record
     is a gap: a volume the set is known to contain and the collection
     does not hold.
+
+    A place is a number, so a record whose number is not known belongs
+    to the set and has no row here. Any count of records can be in that
+    state, where two claims to one number are a conflict.
     """
 
     series = models.ForeignKey(
@@ -446,16 +465,25 @@ class SeriesVolume(models.Model):
     held = models.BooleanField(default=True)
 
     class Meta:
-        ordering: ClassVar[list[str]] = ["volume_number"]
+        ordering: ClassVar[list] = [_BY_VOLUME_NUMBER, "volume_number"]
         unique_together: ClassVar[list[tuple[str, str]]] = [
             ("series", "volume_number")
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=~models.Q(volume_number=""),
+                name="seriesvolume_has_a_number",
+            )
         ]
 
     def __str__(self):
         status = "" if self.held else " (not held)"
-        if not self.volume_number:
-            return f"{self.series.title} (unnumbered){status}"
         return f"{self.series.title} vol. {self.volume_number}{status}"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.record is not None:
+            self.record.series.add(self.series)
 
 
 class Location(models.Model):

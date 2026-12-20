@@ -64,7 +64,7 @@
     <tbody>
       {% for vol in volumes %}
       <tr class="border-b border-line">
-        <td class="py-2 pr-4">{{ vol.volume_number|default:"unnumbered"|bdi }}</td>
+        <td class="py-2 pr-4">{{ vol.volume_number|bdi }}</td>
         <td class="py-2 pr-4">
           {% if vol.held %}
           <span class="text-success">Yes</span>
@@ -78,6 +78,7 @@
              class="text-link hover:underline">
             {{ vol.record.title }}
           </a>
+          {% include "ingest/_volume_part.html" with record=vol.record %}
           {% else %}
           <span class="text-muted">--</span>
           {% endif %}
@@ -86,7 +87,7 @@
       {% endfor %}
     </tbody>
   </table>
-  {% else %}
+  {% elif not unnumbered %}
   <p class="text-muted">No volumes recorded yet.</p>
   {% endif %}
 
@@ -96,6 +97,26 @@
   </div>
   {% endif %}
 </section>
+
+{% if unnumbered %}
+<section class="mb-8 scroll-mt-32" id="unnumbered">
+  <h2 class="text-lg font-medium mb-2">Volumes without a number</h2>
+  <p class="text-sm text-muted mb-4">
+    These belong to the set, but which volume each one is has not been recorded.
+  </p>
+  <ul class="divide-y divide-line">
+    {% for record in unnumbered %}
+    <li class="py-2"{{ record.title|dir_attr }}>
+      <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
+         class="text-link hover:underline">
+        {{ record.title }}
+      </a>
+      {% include "ingest/_volume_part.html" %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section>
   <h2 class="text-lg font-medium mb-4">Add volumes</h2>

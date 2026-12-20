@@ -418,8 +418,8 @@ def link_record_to_series(
     uniform title at all.
 
     Returns the SeriesVolume when the record took a position, and None
-    when it did not: no series title, a publisher's series, or a position
-    another record already holds.
+    when it did not: no series title, a publisher's series, no volume
+    number to place it by, or a position another record already holds.
 
     A series is identified by its title alone, normalized. The title is
     the only thing every volume of a set agrees on -- author, publisher,
@@ -469,6 +469,8 @@ def link_record_to_series(
         return existing
 
     volume_number = normalize_volume_number(series_volume)
+    if not volume_number:
+        return None
 
     occupant = SeriesVolume.objects.filter(
         series=series, volume_number=volume_number
@@ -476,9 +478,9 @@ def link_record_to_series(
     if occupant is not None:
         if occupant.record_id is not None:
             # (series, volume_number) is unique, so the position cannot
-            # hold both. The record stays in the catalog without a
-            # series position, which is the honest answer when two
-            # records claim one place in a set.
+            # hold both. The record stays in the set without a position,
+            # which is the honest answer when two records claim one
+            # place in it.
             logger.warning(
                 "Series %s volume %r already held by record %s; "
                 "leaving record %s unplaced",
