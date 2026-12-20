@@ -123,7 +123,7 @@ Go to `/ingest/new/`. Fill in the bibliographic fields (title, author,
 publisher, date, etc.) directly. Use this when you have the information at hand
 or when barcode and OCR methods do not produce a match.
 
-#### ISBN barcode scan
+#### Scan or enter an ISBN
 
 Go to `/ingest/scan/`. Use your phone or laptop camera to scan the barcode on a
 book. The app reads the ISBN from the camera feed and searches three external
@@ -232,7 +232,7 @@ than rejected work, and nothing deletes it.
 
 ### Using your phone
 
-On a computer, the barcode and title page screens each show a QR code. Scan it
+On a computer, the ISBN and title page screens each show a QR code. Scan it
 with your phone to open the same screen there, signed in as you. There is no
 address to type and no password to enter.
 
@@ -244,7 +244,7 @@ The phone stays signed in for 12 hours. It can add and edit records, but not
 delete them.
 
 Typical workflow:
-1. Log in on your laptop and open the barcode or title page screen.
+1. Log in on your laptop and open the ISBN or title page screen.
 2. Scan the QR code with your phone.
 3. Walk to the shelves and scan barcodes or photograph title pages on your
    phone.

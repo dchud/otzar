@@ -17,7 +17,7 @@
   <ul class="flex flex-wrap sm:gap-1 -mb-px">
     <li>
       <a class="inline-flex items-center min-h-[44px] px-2 sm:px-4 py-2 text-sm border-b-2 {% if current == 'isbn_scan' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"
-         href="{% url 'isbn_scan' %}"{% if current == 'isbn_scan' %} aria-current="page"{% endif %}><span><span class="max-sm:sr-only">Scan </span><span class="max-sm:capitalize">barcode</span></span></a>
+         href="{% url 'isbn_scan' %}"{% if current == 'isbn_scan' %} aria-current="page"{% endif %}><span><span class="max-sm:sr-only">Scan or enter </span>ISBN</span></a>
     </li>
     <li>
       <a class="inline-flex items-center min-h-[44px] px-2 sm:px-4 py-2 text-sm border-b-2 {% if current == 'title_page_scan' %}border-accent text-ink font-medium{% else %}border-transparent text-muted hover:text-ink hover:border-control {% endif %}"

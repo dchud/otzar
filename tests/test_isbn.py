@@ -82,7 +82,7 @@ class TestIsbnScan:
     def test_page_loads(self, client_logged_in):
         response = client_logged_in.get("/ingest/scan/")
         assert response.status_code == 200
-        assert b"Scan ISBN" in response.content
+        assert b"Scan or enter an ISBN" in response.content
         assert b"isbn-input" in response.content
 
 

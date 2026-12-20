@@ -13,7 +13,7 @@ from tests.e2e.conftest import login
 from tests.phones import phone_path
 
 INGEST_PAGES = [
-    ("/ingest/scan/", "Scan barcode"),
+    ("/ingest/scan/", "Scan or enter ISBN"),
     ("/ingest/scan-title/", "Title page"),
     ("/ingest/new/", "Enter manually"),
 ]
@@ -59,7 +59,9 @@ class TestIngestModeNav:
 
         nav = page.locator("#ingest-mode-nav")
         expect(nav).to_be_visible()
-        expect(nav.get_by_role("link", name="Scan barcode")).to_be_visible()
+        expect(
+            nav.get_by_role("link", name="Scan or enter ISBN")
+        ).to_be_visible()
 
         # No horizontal overflow at phone width.
         overflow = page.evaluate(

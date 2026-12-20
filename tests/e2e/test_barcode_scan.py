@@ -26,7 +26,7 @@ class TestBarcodeScanPage:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
 
-        expect(page.locator("h1")).to_contain_text("Scan a barcode")
+        expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
         expect(page.locator("#start-scan-btn")).to_be_visible()
         expect(page.locator("#stop-scan-btn")).to_be_hidden()
         expect(page.locator("#viewfinder")).to_be_hidden()
@@ -95,7 +95,7 @@ class TestPhoneScannerMode:
         page.goto(live_server.url + phone_path(staff_user))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
 
-        expect(page.locator("h1")).to_contain_text("Phone Scanner")
+        expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
         # No QR code on phone
         expect(page.locator('img[alt*="QR code"]')).to_have_count(0)
         # No poll area on phone
@@ -207,7 +207,7 @@ class TestQRCodeHandoff:
         """Phone auth endpoint validates token, logs user in, redirects to scan."""
         page.goto(live_server.url + phone_path(staff_user))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Phone Scanner")
+        expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
 
     def test_a_code_signs_in_one_phone(
         self, page, browser, live_server, staff_user
@@ -224,7 +224,7 @@ class TestQRCodeHandoff:
         phone = browser.new_context().new_page()
         phone.goto(url)
         expect(
-            phone.get_by_role("heading", name="Phone Scanner")
+            phone.get_by_role("heading", name="Scan or enter an ISBN")
         ).to_be_visible()
         open_account_menu(phone)
         expect(phone.get_by_text("Signed in as")).to_be_visible()

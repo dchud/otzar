@@ -175,7 +175,7 @@ class TestIngestModeNav:
     @pytest.mark.parametrize(
         "url,label",
         [
-            ("/ingest/scan/", "Scan barcode"),
+            ("/ingest/scan/", "Scan or enter ISBN"),
             ("/ingest/scan-title/", "Title page"),
             ("/ingest/new/", "Enter manually"),
         ],

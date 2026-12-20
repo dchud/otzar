@@ -100,7 +100,7 @@ class TestISBNIngestFlow:
     def test_isbn_scan_page_loads(self, page, live_server, staff_user):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
-        expect(page.locator("h1")).to_contain_text("Scan a barcode")
+        expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
         expect(page.locator('input[name="isbn"]')).to_be_visible()
 
     @patch("ingest.views.isbn_lookup")
