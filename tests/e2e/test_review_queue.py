@@ -340,6 +340,35 @@ class TestAddingFromTheQueue:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestShelvesSetUpInTheAdmin:
+    def test_one_with_no_books_is_offered(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        staff_user.is_superuser = True
+        staff_user.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/admin/")
+        page.get_by_role("link", name="Shelves", exact=True).click()
+        page.get_by_role("link", name="Add shelf").first.click()
+        page.get_by_label("Name").fill("Study, top shelf")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text("was added successfully")).to_be_visible()
+
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("link", name="Use this record").click()
+        box = page.get_by_role("combobox", name="Shelf")
+        box.fill("stu")
+        expect(
+            page.get_by_role("option", name="Study, top shelf", selected=True)
+        ).to_be_visible()
+        box.press("Enter")
+        page.get_by_role("button", name="Add to catalog").click()
+        expect(page.get_by_role("status")).to_contain_text("Added ")
+        shelf = Record.objects.get().locations.get()
+        assert shelf.label == "Study, top shelf"
+
+
+@pytest.mark.django_db(transaction=True)
 class TestAlreadyInTheCatalog:
     """Adding a book the catalog already has says so, and still lets a
     second copy in."""
