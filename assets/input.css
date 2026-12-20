@@ -1203,6 +1203,7 @@
 
   .record-card,
   .record-copy,
+  .record-others,
   .record-related {
     min-width: 0;
     padding: calc(var(--spacing) * 4);
@@ -1214,6 +1215,7 @@
   }
 
   .record-copy,
+  .record-others,
   .record-related {
     border-top: 1px solid var(--color-line);
   }
@@ -1367,6 +1369,46 @@
     border-bottom: 2px solid var(--color-warning);
     background-color: var(--color-warning-soft);
     color: inherit;
+  }
+
+  /* The other records for a book, on the page that adds it. Each has a
+     box that says what it adds, over the values and the record's own
+     description, which line up with the words beside the box. */
+  .record-others {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  .offer {
+    margin-top: calc(var(--spacing) * 2);
+    padding-top: calc(var(--spacing) * 1);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .offer-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(var(--spacing) * 2);
+    min-height: 44px;
+    padding-block: calc(var(--spacing) * 2.5);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-weight: var(--font-weight-semibold);
+    cursor: pointer;
+  }
+
+  .offer-choice > input {
+    width: 1rem;
+    height: 1rem;
+    margin-top: calc(var(--spacing) * 1);
+    flex-shrink: 0;
+  }
+
+  .offer-about {
+    display: grid;
+    gap: calc(var(--spacing) * 1);
+    padding-inline-start: 1.5rem;
+    overflow-wrap: anywhere;
   }
 
   /* One scan in the queue: a row that opens to the records it found. The
@@ -1607,6 +1649,7 @@
 
     .record-card,
     .record-copy,
+    .record-others,
     .record-related {
       padding: calc(var(--spacing) * 5) calc(var(--spacing) * 6);
       border: 1px solid var(--color-line);

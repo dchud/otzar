@@ -116,8 +116,12 @@ class TestNotGiven:
     def test_what_another_record_for_the_book_has(self):
         with_more, with_less = lay_out(
             [
-                _book(lccn="82023645", title_romanized="Ish ha-halakhah"),
-                _book(),
+                _book(
+                    title="איש ההלכה",
+                    title_romanized="Ish ha-halakhah",
+                    lccn="82023645",
+                ),
+                _book(title="איש ההלכה"),
             ]
         ).cards
         assert with_more.missing == ""

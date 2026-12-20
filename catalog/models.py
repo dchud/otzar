@@ -7,9 +7,17 @@ from django.db.models import Value
 from django.db.models.functions import Cast, NullIf
 from django.utils.text import slugify
 
+from catalog import credits
 from catalog.fields import NFCCharField, NFCTextField
 from catalog.id_generation import generate_record_id
 from catalog.relators import role_names, unique
+
+# The catalogs a record can come from, by code.
+SOURCE_CATALOGS = [
+    ("NLI", "National Library of Israel"),
+    ("LC", "Library of Congress"),
+    ("DNB", "Deutsche Nationalbibliothek"),
+]
 
 
 class Record(models.Model):
@@ -98,13 +106,7 @@ class Record(models.Model):
     language = models.CharField(max_length=50, blank=True)
     source_marc = models.JSONField(null=True, blank=True)
     source_catalog = models.CharField(
-        max_length=10,
-        choices=[
-            ("NLI", "National Library of Israel"),
-            ("LC", "Library of Congress"),
-            ("DNB", "Deutsche Nationalbibliothek"),
-        ],
-        blank=True,
+        max_length=10, choices=SOURCE_CATALOGS, blank=True
     )
     notes = NFCTextField(
         blank=True, help_text="Your own notes about this copy."
@@ -238,6 +240,11 @@ class Record(models.Model):
         if self.date_of_publication_precision == self.CENTURY:
             return f"{ordinal(year // 100 + 1)} century"
         return str(year)
+
+    @property
+    def source_line(self):
+        """Where the record came from, to follow "Record from the"."""
+        return credits.line(self)
 
     def get_date_display(self):
         """The date as a record shows it: as printed, or else the year."""
@@ -520,6 +527,33 @@ class ExternalIdentifier(models.Model):
 
     def __str__(self):
         return f"{self.identifier_type}: {self.value}"
+
+
+class OtherSource(models.Model):
+    """Another catalog's record for the same book, which filled in what
+    the one this record was made from leaves out.
+
+    ``Record.source_marc`` and ``source_catalog`` are the record a person
+    picked, which describes the book. This is one they included with it.
+    Its MARC is kept whole, so that what it gives can be read again, and
+    ``gave`` has the values that were taken from it, by detail: see
+    ``catalog.credits``.
+    """
+
+    record = models.ForeignKey(
+        Record, on_delete=models.CASCADE, related_name="other_sources"
+    )
+    catalog = models.CharField(max_length=10, choices=SOURCE_CATALOGS)
+    marc = models.JSONField(null=True, blank=True)
+    gave = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        # The order they were included in: the first to give a detail is
+        # the one it was taken from.
+        ordering: ClassVar[list[str]] = ["pk"]
+
+    def __str__(self):
+        return f"{self.get_catalog_display()} for {self.record.record_id}"
 
 
 class TitlePageImage(models.Model):

@@ -163,8 +163,109 @@ class TestTwoRecordsForOneBook:
             ["year", "1994-2003", "1977"]
         )
         expect(page.get_by_text("Not given: ")).to_have_text(
-            ["Not given: pages", "Not given: pages and subjects"]
+            ["Not given: page count", "Not given: page count and subjects"]
         )
+
+
+# One book, as two catalogs give it: the first in Hebrew alone, the
+# second in both scripts with a number the first does not have.
+KUZARI = {
+    "title": "ספר הכוזרי",
+    "isbn": "9789653010611",
+    "authors": [named("הלוי, יהודה")],
+    "publishers": [published_by("מוסד הרב קוק", "ירושלים")],
+    "date": "1973",
+    "source_catalog": "NLI",
+}
+KUZARI_ELSEWHERE = {
+    **KUZARI,
+    "title_romanized": "Sefer ha-Kuzari",
+    "publishers": [published_by("Mosad ha-Rav Kuk", "Jerusalem")],
+    "lccn": "73950123",
+    "source_catalog": "LC",
+}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAddingDetailsFromAnotherCatalog:
+    """The record chosen describes the book, and another one a person
+    ticks fills in what it leaves out."""
+
+    BOX = "Add the romanized title and LCCN from the Library of Congress"
+
+    @pytest.fixture
+    def scan(self, queued_scan):
+        queued_scan.candidate_records = [KUZARI, KUZARI_ELSEWHERE]
+        queued_scan.save()
+        return queued_scan
+
+    def _choose_the_first(self, page, live_server):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("link", name="Use this record").first.click()
+
+    def _add_and_open(self, page):
+        page.get_by_role("button", name="Add to catalog").click()
+        page.get_by_role("status").get_by_role("link").click()
+        expect(page.get_by_role("button", name="More")).to_be_visible()
+
+    def test_a_ticked_record_fills_in_what_is_missing(
+        self, page, live_server, staff_user, scan
+    ):
+        self._choose_the_first(page, live_server)
+        section = page.get_by_role(
+            "region", name="Add details from other catalogs"
+        )
+        expect(section).to_contain_text("changes nothing already here")
+        expect(section).to_contain_text("It agrees with this one")
+        box = section.get_by_role("checkbox", name=self.BOX)
+        expect(box).not_to_be_checked()
+        box.check()
+        self._add_and_open(page)
+
+        expect(page.get_by_text("Sefer ha-Kuzari", exact=True)).to_be_visible()
+        expect(page.get_by_text("73950123")).to_be_visible()
+        expect(page.get_by_text("מוסד הרב קוק")).to_be_visible()
+        expect(page.get_by_text("Mosad ha-Rav Kuk")).to_have_count(0)
+        expect(page.get_by_role("article")).to_contain_text(
+            "Record from the National Library of Israel; romanized title "
+            "and LCCN from the Library of Congress"
+        )
+
+    def test_one_not_ticked_is_left_out(
+        self, page, live_server, staff_user, scan
+    ):
+        self._choose_the_first(page, live_server)
+        self._add_and_open(page)
+        expect(page.get_by_text("Sefer ha-Kuzari")).to_have_count(0)
+        expect(page.get_by_text("Library of Congress")).to_have_count(0)
+
+    def test_what_it_differs_in_is_named_and_marked(
+        self, page, live_server, staff_user, scan
+    ):
+        scan.candidate_records = [
+            KUZARI,
+            {**KUZARI_ELSEWHERE, "date": "1980"},
+        ]
+        scan.save()
+        self._choose_the_first(page, live_server)
+        expect(
+            page.get_by_text("It differs from this one in year")
+        ).to_be_visible()
+        expect(page.get_by_role("mark")).to_have_text(["1980"])
+
+    def test_the_fuller_record_has_nothing_to_add(
+        self, page, live_server, staff_user, scan
+    ):
+        scan.candidate_records = [KUZARI_ELSEWHERE, KUZARI]
+        scan.save()
+        self._choose_the_first(page, live_server)
+        expect(
+            page.get_by_text(
+                "The National Library of Israel record adds nothing"
+            )
+        ).to_be_visible()
+        expect(page.get_by_role("checkbox")).to_have_count(0)
 
 
 @pytest.mark.django_db(transaction=True)

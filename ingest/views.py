@@ -25,13 +25,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from catalog import sets
+from catalog.credits import given
 from catalog.isbn import compact, has_check_digit
 from catalog.models import (
+    ExternalIdentifier,
     Location,
     Publisher,
     Record,
     RecordCover,
     Series,
+    Subject,
     TitlePageImage,
 )
 from catalog.results import list_opened_from, record_url, series_url
@@ -43,13 +46,9 @@ from ingest.authority import (
     resolve_author,
     single_strong_match,
 )
-from ingest.candidates import (
-    as_record,
-    find_candidate,
-    held_under_isbn,
-    identifiers,
-)
+from ingest.candidates import find_candidate, held_under_isbn
 from ingest.cards import lay_out
+from ingest.filling import Filled
 from ingest.forms import CopyForm, RecordForm
 from ingest.models import (
     OCR_LEASE_TIMEOUT,
@@ -272,9 +271,12 @@ def _lay_out(scan):
 
 
 def _create_record_from_candidate(
-    candidate, user, copy=None, author_choice=None
+    candidate, user, copy=None, author_choice=None, others=()
 ):
     """Build and save a Record from a catalog candidate.
+
+    ``others`` are other catalogs' candidates for the same book, to fill
+    what this one leaves out: see :mod:`ingest.filling`.
 
     ``copy`` is a valid :class:`ingest.forms.CopyForm`: what the person
     adding it says of their own copy.
@@ -293,20 +295,21 @@ def _create_record_from_candidate(
 
     Writes several tables, so call it inside a transaction.
     """
-    record = as_record(candidate)
+    filled = Filled(candidate, others)
+    record = filled.record()
     record.created_by = user
     record.save()
     if copy:
         copy.save_to(record)
 
-    for person in candidate.get("authors") or []:
+    for person in filled.people():
         author = resolve_author(
             person["name"], person["name_romanized"], author_choice
         )
         record.add_contributor(author, person["roles"])
         author_choice = None
 
-    for publisher in candidate.get("publishers") or []:
+    for publisher in filled.giver("publisher").get("publishers") or []:
         record.publishers.add(
             filed_under(
                 Publisher,
@@ -315,15 +318,41 @@ def _create_record_from_candidate(
             )
         )
 
-    _attach_from_candidate(record, candidate)
+    with_subjects = filled.giver("subjects")
+    for heading in with_subjects.get("subjects") or []:
+        record.subjects.add(
+            filed_under(
+                Subject,
+                {"source": with_subjects.get("source_catalog", "")},
+                heading=heading,
+            )
+        )
 
-    series_info = detect_series_from_marc(candidate)
+    # One record can stand for a whole set and carry one ISBN per volume,
+    # so every one is kept. Which volume each is for is not: an
+    # ExternalIdentifier holds a type and a value, and says nothing about
+    # parts.
+    for kind, value in filled.numbers:
+        ExternalIdentifier.objects.get_or_create(
+            record=record, identifier_type=kind, value=value
+        )
+
+    series_info = detect_series_from_marc(filled.giver("series"))
     if series_info:
         link_record_to_series(
             record,
             series_info["series_title"],
             series_info["series_volume"],
             series_info["kind"],
+        )
+
+    for adds in filled.additions:
+        record.other_sources.create(
+            catalog=adds.candidate["source_catalog"],
+            marc=adds.candidate.get("source_marc"),
+            gave=given(
+                record, adds.details, adds.names.values(), adds.main_numbers
+            ),
         )
 
     index_record(record)
@@ -398,8 +427,18 @@ def confirm_candidate(request, scan_id, key):
     if candidate is None or scan.status not in ScanResult.OPEN:
         return _cannot_add(request, scan)
 
+    card = next(card for card in _lay_out(scan).cards if card.key == key)
+    # There is nothing beside it here for a mark to point to.
+    card.differs = []
+    offers = card.offers
+    wanted = set(request.POST.getlist("include"))
+    included = [offer for offer in offers if offer.key in wanted]
+
     copy = CopyForm(request.POST if request.method == "POST" else None)
-    if copy.is_valid():
+    # One that was chosen can be gone: the scan has been searched again
+    # since the page was opened.
+    gone = len(included) < len(wanted)
+    if copy.is_valid() and not gone:
         record = _add_from_scan(
             scan,
             index,
@@ -407,6 +446,7 @@ def confirm_candidate(request, scan_id, key):
             request.user,
             copy=copy,
             author_choice=request.POST.get("author_choice"),
+            others=[offer.candidate for offer in included],
         )
         if record is None:
             scan.refresh_from_db()
@@ -425,15 +465,15 @@ def confirm_candidate(request, scan_id, key):
     )
     default = single_strong_match(author_matches)
 
-    card = next(card for card in _lay_out(scan).cards if card.key == key)
-    # There is nothing beside it here for a mark to point to.
-    card.differs = []
     came_from = request.POST.get("from") or request.GET.get("from", "")
     return render(
         request,
         "ingest/confirm_candidate.html",
         {
             "card": card,
+            "offers": offers,
+            "included": wanted,
+            "gone": gone,
             "form": copy,
             "came_from": came_from,
             "back_url": _list_url(came_from, scan),
@@ -920,29 +960,6 @@ def discard_title_scan(request, scan_id):
         scan.image.delete(save=False)
         ScanResult.objects.filter(pk=scan.pk).update(image="")
     return HttpResponse("")
-
-
-def _attach_from_candidate(record, candidate):
-    """Extract all MARC fields from a candidate dict and attach to the record."""
-    from catalog.models import ExternalIdentifier, Subject
-
-    for heading in candidate.get("subjects") or []:
-        record.subjects.add(
-            filed_under(
-                Subject,
-                {"source": candidate.get("source_catalog", "")},
-                heading=heading,
-            )
-        )
-
-    # One record can stand for a whole set and carry one ISBN per volume,
-    # so every one is kept. Which volume each is for is not: an
-    # ExternalIdentifier holds a type and a value, and says nothing about
-    # parts.
-    for kind, value in identifiers(candidate):
-        ExternalIdentifier.objects.get_or_create(
-            record=record, identifier_type=kind, value=value
-        )
 
 
 @login_required

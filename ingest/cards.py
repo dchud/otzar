@@ -15,7 +15,7 @@ from django.utils.text import get_text_list
 from catalog import record_page
 from catalog.isbn import both_forms
 from catalog.utils import strip_marc_punctuation
-from ingest import comparison
+from ingest import comparison, filling
 from ingest.candidates import (
     already_here,
     as_record,
@@ -193,13 +193,29 @@ class Card:
 
     @property
     def missing(self):
-        """What the record does not give: "subjects and LCCN"."""
-        return words(
-            name
-            for name, has, expected in DETAILS
-            if not has(self.candidate)
-            and (expected or any(has(other) for other in self.beside))
-        )
+        """What the record does not give: "subjects and LCCN". That is
+        what any record should have, and what another for the book
+        does."""
+        return words(filling.missing(self.candidate, self.beside))
+
+    @property
+    def differences(self):
+        """The facts it disagrees on: "year and edition"."""
+        return words(self.differs)
+
+    @property
+    def offers(self):
+        """The other records for the book, as ones to include with it."""
+        return [
+            filling.Offer(
+                self.candidate,
+                Card(
+                    other,
+                    differs=comparison.differences([self.candidate, other]),
+                ),
+            )
+            for other in self.beside
+        ]
 
     @property
     def more(self):
@@ -233,29 +249,6 @@ class Card:
                 *say(by_verdict[DISAGREED], "differs", "differ"),
             ]
         )
-
-
-def _has(key):
-    return lambda candidate: bool(candidate.get(key))
-
-
-# What a record can give, whether a candidate does, and whether to say so
-# when it does not even if no other record for the book does either.
-DETAILS = (
-    ("romanized title", _has("title_romanized"), False),
-    ("people", _has("authors"), True),
-    ("edition", _has("edition"), False),
-    ("publisher", _has("publishers"), True),
-    ("year", _has("date"), True),
-    ("pages", _has("physical_description"), True),
-    ("series", _has("series_title"), False),
-    ("subjects", _has("subjects"), True),
-    ("call number", _has("lc_classification"), False),
-    ("Dewey number", _has("dewey_classification"), False),
-    ("ISBN", lambda candidate: bool(isbn_entries(candidate)), False),
-    ("LCCN", _has("lccn"), False),
-    ("OCLC number", _has("oclc"), False),
-)
 
 
 @dataclass

@@ -119,7 +119,7 @@ _SINGLE_NUMBERS = (
     ("DDC", "dewey_classification"),
 )
 # Numbers that say what a book is about, and not which book it is.
-_CLASSIFICATION = {"LCC", "DDC"}
+CLASSIFICATION = {"LCC", "DDC"}
 
 
 def identifiers(candidate):
@@ -140,7 +140,7 @@ def _numbers(candidate):
     return {
         (kind, form)
         for kind, value in identifiers(candidate)
-        if kind not in _CLASSIFICATION
+        if kind not in CLASSIFICATION
         for form in (both_forms(value) if kind == "ISBN" else [value])
     }
 

@@ -49,7 +49,7 @@ def record_detail(request, record_id, slug=None):
         "identifiers": record_page.identifiers(record),
         "same_people": record_page.same_people(record),
         "same_subjects": record_page.same_subjects(record),
-        "marc_fields": record_page.marc_fields(record.source_marc),
+        "marc_records": record_page.marc_records(record),
     }
     return render(request, "catalog/record_detail.html", context)
 
