@@ -110,8 +110,9 @@ and VIAF authority lookups, MARC record parsing, and the search cascade engine.
 
 Key files:
 
-- `sources/sru.py` -- SRU client with pre-configured instances for NLI, LC, and
-  VIAF
+- `sources/sru.py` -- SRU client with pre-configured instances for NLI, LC,
+  DNB, and VIAF
+- `sources/cache.py` -- cache of SRU responses
 - `sources/viaf.py` -- VIAF authority search and enrichment
 - `sources/marc.py` -- MARCXML parsing into structured bibliographic dicts
 - `sources/cascade.py` -- search cascade engine and ISBN lookup
@@ -146,10 +147,10 @@ Data flows through the system in this sequence:
 
 3. **External catalog search** -- The `sources/cascade.py` module takes
    metadata (from OCR, ISBN, or manual input) and queries external catalogs.
-   For ISBN lookups, it queries both NLI and LC directly. For metadata-based
-   searches, it runs a cascade of progressively broader CQL queries, stopping
-   at the first one that returns results. NLI uses `alma.*` indexes; LC uses
-   `dc.*` and `cql.anywhere` indexes.
+   For ISBN lookups, it queries NLI, LC and DNB directly. For metadata-based
+   searches, it runs a cascade of progressively broader CQL queries against
+   NLI and LC, stopping at the first one that returns results. NLI uses
+   `alma.*` indexes; LC uses `dc.*` indexes.
 
 4. **MARC parsing** -- SRU responses contain MARCXML records. `sources/marc.py`
    extracts them from the SRU envelope using `mrrc` (a MARC record library),
@@ -225,7 +226,8 @@ media bucket when one is configured.
 
 A pending ingest workflow item. Tracks the scan type (ISBN or OCR), status
 (pending/confirmed/discarded), the ISBN or uploaded image, raw OCR output,
-candidate records from catalog search, which candidate was selected, and the
+candidate records from catalog search, the codes of the catalogs the last
+search could not reach (`unanswered`), which candidate was selected, and the
 final created Record. Linked to the scanning user.
 
 ### APIUsageLog (ingest app)
@@ -241,15 +243,32 @@ Tracks API calls (model, token counts) for cost monitoring.
 configurable delay between calls (default 3 seconds, set via
 `SRU_REQUEST_DELAY`) to be polite to external servers.
 
-Three pre-configured client instances are available:
+Four pre-configured client instances are available:
 
-- `nli_client` -- National Library of Israel (Alma SRU, version 1.2, with
-  automatic quoting of `alma.*` index values)
+- `nli_client` -- National Library of Israel (Alma SRU, version 1.2)
 - `lc_client` -- Library of Congress (version 1.1)
+- `dnb_client` -- Deutsche Nationalbibliothek (version 1.1)
 - `viaf_client` -- VIAF (version 1.1)
 
 Endpoint URLs are configurable via environment variables (`SRU_NLI_URL`,
-`SRU_LC_URL`, `SRU_VIAF_URL`).
+`SRU_LC_URL`, `SRU_DNB_URL`, `SRU_VIAF_URL`).
+
+`cql_value()` turns a value into a quoted CQL string. Every value that goes
+into a query passes through it. The characters CQL treats specially (`"`,
+`\`, `*`, `?` and `^`) become spaces: VIAF does not accept a backslash
+escape, and NLI refuses a word that ends in an escaped quotation mark.
+
+`SRUClient.search()` returns an `SRUResult` and does not raise for a failed
+request. The catalogs report a query error with HTTP status 200 and a
+diagnostic in the response, so `read_answer()` reads each response before it
+counts as a success:
+
+- `success` is true when the response is an SRU response with a record count,
+  zero included.
+- `refused` is true when the catalog was reached and sent a diagnostic in
+  place of results. Another query to it may still be answered.
+- Anything else, such as a timeout or a web page, is a failure with neither
+  set.
 
 ### VIAF client
 
@@ -267,24 +286,45 @@ a minimum threshold.
 
 `sources/cascade.py` defines data-driven cascades of CQL queries for NLI and
 LC. `NLI_CASCADE` has 7 steps (from most specific -- title+place+date -- to
-broadest -- title only). `LC_CASCADE` has 4 steps including a dynamic keyword
-builder for Hebrew titles.
+broadest -- title only). `LC_CASCADE` has 4 steps: the romanized title with the
+date, the title with the date, then each title alone.
 
 `run_cascade()` iterates through steps, formats CQL templates with available
 metadata, skips steps where required fields are missing, and stops at the first
-step that returns parsed MARC records. Convenience functions `search_nli()` and
-`search_lc()` wrap this.
+step that returns parsed MARC records. It goes on after a query the catalog
+refuses and stops when the catalog cannot be reached. The `CascadeResult` has
+`error` set when no step found a record and at least one query failed.
+Convenience functions `search_nli()` and `search_lc()` wrap this.
+
+The LC server reads ASCII only. A query in Hebrew script returns unrelated
+records, and a letter with a diacritic matches nothing. `search_lc()` sends
+each title in plain Latin letters ("hakshev" for "Haḳshev") and leaves out a
+title that has letters of another script. A Hebrew book is found there by its
+romanized title.
 
 ### Response caching
 
-Django's file-based cache (configured in settings, stored at `DATA_DIR/cache`)
-is available for caching external API responses.
+`sources/cache.py` keeps SRU and VIAF responses in Django's file-based cache
+(configured in settings, stored at `DATA_DIR/cache`). A response with records
+is kept for 30 days, and one that reports zero records for one day. A failed
+request, a response that is not SRU, and one with a diagnostic are not kept.
 
 ### ISBN lookup
 
-`isbn_lookup()` in `sources/cascade.py` queries both NLI (`alma.isbn`) and LC
-(`bath.isbn`) for a given ISBN. Returns both result sets so the user can
-choose.
+`isbn_lookup()` in `sources/cascade.py` queries NLI (`alma.isbn`), LC
+(`bath.isbn`) and DNB (`dnb.num`) for a given ISBN. It returns a
+`CascadeResult` for each catalog, keyed by its code, so that one catalog
+failing does not lose what the others found.
+
+The view removes hyphens and spaces from the number, and rejects one with the
+wrong length or check digit, before it calls `isbn_lookup()`.
+
+### Catalogs that could not be searched
+
+After either kind of search, `ScanResult.unanswered` holds the codes of the
+catalogs whose result has an `error`. The search results, the incoming scans
+list, the phone page and the review queue name them. When a search is repeated,
+a catalog that fails keeps the candidates it gave that scan before.
 
 ## OCR integration
 

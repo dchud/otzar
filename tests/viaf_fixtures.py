@@ -85,6 +85,16 @@ def response(clusters, total=None):
 
 EMPTY = response([])
 
+# What VIAF sends for a query it cannot read: no records, and why.
+REFUSED = EMPTY.replace(
+    "</searchRetrieveResponse>",
+    '<diagnostics><d:diagnostic xmlns:d="http://www.loc.gov/zing/srw/'
+    'diagnostic/"><d:uri>info:srw/diagnostic/1/10</d:uri><d:message>'
+    "Query syntax error</d:message></d:diagnostic></diagnostics>"
+    "</searchRetrieveResponse>",
+)
+assert REFUSED != EMPTY
+
 
 # The founder of Chabad, as LC and NLI file him and as fifteen other
 # files do. The tracings show every shape the parser has to cope with:

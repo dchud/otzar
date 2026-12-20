@@ -23,6 +23,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from catalog.isbn import compact, has_check_digit
 from catalog.models import (
     Location,
     Publisher,
@@ -220,6 +221,29 @@ def _scan_for_repeat_search(scan_id):
     if not scan_id:
         return None
     return ScanResult.objects.filter(pk=scan_id, status="pending").first()
+
+
+def _found(scan, answers):
+    """What a search of the catalogs found for *scan*: the candidates,
+    each marked with the catalog it is from, and the codes of the
+    catalogs that could not be searched.
+
+    One that could not be searched keeps what it gave this scan before.
+    """
+    candidates, unanswered = [], []
+    for code, answer in answers.items():
+        records = answer.records
+        if answer.error:
+            unanswered.append(code)
+            records = [
+                candidate
+                for candidate in scan.candidate_records
+                if candidate.get("source_catalog") == code
+            ]
+        candidates += [
+            {**record, "source_catalog": code} for record in records
+        ]
+    return candidates, unanswered
 
 
 def candidate_year(candidate):
@@ -456,46 +480,37 @@ def isbn_lookup_view(request):
     if request.method != "POST":
         return HttpResponse("Method not allowed", status=405)
 
-    isbn = request.POST.get("isbn", "").strip()
+    typed = request.POST.get("isbn", "").strip()
+    isbn = compact(typed)
+    if not typed:
+        return _notice(request, "Enter an ISBN.")
     if not isbn:
-        return HttpResponse(
-            '<p class="text-danger text-sm">Please enter an ISBN.</p>'
+        return _notice(
+            request,
+            f"{typed} is not an ISBN. An ISBN has 10 or 13 digits, and a "
+            "10-digit one can end in X.",
         )
-
-    try:
-        results = isbn_lookup(isbn)
-    except Exception:
-        logger.exception("ISBN lookup error for isbn=%s", isbn)
-        return HttpResponse(
-            '<p class="text-danger text-sm">'
-            "An error occurred while looking up this ISBN. Please try again."
-            "</p>"
+    if not has_check_digit(isbn):
+        return _notice(
+            request,
+            f"{typed} is not a valid ISBN: its last digit does not go with "
+            "the others, so one of them is probably wrong. If the book has "
+            "it this way, search by its title page instead.",
         )
-
-    candidates = []
-    for rec in results.get("nli_records", []):
-        rec["source_catalog"] = "NLI"
-        candidates.append(rec)
-    for rec in results.get("lc_records", []):
-        rec["source_catalog"] = "LC"
-        candidates.append(rec)
-    for rec in results.get("dnb_records", []):
-        rec["source_catalog"] = "DNB"
-        candidates.append(rec)
 
     # Create a ScanResult so the scan appears in the review queue, or
     # refresh the one this search was launched from.
-    scan = _scan_for_repeat_search(_parse_int(request.POST.get("scan_id")))
-    if scan is None:
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            isbn=isbn,
-            candidate_records=candidates,
-            scanned_by=request.user,
-        )
-    else:
-        scan.candidate_records = candidates
-        scan.save(update_fields=["candidate_records", "updated_at"])
+    answers = isbn_lookup(isbn)
+    scan = _scan_for_repeat_search(
+        _parse_int(request.POST.get("scan_id"))
+    ) or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
+    candidates, scan.unanswered = _found(scan, answers)
+    scan.candidate_records = candidates
+    scan.save(
+        update_fields=["candidate_records", "unanswered", "updated_at"]
+        if scan.pk
+        else None
+    )
 
     # Phone scanner mode: return a brief confirmation instead of candidates.
     if request.session.get("phone_scanner"):
@@ -507,6 +522,7 @@ def isbn_lookup_view(request):
                 "isbn": isbn,
                 "count": count,
                 "held": held_under_isbn(isbn),
+                "unanswered": scan.unanswered_catalogs,
             },
         )
 
@@ -518,6 +534,7 @@ def isbn_lookup_view(request):
             "held": held_under_isbn(isbn),
             "isbn": isbn,
             "scan_id": scan.pk,
+            "unanswered": scan.unanswered_catalogs,
         },
     )
 
@@ -592,42 +609,21 @@ def title_page_upload(request):
                 "author_romanized", ""
             ).strip(),
         }
+        answers = {"NLI": search_nli(metadata), "LC": search_lc(metadata)}
+        candidates, scan.unanswered = _found(scan, answers)
         # cascade_info carries which step matched (or didn't) for each
         # catalog, so the template can tell a precise match from a
         # broad title-only fallback -- the two look identical in the
         # candidate list itself.
-        cascade_info = []
-        candidates = []
-        try:
-            nli_result = search_nli(metadata)
-            cascade_info.append(
-                {
-                    "source": "NLI",
-                    "step": nli_result.step,
-                    "query_used": nli_result.query_used,
-                }
-            )
-            for rec in nli_result.records:
-                rec["source_catalog"] = "NLI"
-                candidates.append(rec)
-        except Exception:
-            logger.exception("NLI cascade search failed")
-            cascade_info.append({"source": "NLI", "failed": True})
-        try:
-            lc_result = search_lc(metadata)
-            cascade_info.append(
-                {
-                    "source": "LC",
-                    "step": lc_result.step,
-                    "query_used": lc_result.query_used,
-                }
-            )
-            for rec in lc_result.records:
-                rec["source_catalog"] = "LC"
-                candidates.append(rec)
-        except Exception:
-            logger.exception("LC cascade search failed")
-            cascade_info.append({"source": "LC", "failed": True})
+        cascade_info = [
+            {
+                "source": code,
+                "step": answer.step,
+                "query_used": answer.query_used,
+                "failed": bool(answer.error),
+            }
+            for code, answer in answers.items()
+        ]
 
         # Order by agreement with what was read off the page, across
         # catalogs. Each cascade returns its rows in that catalog's own
@@ -643,6 +639,7 @@ def title_page_upload(request):
         # since the photo was read.
         found = {
             "candidate_records": candidates,
+            "unanswered": scan.unanswered,
             "updated_at": timezone.now(),
         }
         if any(metadata.values()):
@@ -660,6 +657,7 @@ def title_page_upload(request):
                 "metadata": metadata,
                 "scan_id": scan.pk,
                 "cascade_info": cascade_info,
+                "unanswered": scan.unanswered_catalogs,
             },
         )
 

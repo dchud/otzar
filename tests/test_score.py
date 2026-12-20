@@ -32,7 +32,7 @@ from sources.score import (
     score_candidate,
 )
 from tests import test_marc as marc_fixtures
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.scans import scan_with
 
 
@@ -604,11 +604,13 @@ class TestSearchOrdersCandidatesByScore:
 
     def test_isbn_lookup_table_is_unchanged(self, client_logged_in, lc_record):
         with patch("ingest.views.isbn_lookup") as mock_lookup:
-            mock_lookup.return_value = {
-                "nli_records": [],
-                "lc_records": [lc_record],
-                "dnb_records": [],
-            }
+            mock_lookup.return_value = answers(
+                {
+                    "NLI": [],
+                    "LC": [lc_record],
+                    "DNB": [],
+                }
+            )
             response = client_logged_in.post(
                 "/ingest/isbn-lookup/", {"isbn": "9789650716745"}
             )

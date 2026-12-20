@@ -27,6 +27,20 @@ def _check_digit_13(twelve):
     return str(-total % 10)
 
 
+def has_check_digit(isbn):
+    """Whether the last digit of a compact *isbn* is the one the rest
+    make, which a digit mistyped or two swapped would spoil.
+
+    Other goods carry 13-digit barcodes too; a book's starts with 978 or
+    979.
+    """
+    if len(isbn) == 10:
+        return isbn[-1] == _check_digit_10(isbn[:9])
+    return isbn.startswith(("978", "979")) and (
+        isbn[-1] == _check_digit_13(isbn[:12])
+    )
+
+
 def both_forms(text):
     """The 10- and 13-digit forms of one ISBN, the given one first.
 

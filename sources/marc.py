@@ -15,12 +15,12 @@ import mrrc
 
 from catalog.relators import OWNERS, PUBLISHER, read_roles, unique
 from catalog.utils import strip_marc_punctuation
+from sources.sru import SRU_NS, parse_response, record_count
 
 logger = logging.getLogger(__name__)
 
 # --- Namespace handling ---
 
-SRU_NS = "http://www.loc.gov/zing/srw/"
 MARC_NS = "http://www.loc.gov/MARC21/slim"
 
 # Register the MARC namespace so ET.tostring() uses the default namespace
@@ -144,16 +144,15 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
     The hit count comes from ``<numberOfRecords>`` in the SRU envelope
     and may be larger than the number of records returned in one page.
 
-    Diagnostics in the SRU response are silently ignored; callers that
-    need them should parse the XML themselves.
+    Whether the response is an answer at all is for the client that got
+    it to say; one that is not has no records.
     """
-    root = ET.fromstring(xml_text)
+    root = parse_response(xml_text)
+    if root is None:
+        return 0, []
 
     ns_sru = f"{{{SRU_NS}}}"
     ns_marc = f"{{{MARC_NS}}}"
-
-    num_elem = root.find(f".//{ns_sru}numberOfRecords")
-    num_records = int(num_elem.text) if num_elem is not None else 0
 
     records: list[mrrc.Record] = []
     for record_data in root.findall(f".//{ns_sru}recordData"):
@@ -171,7 +170,7 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
             logger.debug("Skipping record mrrc could not parse", exc_info=True)
             continue
 
-    return num_records, records
+    return record_count(root) or 0, records
 
 
 def strip_control_characters(text: str | None) -> str | None:

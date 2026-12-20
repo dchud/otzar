@@ -22,6 +22,8 @@
     </form>
   </div>
 
+  {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs %}
+
   {% if scan.candidates %}
   {% for item in scan.candidates %}
   {% with candidate=item.data %}

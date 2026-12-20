@@ -8,9 +8,17 @@ are data structures, not hard-coded logic.
 import logging
 from dataclasses import dataclass, field
 
-from sources.marc import extract_marc_records, has_hebrew, parse_record
+from catalog.filing import words
+from sources.marc import extract_marc_records, parse_record
 from sources.normalize import normalize_publisher
-from sources.sru import SRUClient, SRUResult, dnb_client, lc_client, nli_client
+from sources.sru import (
+    SRUClient,
+    SRUResult,
+    cql_value,
+    dnb_client,
+    lc_client,
+    nli_client,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,60 +28,58 @@ logger = logging.getLogger(__name__)
 # Template placeholders: {title}, {place}, {date}, {publisher}, {title_romanized}.
 # A step is skipped when any placeholder in its template is missing from metadata.
 # Some placeholders are normalized before substitution: see _FIELD_NORMALIZERS.
+# Each is filled with a quoted CQL string, so a template adds no quotes.
 
 NLI_CASCADE: list[tuple[str, str]] = [
     (
         "title+place+date",
-        'alma.title="{title}" AND alma.publisher_location="{place}" AND alma.main_pub_date={date}',
+        "alma.title={title} AND alma.publisher_location={place} AND alma.main_pub_date={date}",
     ),
     (
         "title+publisher+date",
-        'alma.title="{title}" AND alma.publisher="{publisher}" AND alma.main_pub_date={date}',
+        "alma.title={title} AND alma.publisher={publisher} AND alma.main_pub_date={date}",
     ),
     (
         "title+place",
-        'alma.title="{title}" AND alma.publisher_location="{place}"',
+        "alma.title={title} AND alma.publisher_location={place}",
     ),
     (
         "title+publisher",
-        'alma.title="{title}" AND alma.publisher="{publisher}"',
+        "alma.title={title} AND alma.publisher={publisher}",
     ),
     (
         "title+date",
-        'alma.title="{title}" AND alma.main_pub_date={date}',
+        "alma.title={title} AND alma.main_pub_date={date}",
     ),
     (
         "keywords+date",
-        'alma.all_for_ui="{title}" AND alma.main_pub_date={date}',
+        "alma.all_for_ui={title} AND alma.main_pub_date={date}",
     ),
     (
         "title",
-        'alma.title="{title}"',
+        "alma.title={title}",
     ),
 ]
 
+# The Library of Congress reads plain Latin letters only: see _for_lc.
 LC_CASCADE: list[tuple[str, str]] = [
     (
         "romanized_title+date",
-        'dc.title="{title_romanized}" AND dc.date={date}',
+        "dc.title={title_romanized} AND dc.date={date}",
     ),
     (
-        "hebrew_title+date",
-        'cql.anywhere="{title}" AND dc.date={date}',
+        "title+date",
+        "dc.title={title} AND dc.date={date}",
     ),
     (
         "romanized_title",
-        'dc.title="{title_romanized}"',
+        "dc.title={title_romanized}",
     ),
-    # The "keywords" step is handled specially: see _build_lc_keyword_query.
     (
-        "keywords",
-        "__LC_KEYWORDS__",
+        "title",
+        "dc.title={title}",
     ),
 ]
-
-# Sentinel used to identify the dynamic keyword step.
-_LC_KEYWORDS_SENTINEL = "__LC_KEYWORDS__"
 
 
 # --- Result type ---
@@ -87,12 +93,15 @@ class CascadeResult:
     step: Name of the cascade step that matched (empty if none matched).
     records: List of parsed bibliographic dicts from :func:`parse_record`.
     total_hits: Server-reported total hit count for the successful query.
+    error: Why the catalog could not be searched, when no record was found
+        and at least one query went unanswered.
     """
 
     query_used: str = ""
     step: str = ""
     records: list[dict] = field(default_factory=list)
     total_hits: int = 0
+    error: str = ""
 
 
 # --- Internal helpers ---
@@ -105,21 +114,20 @@ def _extract_template_fields(template: str) -> list[str]:
     return re.findall(r"\{(\w+)\}", template)
 
 
-def _build_lc_keyword_query(metadata: dict) -> str | None:
-    """Build a multi-word AND keyword query for LC from the Hebrew title.
+def _for_lc(metadata: dict) -> dict:
+    """*metadata* with its titles as the Library of Congress can read
+    them: in plain Latin letters, or not at all.
 
-    Splits the title into Hebrew words (length > 2), joins them with AND
-    via ``cql.anywhere``.  Returns None if fewer than 2 usable words.
+    Its server takes no letter outside ASCII. A romanized title with its
+    diacritics finds nothing there, and one in Hebrew script matches
+    millions of records that have nothing to do with it. Its index drops
+    the same signs, so "Hakshev" finds "Haḳshev".
     """
-    title = metadata.get("title")
-    if not title or not has_hebrew(title):
-        return None
-
-    words = [w for w in title.split() if len(w) > 2 and has_hebrew(w)]
-    if len(words) < 2:
-        return None
-
-    return " AND ".join(f'cql.anywhere="{w}"' for w in words)
+    plain = dict(metadata)
+    for title in ("title", "title_romanized"):
+        folded = " ".join(words(metadata.get(title) or ""))
+        plain[title] = folded if folded.isascii() else ""
+    return plain
 
 
 # Placeholders whose metadata value is cleaned before it goes into a
@@ -144,13 +152,43 @@ def _format_query(template: str, metadata: dict) -> str | None:
         normalizer = _FIELD_NORMALIZERS.get(f)
         if normalizer is not None:
             value = normalizer(value)
-        if not value:
+        quoted = cql_value(value or "")
+        if quoted == '""':
             return None
-        values[f] = value
+        values[f] = quoted
     return template.format(**values)
 
 
 # --- Core engine ---
+
+
+def _ask(
+    client: SRUClient, query: str, **options
+) -> tuple[SRUResult, int, list[dict]]:
+    """Put one query to a catalog: its answer, how many records it says
+    it has, and the ones it gave.
+
+    Nothing here raises. One catalog's trouble, or one record that cannot
+    be read, costs what the others found nothing.
+    """
+    try:
+        result = client.search(query, **options)
+        total_hits, marc_records = (
+            extract_marc_records(result.data) if result.success else (0, [])
+        )
+    except Exception:
+        logger.exception("Search failed: %s", query)
+        return SRUResult(success=False, error="The search failed"), 0, []
+    if not result.success:
+        logger.warning("No answer to %s: %s", query, result.error)
+
+    records = []
+    for marc_record in marc_records:
+        try:
+            records.append(parse_record(marc_record))
+        except Exception:
+            logger.exception("Skipping a record that cannot be read")
+    return result, total_hits, records
 
 
 def run_cascade(
@@ -164,39 +202,37 @@ def run_cascade(
     Iterates through *cascade* steps in order.  For each step, formats the
     CQL template with *metadata* values, skipping steps where a required
     field is missing.  Stops at the first step that returns at least one
-    record.
+    record, or at the first that finds the catalog cannot be reached, since
+    every step left would wait out the same silence.  A query the catalog
+    turns down does not stop it: the next one may be answered.
 
     Returns a :class:`CascadeResult` with the successful query, step name,
-    parsed records, and total hit count.  Returns an empty result if no
-    step produces results.
+    parsed records, and total hit count.  Returns one with no records if no
+    step produces results, and with the error if a query went unanswered.
     """
+    error = ""
     for step_name, template in cascade:
-        # Handle the special LC keyword step.
-        if template == _LC_KEYWORDS_SENTINEL:
-            query = _build_lc_keyword_query(metadata)
-        else:
-            query = _format_query(template, metadata)
-
+        query = _format_query(template, metadata)
         if query is None:
             logger.debug("Cascade skip %s: missing fields", step_name)
             continue
 
-        result: SRUResult = client.search(query, max_records=max_records)
-        if not result.success:
-            logger.warning("Cascade %s failed: %s", step_name, result.error)
-            continue
-
-        total_hits, marc_records = extract_marc_records(result.data)
-        if marc_records:
-            parsed = [parse_record(r) for r in marc_records]
+        result, total_hits, records = _ask(
+            client, query, max_records=max_records
+        )
+        if records:
             return CascadeResult(
                 query_used=query,
                 step=step_name,
-                records=parsed,
+                records=records,
                 total_hits=total_hits,
             )
+        if not result.success:
+            error = result.error
+            if not result.refused:
+                break
 
-    return CascadeResult()
+    return CascadeResult(error=error)
 
 
 # --- Convenience functions ---
@@ -212,56 +248,35 @@ def search_nli(metadata: dict, max_records: int = 20) -> CascadeResult:
 def search_lc(metadata: dict, max_records: int = 20) -> CascadeResult:
     """Search the Library of Congress using the LC cascade."""
     return run_cascade(
-        lc_client, LC_CASCADE, metadata, max_records=max_records
+        lc_client, LC_CASCADE, _for_lc(metadata), max_records=max_records
     )
 
 
 # --- ISBN lookup ---
 
 
-def isbn_lookup(isbn: str) -> dict:
-    """Look up an ISBN in both NLI and LC catalogs.
+def isbn_lookup(isbn: str) -> dict[str, CascadeResult]:
+    """Look up an ISBN in each catalog: what each found, by its code.
 
-    Queries NLI with ``alma.isbn``, LC with ``bath.isbn``, and DNB with
-    ``dnb.num``.  Returns a dict with ``nli_records``, ``lc_records``,
-    and ``dnb_records``, each a list of parsed bibliographic dicts.
-    If one catalog fails, the others' results are still returned.
+    One catalog failing does not lose what the others found; its result
+    says what went wrong.
     """
-    nli_records: list[dict] = []
-    lc_records: list[dict] = []
-    dnb_records: list[dict] = []
-
-    # NLI
-    try:
-        nli_result = nli_client.search(f"alma.isbn={isbn}")
-        if nli_result.success:
-            _, marc_records = extract_marc_records(nli_result.data)
-            nli_records = [parse_record(r) for r in marc_records]
-    except Exception:
-        logger.exception("ISBN lookup failed for NLI (isbn=%s)", isbn)
-
-    # LC
-    try:
-        lc_result = lc_client.search(f"bath.isbn={isbn}")
-        if lc_result.success:
-            _, marc_records = extract_marc_records(lc_result.data)
-            lc_records = [parse_record(r) for r in marc_records]
-    except Exception:
-        logger.exception("ISBN lookup failed for LC (isbn=%s)", isbn)
-
-    # DNB
-    try:
-        dnb_result = dnb_client.search(
-            f"dnb.num={isbn}", record_schema="MARC21-xml"
-        )
-        if dnb_result.success:
-            _, marc_records = extract_marc_records(dnb_result.data)
-            dnb_records = [parse_record(r) for r in marc_records]
-    except Exception:
-        logger.exception("ISBN lookup failed for DNB (isbn=%s)", isbn)
-
+    number = cql_value(isbn)
     return {
-        "nli_records": nli_records,
-        "lc_records": lc_records,
-        "dnb_records": dnb_records,
+        "NLI": _find(nli_client, f"alma.isbn={number}"),
+        "LC": _find(lc_client, f"bath.isbn={number}"),
+        "DNB": _find(
+            dnb_client, f"dnb.num={number}", record_schema="MARC21-xml"
+        ),
     }
+
+
+def _find(client: SRUClient, query: str, **options) -> CascadeResult:
+    """The records one query finds in one catalog."""
+    result, total_hits, records = _ask(client, query, **options)
+    return CascadeResult(
+        query_used=query if records else "",
+        records=records,
+        total_hits=total_hits,
+        error=result.error,
+    )

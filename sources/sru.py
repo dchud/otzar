@@ -10,11 +10,12 @@ Successful responses are cached; see :meth:`SRUClient.search`.
 import os
 import re
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 import httpx
 
-from sources.cache import ResponseCache, ttl_for_response
+from sources.cache import ResponseCache, ttl_for_count
 
 # One shared cache for every client instance. ResponseCache holds no
 # state of its own -- it is a thin wrapper over Django's cache framework,
@@ -29,51 +30,108 @@ _response_cache = ResponseCache()
 class SRUResult:
     """Structured result from an SRU request.
 
-    success: True if the request completed and returned XML.
+    success: True if the catalog answered the query.
     data: Raw XML response text on success, empty string on failure.
     error: Error description on failure, empty string on success.
+    refused: True if the catalog was reached and turned this query down,
+        so that another query may still be answered.
     """
 
     success: bool
     data: str = ""
     error: str = ""
+    refused: bool = False
+
+
+# --- Reading a response ---
+
+SRU_NS = "http://www.loc.gov/zing/srw/"
+_DIAGNOSTIC_NS = "http://www.loc.gov/zing/srw/diagnostic/"
+_RESPONSE = f"{{{SRU_NS}}}searchRetrieveResponse"
+_RESPONSE_END = "</searchRetrieveResponse>"
+
+
+def parse_response(text: str) -> ET.Element | None:
+    """An SRU response as XML, or None when *text* is not one.
+
+    A catalog that is down can answer with a web page and status 200.
+    VIAF sometimes appends one to a whole response, which is cut off.
+    """
+    for candidate in (text, text.partition(_RESPONSE_END)[0] + _RESPONSE_END):
+        try:
+            root = ET.fromstring(candidate)
+        except ET.ParseError:
+            continue
+        return root if root.tag == _RESPONSE else None
+    return None
+
+
+def record_count(response: ET.Element) -> int | None:
+    """How many records the catalog says it has for the query."""
+    count = (response.findtext(f"{{{SRU_NS}}}numberOfRecords") or "").strip()
+    return int(count) if count.isdecimal() else None
+
+
+def diagnostic(response: ET.Element) -> str:
+    """What the catalog says went wrong with the query, or "".
+
+    Only a diagnostic about the response as a whole counts. One can also
+    stand in for a single record that could not be given.
+    """
+    found = response.find(
+        f"{{{SRU_NS}}}diagnostics/{{{_DIAGNOSTIC_NS}}}diagnostic"
+    )
+    if found is None:
+        return ""
+    parts = (
+        (found.findtext(f"{{{_DIAGNOSTIC_NS}}}{name}") or "").strip()
+        for name in ("message", "details")
+    )
+    return ": ".join(filter(None, parts)) or "Unexplained diagnostic"
+
+
+def read_answer(text: str) -> tuple[SRUResult, int | None]:
+    """What a catalog said, and how long to remember it, in seconds.
+
+    The time is None for what should not be remembered: anything that is
+    not an answer, and an answer that came with a diagnostic.
+    """
+    response = parse_response(text)
+    if response is None:
+        error = "The response is not an SRU response"
+        return SRUResult(success=False, error=error), None
+    count, problem = record_count(response), diagnostic(response)
+    if problem and not count:
+        return SRUResult(success=False, error=problem, refused=True), None
+    if count is None:
+        error = "The response gives no count of records"
+        return SRUResult(success=False, error=error), None
+    ttl = None if problem else ttl_for_count(count)
+    return SRUResult(success=True, data=text), ttl
 
 
 # --- CQL query helpers ---
 
-
-# Pattern matching alma.* index terms in CQL queries.
-# Captures: index_name = value (where value may or may not already be quoted).
-_ALMA_INDEX_RE = re.compile(
-    r"""
-    (alma\.\w+)        # group 1: the alma.* index name
-    \s*=\s*            # the = operator with optional whitespace
-    (?!"[^"]*")        # negative lookahead: skip already-quoted values
-    (\S(?:[^"]*?\S)?)  # group 2: unquoted value (non-greedy)
-    (?=\s+\b(?:AND|OR|NOT|PROX|SORTBY)\b|\s*$)  # stop at CQL boolean or end
-    """,
-    re.VERBOSE | re.IGNORECASE,
-)
+# Inside a quoted CQL string a quotation mark ends it, * and ? stand for
+# any letters, ^ ties a word to the start or end, and a backslash makes
+# the character after it an ordinary one.
+_CQL_SPECIAL_RE = re.compile(r'["\\*?^]')
 
 
-def quote_alma_values(query: str) -> str:
-    """Wrap unquoted alma.* index values in double quotes.
+def cql_value(value: str) -> str:
+    """*value* as a quoted CQL string of plain words.
 
-    NLI's Alma SRU requires phrase values to be double-quoted.
-    Already-quoted values are left untouched.
+    A character CQL reads as more than itself becomes a space. The
+    backslash that should make it ordinary is not to be relied on: VIAF
+    does not take one, and the National Library of Israel refuses a word
+    that ends in an escaped quotation mark. Where both forms work they
+    find the same records, since a catalog files a word with a quotation
+    mark inside it as the two either side.
 
-    >>> quote_alma_values('alma.title = Talmud Bavli')
-    'alma.title = "Talmud Bavli"'
-    >>> quote_alma_values('alma.title = "already quoted"')
-    'alma.title = "already quoted"'
+    >>> print(cql_value('Who is a "Jew"?'))
+    "Who is a Jew"
     """
-
-    def _quote_match(m: re.Match) -> str:
-        index_name = m.group(1)
-        value = m.group(2).strip()
-        return f'{index_name} = "{value}"'
-
-    return _ALMA_INDEX_RE.sub(_quote_match, query)
+    return f'"{" ".join(_CQL_SPECIAL_RE.sub(" ", value).split())}"'
 
 
 def build_sru_params(
@@ -108,9 +166,6 @@ class SRUClient:
         The SRU endpoint URL.
     version : str
         SRU protocol version (default ``"1.1"``).
-    auto_quote_alma : bool
-        If True, automatically double-quote unquoted alma.* index values
-        in CQL queries (needed for NLI).
     request_delay : float | None
         Seconds to sleep before each HTTP request. If None, reads
         ``SRU_REQUEST_DELAY`` from the environment (default 3).
@@ -118,7 +173,6 @@ class SRUClient:
 
     base_url: str
     version: str = "1.1"
-    auto_quote_alma: bool = False
     request_delay: float | None = None
 
     def _get_delay(self) -> float:
@@ -145,14 +199,11 @@ class SRUClient:
         repeated cascade finish in well under a second rather than in the
         twenty-odd seconds its seven steps otherwise spend sleeping.
 
-        Only successful responses are stored. A timeout, an HTTP error, a
-        connection failure, or a body that is not XML leaves the cache
-        untouched, so a transient outage is retried on the next search
-        instead of being remembered for a month.
+        Only an answer is stored. A timeout, an HTTP error, a connection
+        failure, a web page in place of a response, or a diagnostic leaves
+        the cache untouched, so a catalog's trouble is not remembered as
+        its having nothing.
         """
-        if self.auto_quote_alma:
-            query = quote_alma_values(query)
-
         params = build_sru_params(
             query=query,
             version=self.version,
@@ -189,18 +240,10 @@ class SRUClient:
                 error=f"HTTP error: {exc}",
             )
 
-        # Basic sanity check: response should look like XML.
-        text = response.text
-        if not text.strip().startswith("<"):
-            return SRUResult(
-                success=False,
-                error="Response does not appear to be XML",
-            )
-
-        _response_cache.set(
-            self.base_url, params, text, ttl=ttl_for_response(text)
-        )
-        return SRUResult(success=True, data=text)
+        result, ttl = read_answer(response.text)
+        if ttl:
+            _response_cache.set(self.base_url, params, result.data, ttl=ttl)
+        return result
 
 
 # --- Pre-configured catalog instances ---
@@ -211,7 +254,7 @@ def _nli_client() -> SRUClient:
         "SRU_NLI_URL",
         "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST",
     )
-    return SRUClient(base_url=base, version="1.2", auto_quote_alma=True)
+    return SRUClient(base_url=base, version="1.2")
 
 
 def _lc_client() -> SRUClient:

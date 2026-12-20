@@ -248,7 +248,7 @@ class TestEnrichAuthorFromViaf:
 
     def test_viaf_not_answering_is_unavailable_and_retried(self, viaf, client):
         author = Author.objects.create(name="Nobody, Real")
-        viaf.answer(httpx.ConnectError("down"), httpx.ConnectError("down"))
+        viaf.answer(httpx.ConnectError("down"))
 
         assert enrich_author_from_viaf(author, client=client).outcome == (
             UNAVAILABLE
@@ -258,7 +258,7 @@ class TestEnrichAuthorFromViaf:
         assert enrich_author_from_viaf(author, client=client).outcome == (
             NO_MATCH
         )
-        assert len(viaf.urls) == 4
+        assert len(viaf.urls) == 3
 
     def test_a_different_id_on_the_row_is_a_conflict(self, viaf, client):
         author = Author.objects.create(name=LC_HEADING, viaf_id=DOV_BER_ID)

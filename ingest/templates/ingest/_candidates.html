@@ -8,7 +8,7 @@ match. Shown whether or not the search found any candidates.{% endcomment %}
   <li>
     <span class="font-medium">{{ info.source }}:</span>
     {% if info.failed %}
-    search failed
+    could not be searched
     {% elif info.step %}
     matched on <strong>{{ info.step }}</strong> &mdash;
     <code class="break-all">{{ info.query_used|bdi }}</code>
@@ -19,6 +19,7 @@ match. Shown whether or not the search found any candidates.{% endcomment %}
   {% endfor %}
 </ul>
 {% endif %}
+{% include "ingest/_unanswered.html" %}
 {% if not candidates %}
 <p class="text-muted text-sm">
   No records found{% if isbn %} for ISBN <strong>{{ isbn }}</strong>{% endif %}.

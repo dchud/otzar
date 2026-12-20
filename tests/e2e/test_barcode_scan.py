@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
+from tests.candidates import answers
 from tests.e2e.conftest import login
 from tests.e2e.test_ingest import (
     MOCK_GERMAN_ISBN_RESULT,
@@ -52,7 +53,7 @@ class TestBarcodeScanPage:
         self, mock_lookup, page, live_server, staff_user
     ):
         """Direct ISBN lookup on laptop still shows candidates inline."""
-        mock_lookup.return_value = MOCK_ISBN_RESULT
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
         ensure_fts_table()
 
         login(page, live_server)
@@ -92,7 +93,7 @@ class TestPhoneScannerMode:
         self, mock_lookup, page, live_server, staff_user
     ):
         """Phone scan creates a ScanResult and shows confirmation."""
-        mock_lookup.return_value = MOCK_ISBN_RESULT
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
         ensure_fts_table()
 
         signer = TimestampSigner()
@@ -121,7 +122,7 @@ class TestPhoneScannerMode:
         self, mock_lookup, page, live_server, staff_user
     ):
         """Laptop poll endpoint returns scans created by phone."""
-        mock_lookup.return_value = MOCK_ISBN_RESULT
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
         ensure_fts_table()
 
         # Create a scan as if the phone did it.
@@ -129,7 +130,7 @@ class TestPhoneScannerMode:
             scan_type="isbn",
             isbn="0875847625",
             candidate_records=[
-                {**MOCK_ISBN_RESULT["nli_records"][0], "source_catalog": "NLI"}
+                {**MOCK_ISBN_RESULT["NLI"][0], "source_catalog": "NLI"}
             ],
             scanned_by=staff_user,
         )
@@ -157,7 +158,7 @@ class TestPhoneScannerMode:
             isbn="9783100480323",
             candidate_records=[
                 {
-                    **MOCK_GERMAN_ISBN_RESULT["nli_records"][0],
+                    **MOCK_GERMAN_ISBN_RESULT["NLI"][0],
                     "source_catalog": "NLI",
                 }
             ],
@@ -243,3 +244,46 @@ class TestQRCodeHandoff:
         response = page.request.get(f"{live_server.url}/ingest/scan/poll/")
         assert response.status == 200
         assert "1234567890" in response.text()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestWhenALookupGoesWrong:
+    def look_up(self, page, live_server, typed):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan/")
+        page.get_by_label("ISBN").fill(typed)
+        page.get_by_role("button", name="Look up").click()
+
+    @patch("ingest.views.isbn_lookup")
+    def test_a_mistyped_number_is_caught_before_it_is_looked_up(
+        self, mock_lookup, page, live_server, staff_user
+    ):
+        self.look_up(page, live_server, "978-0-8276-0942-0")
+        expect(
+            page.get_by_text("978-0-8276-0942-0 is not a valid ISBN")
+        ).to_be_visible()
+        mock_lookup.assert_not_called()
+
+    @patch("ingest.views.isbn_lookup")
+    def test_a_catalog_that_did_not_answer_is_named_and_can_be_asked_again(
+        self, mock_lookup, page, live_server, staff_user
+    ):
+        book = MOCK_ISBN_RESULT["NLI"][0]
+        mock_lookup.return_value = answers({"LC": [book]}, failed=("NLI",))
+        self.look_up(page, live_server, "0-87584-762-5")
+
+        results = page.locator("#results")
+        warning = "Could not search the National Library of Israel."
+        expect(results.get_by_text(warning)).to_be_visible()
+        expect(results.get_by_role("link", name="Use")).to_have_count(1)
+        # The list of scans beside it says so as well.
+        expect(page.get_by_text(warning)).to_have_count(2)
+
+        results.get_by_role("link", name="review queue").click()
+        expect(page.get_by_text(warning)).to_be_visible()
+
+        mock_lookup.return_value = answers({"NLI": [book], "LC": [book]})
+        page.get_by_role("button", name="Search again").click()
+        expect(page.get_by_role("link", name="Use")).to_have_count(2)
+        expect(page.get_by_text(warning)).to_have_count(0)
+        assert ScanResult.objects.get().unanswered == []

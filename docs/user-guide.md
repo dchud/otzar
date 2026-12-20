@@ -130,19 +130,32 @@ or when barcode and OCR methods do not produce a match.
 #### ISBN barcode scan
 
 Go to `/ingest/scan/`. Use your phone or laptop camera to scan the barcode on a
-book. The app reads the ISBN from the camera feed and searches external
-catalogs (National Library of Israel, Library of Congress) for a matching
-bibliographic record.
+book. The app reads the ISBN from the camera feed and searches three external
+catalogs (National Library of Israel, Library of Congress, Deutsche
+Nationalbibliothek) for a matching bibliographic record.
+
+You can also type the ISBN, with or without hyphens and spaces. The last digit
+of an ISBN is calculated from the others, so the app can usually tell when a
+number has been mistyped, and says so without searching. Some books are printed
+with a wrong ISBN. Search for those by title page instead.
 
 If a match is found, review the candidate record and confirm it. If no match is
 found, you can photograph the title page or enter the record manually.
+
+If a catalog did not answer, the page says which one could not be searched. The
+book may be there: use **Search again** in the review queue later.
 
 #### Title page photograph
 
 Go to `/ingest/scan-title/`. Photograph the title page with your phone camera.
 The image is sent to the Anthropic API, which returns structured metadata:
 title, author, publisher, place, date, and romanized forms. That metadata
-drives a search against external catalogs to find matching records.
+drives a search against external catalogs (National Library of Israel, Library
+of Congress) to find matching records.
+
+The Library of Congress can be searched in Latin letters only. A book with a
+Hebrew title is looked up there by its romanized title, so check **Title
+(romanized)** before searching. Diacritics make no difference.
 
 The photograph leaves your machine to be read. Nothing else about the book
 is sent with it, and the ISBN and manual paths do not use it at all.
@@ -164,6 +177,9 @@ date, publisher) and expand to view the full MARC record.
 From the queue, you can:
 - **Confirm** a scan: accept the best candidate match and add it to the
   catalog.
+- **Search again**: repeat the search with the same details. This is offered
+  when nothing was found, and when a catalog could not be searched. If a
+  catalog fails again, the candidates it gave before are kept.
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
   found.
 

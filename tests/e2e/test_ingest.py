@@ -9,13 +9,13 @@ from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from sources.sru import SRUResult
-from tests.candidates import named, published_by
+from tests.candidates import answers, named, published_by
 from tests.e2e.conftest import add_new, login
 from tests.test_marc import DNB_SRU_XML, LC_SUBJECTS_SRU_XML
 
 # Simulated ISBN lookup result (what sources.cascade.isbn_lookup returns)
 MOCK_ISBN_RESULT = {
-    "nli_records": [
+    "NLI": [
         {
             "title": "The social life of information /",
             "title_romanized": None,
@@ -37,14 +37,14 @@ MOCK_ISBN_RESULT = {
             "source_marc": None,
         }
     ],
-    "lc_records": [],
+    "LC": [],
 }
 
 
 # A German candidate. MARC 008/35-37 says `ger`, not `deu`, and pycountry
 # finds that only under `bibliographic`.
 MOCK_GERMAN_ISBN_RESULT = {
-    "nli_records": [
+    "NLI": [
         {
             "title": "Der Zauberberg",
             "title_romanized": None,
@@ -64,7 +64,7 @@ MOCK_GERMAN_ISBN_RESULT = {
             "source_marc": None,
         }
     ],
-    "lc_records": [],
+    "LC": [],
 }
 
 
@@ -78,7 +78,7 @@ class TestIngestLanding:
         ScanResult.objects.create(
             scan_type="isbn",
             isbn="0875847625",
-            candidate_records=[dict(MOCK_ISBN_RESULT["nli_records"][0])],
+            candidate_records=[dict(MOCK_ISBN_RESULT["NLI"][0])],
             scanned_by=staff_user,
         )
 
@@ -108,12 +108,14 @@ class TestISBNIngestFlow:
     ):
         """ "Use" only names the scan and the candidate. What the parser
         extracted, MARC included, stays on the server."""
-        candidate = dict(MOCK_ISBN_RESULT["nli_records"][0])
+        candidate = dict(MOCK_ISBN_RESULT["NLI"][0])
         candidate["source_marc"] = {"marker": "MARC-PAYLOAD-MARKER"}
-        mock_lookup.return_value = {
-            "nli_records": [candidate],
-            "lc_records": [],
-        }
+        mock_lookup.return_value = answers(
+            {
+                "NLI": [candidate],
+                "LC": [],
+            }
+        )
         ensure_fts_table()
 
         login(page, live_server)
@@ -129,7 +131,7 @@ class TestISBNIngestFlow:
     @patch("ingest.views.isbn_lookup")
     def test_full_isbn_flow(self, mock_lookup, page, live_server, staff_user):
         """Test the complete ISBN → candidates → confirm → record flow."""
-        mock_lookup.return_value = MOCK_ISBN_RESULT
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
         ensure_fts_table()
 
         login(page, live_server)
@@ -188,7 +190,7 @@ class TestISBNIngestFlow:
         self, mock_lookup, page, live_server, staff_user
     ):
         """The confirm page names the language rather than showing its code."""
-        mock_lookup.return_value = MOCK_GERMAN_ISBN_RESULT
+        mock_lookup.return_value = answers(MOCK_GERMAN_ISBN_RESULT)
         ensure_fts_table()
 
         login(page, live_server)
@@ -309,7 +311,7 @@ class TestMarcParsingOnConfirmPage:
         mock_dnb.return_value = SRUResult(success=True, data=DNB_SRU_XML)
         ensure_fts_table()
 
-        self._look_up(page, live_server, "9783123456789")
+        self._look_up(page, live_server, "9783123456787")
 
         title = page.locator("h2.text-xl").first.inner_text()
         assert "The Complete Piano Etudes" in title
@@ -337,7 +339,7 @@ class TestMarcParsingOnConfirmPage:
         )
         ensure_fts_table()
 
-        self._look_up(page, live_server, "9780123456789")
+        self._look_up(page, live_server, "9780123456786")
 
         assert page.locator("ul.text-sm li").all_inner_texts() == [
             "Jews -- Israel -- History",
