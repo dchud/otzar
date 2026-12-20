@@ -961,6 +961,20 @@ class TestIsbnQualifiers:
         assert parsed["isbn"] == "9780827609426"
         assert parsed["isbns"][0]["qualifier"] == "v. 1"
 
+    @pytest.mark.parametrize(
+        "field,qualifier",
+        [
+            ("$a0827608128 :$c$8.95", ""),
+            ("$a0827608128 (pbk.) :$c$8.95", "pbk."),
+            ("$a0827608128$qpbk. :$c$8.95", "pbk."),
+        ],
+    )
+    def test_the_colon_before_a_price_is_no_qualifier(self, field, qualifier):
+        parsed = parse_record(_record_with_020s([field]))
+        assert parsed["isbns"] == [
+            {"value": "0827608128", "qualifier": qualifier}
+        ]
+
     def test_both_forms_of_one_book_agree_on_the_number(self):
         inline = parse_record(_record_with_020s(["$a0827608128 (v. [2])"]))
         explicit = parse_record(_record_with_020s(["$a0827608128$qv. 2"]))
