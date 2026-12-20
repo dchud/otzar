@@ -556,6 +556,7 @@ nothing it runs renders a page.
 | Command | Description |
 |---|---|
 | `just dev` | Build the stylesheet, then start the development server (`manage.py runserver`) |
+| `just lan` | The same over HTTPS on the local network, to scan with a phone. It restarts when a Python file changes, except under `tmp/` |
 | `just test [args]` | Run tests via pytest (args passed through) |
 | `just lint` | Lint check with ruff |
 | `just lint-fix` | Lint with auto-fix |

@@ -417,6 +417,14 @@ LOGGING = {
     },
 }
 
+# `just lan` restarts when a Python file changes anywhere under the
+# project. tmp/ can hold whole copies of the repository, and a change to
+# one of those would cut off whatever the server is answering. A * in
+# these patterns stops at a slash, so there is one for each depth.
+RUNSERVER_PLUS_EXCLUDE_PATTERNS = [
+    str(BASE_DIR / "tmp") + "/*" * depth for depth in range(1, 16)
+]
+
 # Production sits behind a reverse proxy that terminates TLS, so Django
 # sees plain HTTP. These apply whenever DEBUG is false; local
 # development keeps plain-http cookies and no HSTS.

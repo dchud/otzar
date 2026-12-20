@@ -145,5 +145,15 @@
       {% endif %}
     </div>
   </footer>
+
+  {% comment %}Shown by no-answer.js when a request fails. It stays on
+  the screen, above the phone's navigation bar, because what was pressed
+  can be anywhere on a long page.{% endcomment %}
+  <div id="no-answer" role="alert" hidden
+       class="notice notice-danger fixed inset-x-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4">
+    <span></span>
+    <button type="button" class="min-h-[44px] px-2 underline">Close</button>
+  </div>
+  <script src="{% versioned_static 'js/no-answer.js' %}"></script>
 </body>
 </html>
