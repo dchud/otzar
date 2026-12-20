@@ -3,11 +3,14 @@ from typing import ClassVar
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.db.models import Count
+from django.template.response import TemplateResponse
 from django.utils.html import format_html, format_html_join
 
 from catalog import letters, sounds
 from catalog.forms import (
+    MergeShelvesForm,
     RolesField,
     SpellingGroupForm,
     refuse_unlisted_language,
@@ -339,7 +342,50 @@ class LocationAdmin(admin.ModelAdmin):
     list_display: ClassVar[list[str]] = ["label", "record_count"]
     search_fields: ClassVar[list[str]] = ["label"]
     list_filter: ClassVar[list[type[admin.SimpleListFilter]]] = [OrphanFilter]
-    actions: ClassVar[list[Callable[..., None]]] = [delete_orphans]
+    actions: ClassVar[list[str | Callable[..., None]]] = [
+        "merge",
+        delete_orphans,
+    ]
+
+    @admin.action(
+        description="Merge selected shelves into one", permissions=["delete"]
+    )
+    def merge(self, request, queryset):
+        """Ask which name to keep, then put every record of the selected
+        shelves on that one and remove the others."""
+        shelves = queryset.order_by("-_record_count", "label")
+        if len(shelves) < 2:
+            self.message_user(
+                request, "Select two shelves or more.", messages.WARNING
+            )
+            return None
+        form = MergeShelvesForm(
+            request.POST if "keep" in request.POST else None, shelves=shelves
+        )
+        if form.is_valid():
+            names = ", ".join(f"“{shelf}”" for shelf in shelves)
+            kept = form.merge()
+            self.log_change(request, kept, f"Merged from {names}.")
+            count = kept.records.count()
+            self.message_user(
+                request,
+                f"Merged {names}. “{kept}” has {count} "
+                f"record{'' if count == 1 else 's'}.",
+                messages.SUCCESS,
+            )
+            return None
+        return TemplateResponse(
+            request,
+            "admin/catalog/location/merge.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": "Merge shelves",
+                "opts": self.opts,
+                "shelves": shelves,
+                "form": form,
+                "action_checkbox_name": ACTION_CHECKBOX_NAME,
+            },
+        )
 
     def get_queryset(self, request):
         return (

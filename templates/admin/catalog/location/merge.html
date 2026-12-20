@@ -1,0 +1,39 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/forms.css" %}">{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumbs">
+<li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+<li><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+<li><a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a></li>
+<li aria-current="page">{{ title }}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<p>The books on these shelves will all be on one, and the other names will be removed. This cannot be undone.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <fieldset class="module" aria-labelledby="name-to-keep">
+    <h2 id="name-to-keep">Name to keep</h2>
+    {{ form.keep.errors }}
+    <div class="form-row">{{ form.keep }}</div>
+    <div class="form-row">
+      {{ form.name.errors }}
+      <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+      {{ form.name }}
+    </div>
+  </fieldset>
+  {% for shelf in shelves %}
+  <input type="hidden" name="{{ action_checkbox_name }}" value="{{ shelf.pk }}">
+  {% endfor %}
+  <input type="hidden" name="action" value="merge">
+  <div class="submit-row">
+    <input type="submit" class="default" value="Merge">
+    <a href="{% url opts|admin_urlname:'changelist' %}" class="closelink">Cancel</a>
+  </div>
+</form>
+{% endblock %}

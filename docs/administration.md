@@ -227,6 +227,11 @@ it on all of its records. A shelf that somebody typed by mistake stays in the
 boxes until it is deleted: choose **No linked records** beside the list, and
 delete it there.
 
+One shelf may have been written several ways. To make them one, tick each of
+them in the list, choose **Merge selected shelves into one** under **Action**,
+and press **Run**. The next page asks which name to keep, or for a new one. The
+books on all of them are then on that shelf, and the other names are gone.
+
 ### Phones signed in with the QR code
 
 The code on the scanning pages holds a link that signs a phone in as the user
