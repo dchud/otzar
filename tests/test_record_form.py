@@ -264,17 +264,6 @@ class TestOnlyWhatIsOnTheList:
         )
 
 
-def test_an_abandoned_import_does_not_fill_in_a_new_record(cataloger):
-    session = cataloger.session
-    session["candidate"] = {"title": "Another book", "source_catalog": "LC"}
-    session.save()
-    form = cataloger.get(reverse("manual_entry")).context["form"]
-    assert form["title"].value() is None
-
-    cataloger.post(reverse("manual_entry"), {"title": "Bukh"})
-    assert Record.objects.get().source_catalog == ""
-
-
 @pytest.mark.parametrize(
     "language, role, refused",
     [

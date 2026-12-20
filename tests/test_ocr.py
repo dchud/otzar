@@ -13,6 +13,7 @@ from ingest.ocr import (
     OCR_RESPONSE_SCHEMA,
     extract_metadata_from_image,
 )
+from tests.scans import scan_with
 
 
 @pytest.fixture
@@ -687,6 +688,21 @@ class TestTitlePageUploadView:
         assert not scan.image
         assert not os.path.exists(image_path)
 
+    def test_discard_leaves_the_photo_of_an_added_scan(
+        self, client_logged_in, tmp_path, settings
+    ):
+        import os
+
+        from ingest.models import ScanResult
+
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        ScanResult.objects.update(status="confirmed")
+        client_logged_in.post(f"/ingest/scan-title/{scan.pk}/discard/")
+
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        assert os.path.exists(scan.image.path)
+
     def test_discard_is_idempotent(self, client_logged_in, tmp_path, settings):
         scan = self._upload_scan(client_logged_in, tmp_path, settings)
         client_logged_in.post(f"/ingest/scan-title/{scan.pk}/discard/")
@@ -913,6 +929,7 @@ class TestTitlePagePoll:
             "/ingest/upload-title/",
             {
                 "action": "search",
+                "scan_id": scan_with(scan_type="ocr").pk,
                 "title": "\u05de\u05e9\u05e0\u05d4 \u05ea\u05d5\u05e8\u05d4",
                 "title_romanized": "Mishneh Torah",
                 "date": "1862",
@@ -966,6 +983,7 @@ class TestTitlePagePoll:
             "/ingest/upload-title/",
             {
                 "action": "search",
+                "scan_id": scan_with(scan_type="ocr").pk,
                 "title": "משנה תורה",
                 "title_romanized": "Mishneh Torah",
                 "date": "",
@@ -998,6 +1016,7 @@ class TestTitlePagePoll:
             "/ingest/upload-title/",
             {
                 "action": "search",
+                "scan_id": scan_with(scan_type="ocr").pk,
                 "title": "Test",
                 "title_romanized": "",
                 "date": "",

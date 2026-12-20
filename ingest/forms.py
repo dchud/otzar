@@ -7,6 +7,7 @@ from catalog.forms import refuse_unlisted_language, refuse_unlisted_roles
 from catalog.language_codes import language_name
 from catalog.models import Author, Location, Publisher, Record, Subject
 from catalog.relators import role_names, unique
+from catalog.utils import filed_under
 
 INPUT_CLASSES = "input w-full"
 
@@ -75,10 +76,8 @@ class PickedField(forms.Field):
             thing = held.get(item.get("value"))
             if thing is None:
                 name = {self.column: item["label"]}
-                thing = self.model.objects.filter(**name).first()
-            if thing is None:
                 extra = {k: item.get(v, "") for k, v in self.from_item.items()}
-                thing = self.model.objects.create(**name, **defaults, **extra)
+                thing = filed_under(self.model, {**defaults, **extra}, **name)
             things.append(thing)
         return things
 

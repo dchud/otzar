@@ -2,23 +2,24 @@
 
 Looks up and downloads book cover images using ISBN, OCLC, or LCCN
 identifiers. Open Library returns a 1x1 transparent pixel (~43 bytes)
-when no cover exists. Since the server doesn't always include
-Content-Length, we do a small GET and check the actual response body
-size.
+when no cover exists, and answers with an error page when asked too often
+or when something is wrong. Neither is a JPEG, so what comes back is
+judged by its first bytes.
 """
 
 import logging
 import os
 import time
 from dataclasses import dataclass
+from urllib.parse import quote
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
-# Minimum Content-Length to consider a response a real cover image.
-# Open Library returns ~43 bytes for its 1x1 transparent pixel placeholder.
-MIN_COVER_BYTES = 100
+# What every JPEG begins with. The address asked for ends in .jpg, so
+# anything else is not the cover.
+JPEG_START = b"\xff\xd8\xff"
 
 # Timeout for cover lookups (seconds).
 COVER_TIMEOUT = 5
@@ -58,9 +59,8 @@ def fetch_cover(record) -> CoverResult:
     """Look up and download a cover image for a catalog record.
 
     Tries identifiers in order: ISBN, OCLC, LCCN. For each, sends a GET
-    request to the Open Library Covers API and checks that the response
-    body is a real image (> MIN_COVER_BYTES). Open Library doesn't always
-    include Content-Length, so we read the actual body.
+    request to the Open Library Covers API and checks that the answer is
+    a JPEG.
 
     Returns a CoverResult carrying the source URL and the image bytes,
     or an empty (falsy) CoverResult if no cover exists.
@@ -80,14 +80,14 @@ def fetch_cover(record) -> CoverResult:
         if not value:
             continue
 
-        cover_url = f"{base_url}/{url_key}/{value}-M.jpg"
+        cover_url = f"{base_url}/{url_key}/{quote(value, safe='')}-M.jpg"
         try:
             response = httpx.get(
                 cover_url, timeout=COVER_TIMEOUT, follow_redirects=True
             )
             content = response.content
             body_size = len(content)
-            if body_size >= MIN_COVER_BYTES:
+            if response.status_code == 200 and content.startswith(JPEG_START):
                 logger.info(
                     "Cover found for record %s via %s=%s (%d bytes)",
                     record.record_id,
@@ -98,7 +98,8 @@ def fetch_cover(record) -> CoverResult:
                 return CoverResult(url=cover_url, content=content)
             else:
                 logger.debug(
-                    "Cover too small (%d bytes) for %s=%s, skipping",
+                    "No cover in the answer (%d, %d bytes) for %s=%s",
+                    response.status_code,
                     body_size,
                     id_type,
                     value,

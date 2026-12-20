@@ -11,6 +11,7 @@ from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS, _is_long_pending
+from tests.scans import confirm_url
 
 
 @pytest.fixture
@@ -207,10 +208,9 @@ class TestQueueCountInNav:
 class TestConfirmScan:
     def test_confirm_creates_record(self, client_logged_in, pending_isbn_scan):
         response = client_logged_in.post(
-            f"/ingest/confirm/{pending_isbn_scan.pk}/",
-            {"candidate_index": "0"},
+            confirm_url(pending_isbn_scan), {"from": "queue"}
         )
-        assert response.status_code == 302
+        assert (response.status_code, response.url) == (302, "/ingest/queue/")
 
         pending_isbn_scan.refresh_from_db()
         assert pending_isbn_scan.status == "confirmed"
@@ -225,28 +225,30 @@ class TestConfirmScan:
         self, client_logged_in, pending_isbn_scan
     ):
         response = client_logged_in.post(
-            f"/ingest/confirm/{pending_isbn_scan.pk}/",
-            {"candidate_index": "1"},
+            confirm_url(pending_isbn_scan, 1), {"from": "scan"}
         )
-        assert response.status_code == 302
+        assert (response.status_code, response.url) == (302, "/ingest/scan/")
 
         pending_isbn_scan.refresh_from_db()
         assert pending_isbn_scan.selected_candidate_index == 1
         record = pending_isbn_scan.created_record
         assert "2nd ed." in record.title
 
-    def test_confirm_requires_post(self, client_logged_in, pending_isbn_scan):
-        response = client_logged_in.get(
-            f"/ingest/confirm/{pending_isbn_scan.pk}/"
-        )
-        assert response.status_code == 405
+    def test_looking_at_a_candidate_adds_nothing(
+        self, client_logged_in, pending_isbn_scan
+    ):
+        response = client_logged_in.get(confirm_url(pending_isbn_scan))
+        assert response.status_code == 200
+        pending_isbn_scan.refresh_from_db()
+        assert pending_isbn_scan.status == "pending"
 
-    def test_confirm_invalid_index(self, client_logged_in, pending_isbn_scan):
+    def test_confirm_returns_to_the_queue_as_it_was_narrowed(
+        self, client_logged_in, pending_isbn_scan
+    ):
         response = client_logged_in.post(
-            f"/ingest/confirm/{pending_isbn_scan.pk}/",
-            {"candidate_index": "99"},
+            confirm_url(pending_isbn_scan), {"from": "queue", "age": "old"}
         )
-        assert response.status_code == 400
+        assert response.url == "/ingest/queue/?age=old"
 
 
 @pytest.mark.django_db
@@ -261,6 +263,18 @@ class TestDiscardScan:
 
         pending_isbn_scan.refresh_from_db()
         assert pending_isbn_scan.status == "discarded"
+
+    def test_an_added_scan_cannot_be_discarded(
+        self, client_logged_in, pending_isbn_scan
+    ):
+        ScanResult.objects.update(status="confirmed")
+        for url in (
+            f"/ingest/discard/{pending_isbn_scan.pk}/",
+            f"/ingest/scan-title/{pending_isbn_scan.pk}/discard/",
+        ):
+            client_logged_in.post(url)
+            pending_isbn_scan.refresh_from_db()
+            assert pending_isbn_scan.status == "confirmed"
 
     def test_discard_requires_post(self, client_logged_in, pending_isbn_scan):
         response = client_logged_in.get(
@@ -425,41 +439,18 @@ class TestExpandedRow:
         self, client_logged_in, rich_scan
     ):
         html = _queue_html(client_logged_in)
-        assert f'action="/ingest/confirm/{rich_scan.pk}/"' in html
+        assert f'action="{confirm_url(rich_scan)}"' in html
         assert "Confirm" in html
 
-    def test_see_full_record_posts_to_select_candidate(
+    def test_see_full_record_opens_the_candidate(
         self, client_logged_in, rich_scan
     ):
-        html = _queue_html(client_logged_in)
-        assert 'action="/ingest/select-candidate/"' in html
-        assert "See full record" in html
-        assert f'name="scan_id" value="{rich_scan.pk}"' in html
-
-    def test_see_full_record_carries_no_candidate_payload(
-        self, client_logged_in, rich_scan
-    ):
-        """The queue row names its pick by index; the candidate itself
-        -- MARC and all -- never travels through the row's markup."""
-        html = _queue_html(client_logged_in)
-        assert 'name="candidate_data"' not in html
-
-    def test_see_full_record_reaches_confirm_via_the_scan(
-        self, client_logged_in, rich_scan
-    ):
-        """select_candidate reads the candidate back off the scan by
-        index, so the same fields reach the confirm page with nothing
-        but (scan_id, candidate_index) in the request."""
-        response = client_logged_in.post(
-            "/ingest/select-candidate/",
-            {"scan_id": str(rich_scan.pk), "candidate_index": "0"},
+        assert f'href="{confirm_url(rich_scan)}"' in _queue_html(
+            client_logged_in
         )
-        assert response.status_code == 302
-        assert response.url == "/ingest/confirm/"
-
-        confirm = client_logged_in.get("/ingest/confirm/")
-        assert b"Biblia Hebraica Stuttgartensia" in confirm.content
-        assert b"Rudolph, Wilhelm" in confirm.content
+        page = client_logged_in.get(confirm_url(rich_scan))
+        assert b"Biblia Hebraica Stuttgartensia" in page.content
+        assert b"Rudolph, Wilhelm" in page.content
 
 
 @pytest.mark.django_db

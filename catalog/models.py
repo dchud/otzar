@@ -1,6 +1,4 @@
-import os
 from typing import ClassVar
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.files.base import ContentFile
@@ -505,6 +503,7 @@ class ExternalIdentifier(models.Model):
         ("NLI", "NLI Control Number"),
         ("VIAF", "VIAF ID"),
         ("OCLC", "OCLC Number"),
+        ("DNB", "DNB Control Number"),
     ]
 
     record = models.ForeignKey(
@@ -583,10 +582,9 @@ class RecordCover(models.Model):
 
         Takes the URL and bytes an :mod:`sources.covers` lookup already
         holds, so nothing is fetched twice. Replaces any cover already
-        stored for this record.
+        stored for this record. A lookup returns nothing but JPEG.
         """
-        extension = os.path.splitext(urlsplit(source_url).path)[1] or ".jpg"
-        filename = f"{record.record_id}{extension}"
+        filename = f"{record.record_id}.jpg"
         cover, _ = cls.objects.get_or_create(record=record)
         cover.source_url = source_url
         cover.image.save(filename, ContentFile(content), save=True)

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Not added — otzar{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-semibold mb-4">Not added</h1>
+<p class="mb-6">
+  {% if scan.status == "discarded" %}
+  This scan has been discarded.
+  {% elif scan.status == "confirmed" %}
+  This scan has already been added, and its record has since been deleted.
+  {% else %}
+  This scan was searched again, and the record you chose is no longer one of
+  its results.
+  {% endif %}
+</p>
+<a href="{% url 'review_queue' %}" class="btn btn-secondary">Back to the queue</a>
+{% endblock %}

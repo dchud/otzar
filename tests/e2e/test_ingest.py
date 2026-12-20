@@ -107,11 +107,8 @@ class TestISBNIngestFlow:
     def test_candidate_marc_never_reaches_the_page(
         self, mock_lookup, page, live_server, staff_user
     ):
-        """A search always has a ScanResult behind it by the time
-        candidates render, so the "Use" button names its pick by scan
-        and index -- the record the parser extracted, MARC included,
-        stays on the server rather than round-tripping through a
-        hidden form field."""
+        """ "Use" only names the scan and the candidate. What the parser
+        extracted, MARC included, stays on the server."""
         candidate = dict(MOCK_ISBN_RESULT["nli_records"][0])
         candidate["source_marc"] = {"marker": "MARC-PAYLOAD-MARKER"}
         mock_lookup.return_value = {
@@ -128,9 +125,7 @@ class TestISBNIngestFlow:
             "text=The social life of information", timeout=10000
         )
 
-        content = page.content()
-        assert "MARC-PAYLOAD-MARKER" not in content
-        assert "candidate_data" not in content
+        assert "MARC-PAYLOAD-MARKER" not in page.content()
 
     @patch("ingest.views.isbn_lookup")
     def test_full_isbn_flow(self, mock_lookup, page, live_server, staff_user):
@@ -152,11 +147,10 @@ class TestISBNIngestFlow:
             "text=The social life of information", timeout=10000
         )
 
-        # Click the candidate's "Use" button
-        page.click('button:text-is("Use")')
+        page.get_by_role("link", name="Use", exact=True).click()
 
         # Should be on confirm page
-        page.wait_for_url("**/ingest/confirm/", timeout=5000)
+        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
         expect(page.locator("h1")).to_contain_text("Confirm record")
         expect(
             page.locator("text=The social life of information")
@@ -204,8 +198,8 @@ class TestISBNIngestFlow:
         page.click('button:text("Look up")')
 
         page.wait_for_selector("text=Der Zauberberg", timeout=10000)
-        page.click('button:text-is("Use")')
-        page.wait_for_url("**/ingest/confirm/", timeout=5000)
+        page.get_by_role("link", name="Use", exact=True).click()
+        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
 
         language = page.locator("h3", has_text="Language").locator(
             "xpath=following-sibling::p[1]"
@@ -302,8 +296,8 @@ class TestMarcParsingOnConfirmPage:
         page.goto(f"{live_server.url}/ingest/scan/")
         page.fill('input[name="isbn"]', isbn)
         page.click('button:text("Look up")')
-        page.click('button:text-is("Use")')
-        page.wait_for_url("**/ingest/confirm/", timeout=10000)
+        page.get_by_role("link", name="Use", exact=True).click()
+        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
 
     @patch("sources.cascade.dnb_client.search")
     @patch("sources.cascade.lc_client.search")

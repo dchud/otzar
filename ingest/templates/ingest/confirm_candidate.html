@@ -8,6 +8,13 @@
 <h1 class="text-2xl font-semibold mb-6">Confirm record</h1>
 
 <div class="max-w-3xl">
+  {% if held %}
+  <div class="notice notice-warning mb-6">
+    {% include "ingest/_held.html" %}
+    <p class="text-sm">Adding this makes a record for another copy.</p>
+  </div>
+  {% endif %}
+
   <div class="border border-line rounded-panel p-6 space-y-4 mb-6">
 
     <div>

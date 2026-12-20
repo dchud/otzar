@@ -112,8 +112,8 @@ class TestReviewPageConfirm:
 
         page.click(f"#scan-{scan.pk}-row-0")
         detail = page.locator(f"#scan-{scan.pk}-candidate-0")
-        detail.get_by_role("button", name="See full record").click()
-        page.wait_for_url("**/ingest/confirm/", timeout=10000)
+        detail.get_by_role("link", name="See full record").click()
+        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
 
         page.get_by_role("button", name="Add to catalog").click()
         page.wait_for_url("**/catalog/**", timeout=10000)
@@ -133,8 +133,8 @@ class TestReviewPageConfirm:
 
         page.click(f"#scan-{scan.pk}-row-0")
         detail = page.locator(f"#scan-{scan.pk}-candidate-0")
-        detail.get_by_role("button", name="See full record").click()
-        page.wait_for_url("**/ingest/confirm/", timeout=10000)
+        detail.get_by_role("link", name="See full record").click()
+        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
 
         page.get_by_role("button", name="Add to catalog").click()
         page.wait_for_url("**/catalog/**", timeout=10000)

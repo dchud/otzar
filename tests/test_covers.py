@@ -41,18 +41,20 @@ def record_no_ids(db):
     return record
 
 
-def _mock_get_response(body_size):
-    """Create a mock httpx response with a given body size."""
-    resp = MagicMock()
-    resp.content = b"\xff" * body_size
-    return resp
+JPEG = b"\xff\xd8\xff" + b"the rest of it"
+PLACEHOLDER = b"GIF89a" + b"\0" * 37
+ERROR_PAGE = b"<html><head><title>503 Service Temporarily Unavailable" * 9
+
+
+def _answer(content, status=200):
+    return MagicMock(content=content, status_code=status)
 
 
 class TestFetchCover:
     @patch("sources.covers.httpx.get")
     def test_isbn_found(self, mock_get, record_with_ids):
-        """ISBN lookup returns a valid cover (body > threshold)."""
-        mock_get.return_value = _mock_get_response(5000)
+        """ISBN lookup returns a cover."""
+        mock_get.return_value = _answer(JPEG)
 
         result = fetch_cover(record_with_ids)
 
@@ -60,7 +62,7 @@ class TestFetchCover:
             result.url
             == "https://covers.openlibrary.org/b/isbn/9780123456789-M.jpg"
         )
-        assert result.content == b"\xff" * 5000
+        assert result.content == JPEG
         assert bool(result) is True
         assert mock_get.call_count == 1
 
@@ -70,8 +72,8 @@ class TestFetchCover:
     ):
         """ISBN returns 1x1 pixel, OCLC returns a real cover."""
         mock_get.side_effect = [
-            _mock_get_response(43),  # ISBN: placeholder
-            _mock_get_response(8000),  # OCLC: real cover
+            _answer(PLACEHOLDER),  # ISBN: placeholder
+            _answer(JPEG),  # OCLC: real cover
         ]
 
         result = fetch_cover(record_with_ids)
@@ -85,7 +87,7 @@ class TestFetchCover:
     @patch("sources.covers.httpx.get")
     def test_all_placeholders_returns_empty(self, mock_get, record_with_ids):
         """All identifiers return 1x1 pixel placeholder."""
-        mock_get.return_value = _mock_get_response(43)
+        mock_get.return_value = _answer(PLACEHOLDER)
 
         result = fetch_cover(record_with_ids)
 
@@ -93,6 +95,31 @@ class TestFetchCover:
         assert result.url == ""
         assert result.content == b""
         assert mock_get.call_count == 3  # ISBN, OCLC, LCCN
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            _answer(ERROR_PAGE, 503),
+            _answer(ERROR_PAGE, 403),
+            _answer(ERROR_PAGE, 200),
+            _answer(JPEG, 404),
+        ],
+    )
+    @patch("sources.covers.httpx.get")
+    def test_only_an_image_is_a_cover(self, mock_get, answer, record_with_ids):
+        mock_get.return_value = answer
+        assert not fetch_cover(record_with_ids)
+
+    @patch("sources.covers.httpx.get")
+    def test_a_number_cannot_change_the_address(self, mock_get, record_no_ids):
+        mock_get.return_value = _answer(JPEG)
+        record_no_ids.external_identifiers.create(
+            identifier_type="LCCN", value="../../search?q=x#"
+        )
+        assert fetch_cover(record_no_ids).url == (
+            "https://covers.openlibrary.org/b/lccn/"
+            "..%2F..%2Fsearch%3Fq%3Dx%23-M.jpg"
+        )
 
     def test_no_identifiers_returns_empty(self, record_no_ids):
         """Record with no identifiers returns an empty result immediately."""
@@ -115,7 +142,7 @@ class TestFetchCover:
         """Timeout on ISBN still tries OCLC."""
         mock_get.side_effect = [
             httpx.TimeoutException("timed out"),  # ISBN
-            _mock_get_response(5000),  # OCLC
+            _answer(JPEG),  # OCLC
         ]
 
         result = fetch_cover(record_with_ids)
@@ -195,14 +222,14 @@ class TestFetchCoversCommand:
         """Command fetches covers and stores them via Django's storage API."""
         from django.core.management import call_command
 
-        mock_get.return_value = _mock_get_response(5000)
+        mock_get.return_value = _answer(JPEG)
 
         out = StringIO()
         call_command("fetch_covers", stdout=out)
 
         record_with_ids.refresh_from_db()
         assert record_with_ids.cover is not None
-        assert record_with_ids.cover.image.read() == b"\xff" * 5000
+        assert record_with_ids.cover.image.read() == JPEG
         assert "1 covers found" in out.getvalue()
 
     @patch("sources.covers.httpx.get")
@@ -213,7 +240,7 @@ class TestFetchCoversCommand:
         """A 43-byte placeholder response is not stored as a cover."""
         from django.core.management import call_command
 
-        mock_get.return_value = _mock_get_response(43)
+        mock_get.return_value = _answer(PLACEHOLDER)
 
         out = StringIO()
         call_command("fetch_covers", stdout=out)

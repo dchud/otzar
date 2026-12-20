@@ -9,7 +9,7 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from catalog.models import Record
+from catalog.models import Location, Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS
@@ -151,9 +151,9 @@ class TestSeeFullRecord:
 
         page.click(f"#scan-{queued_scan.pk}-row-0")
         detail = page.locator(f"#scan-{queued_scan.pk}-candidate-0")
-        detail.get_by_role("button", name="See full record").click()
+        detail.get_by_role("link", name="See full record").click()
 
-        page.wait_for_url("**/ingest/confirm/", timeout=10000)
+        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
         expect(page.locator("h1")).to_contain_text("Confirm record")
         expect(
             page.locator("text=Biblia Hebraica Stuttgartensia")
@@ -161,17 +161,105 @@ class TestSeeFullRecord:
         expect(page.locator("text=Rudolph, Wilhelm")).to_be_visible()
         expect(page.locator("text=Bible. Old Testament")).to_be_visible()
 
-    def test_candidate_never_travels_through_the_row(
-        self, page, live_server, staff_user, queued_scan
+
+@pytest.mark.django_db(transaction=True)
+class TestAlreadyInTheCatalog:
+    """Adding a book the catalog already has says so, and still lets a
+    second copy in."""
+
+    @pytest.fixture
+    def held(self, db):
+        ensure_fts_table()
+        record = Record.objects.create(title="Biblia Hebraica, first copy")
+        record.external_identifiers.create(
+            identifier_type="LCCN", value=CANDIDATE["lccn"]
+        )
+        record.locations.add(Location.objects.create(label="Study 2"))
+        return record
+
+    def test_the_row_leads_to_the_copy_already_here(
+        self, page, live_server, staff_user, held, queued_scan
     ):
-        """Every candidate on this page already lives on the scan
-        being rendered, so "See full record" names its pick by index
-        rather than carrying a copy of the record with it."""
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        page.click(f"#scan-{queued_scan.pk}-row-0")
+        row = page.get_by_role("row").filter(
+            has_text="Biblia Hebraica Stuttgartensia"
+        )
+        expect(row).to_contain_text("Already in the catalog")
+        expect(row).to_contain_text("on Study 2")
+        row.get_by_role("link", name="Biblia Hebraica, first copy").click()
+        expect(
+            page.get_by_role("heading", name="Biblia Hebraica, first copy")
+        ).to_be_visible()
 
-        assert "candidate_data" not in page.content()
+    def test_another_copy_can_be_added(
+        self, page, live_server, staff_user, held, queued_scan
+    ):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("button", name="Details").click()
+        page.get_by_role("link", name="See full record").click()
+        expect(page.get_by_text("Already in the catalog")).to_be_visible()
+        expect(
+            page.get_by_role("link", name="Biblia Hebraica, first copy")
+        ).to_be_visible()
+
+        page.get_by_role("button", name="Add to catalog").click()
+        expect(
+            page.get_by_role("heading", name="Biblia Hebraica Stuttgartensia")
+        ).to_be_visible()
+        assert Record.objects.count() == 2
+
+    def test_a_book_not_here_has_no_notice(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("button", name="Details").click()
+        page.get_by_role("link", name="See full record").click()
+        expect(
+            page.get_by_role("button", name="Add to catalog")
+        ).to_be_visible()
+        expect(page.get_by_text("Already in the catalog")).to_have_count(0)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAScanThatMovedOn:
+    """A page left open shows a scan as it was."""
+
+    def test_adding_from_a_second_tab_opens_the_record_already_made(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        login(page, live_server)
+        other = page.context.new_page()
+        for tab in (page, other):
+            tab.goto(f"{live_server.url}/ingest/queue/")
+            tab.get_by_role("button", name="Details").click()
+            tab.get_by_role("link", name="See full record").click()
+        for tab in (page, other):
+            tab.get_by_role("button", name="Add to catalog").click()
+            expect(
+                tab.get_by_role(
+                    "heading", name="Biblia Hebraica Stuttgartensia"
+                )
+            ).to_be_visible()
+            assert "/catalog/" in tab.url
+        assert Record.objects.count() == 1
+
+    def test_a_scan_searched_again_does_not_add_another_book(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("button", name="Details").click()
+        queued_scan.candidate_records = [{**CANDIDATE, "title": "Other"}]
+        queued_scan.save()
+
+        page.get_by_role("button", name="Confirm").click()
+        expect(page.get_by_role("heading", name="Not added")).to_be_visible()
+        assert not Record.objects.exists()
+        page.get_by_role("link", name="Back to the queue").click()
+        expect(page.get_by_text("Other", exact=True).first).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)

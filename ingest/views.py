@@ -1,5 +1,4 @@
 import io
-import json
 import logging
 import os
 from datetime import timedelta
@@ -35,12 +34,23 @@ from catalog.models import (
 )
 from catalog.results import list_opened_from, record_url
 from catalog.search import ensure_fts_table, index_record
-from catalog.utils import description_text, strip_marc_punctuation
+from catalog.utils import (
+    description_text,
+    filed_under,
+    strip_marc_punctuation,
+)
 from ingest.authority import (
     candidate_author_forms,
     find_candidate_author_matches,
     resolve_candidate_author,
     single_strong_match,
+)
+from ingest.candidates import (
+    control_number,
+    find_candidate,
+    for_display,
+    held_under_isbn,
+    isbns,
 )
 from ingest.forms import RecordForm
 from ingest.models import OCR_LEASE_TIMEOUT, APIUsageLog, ScanResult
@@ -78,9 +88,11 @@ def _attach_title_page_image(scan, record):
     staged copy is untouched; if the write of the permanent copy fails,
     the exception is caught before the staged file is deleted, so the
     photo is not lost either way -- only the promotion is.
+
+    Returns whether the photo moved, which leaves ``scan.image`` to save.
     """
     if scan.scan_type != "ocr" or not scan.image:
-        return
+        return False
     try:
         basename = os.path.basename(scan.image.name)
         with scan.image.open("rb") as fh:
@@ -89,48 +101,61 @@ def _attach_title_page_image(scan, record):
         title_page_image.image.save(basename, ContentFile(data), save=True)
         scan.image.delete(save=False)
         scan.image = None
+        return True
     except Exception:
         logger.exception(
             "Title page image promotion failed for scan %s", scan.pk
         )
+        return False
 
 
-def _close_scan_for_record(scan_id, candidate_index, record):
-    """Mark the scan that produced this record as confirmed.
+def _store_cover(record):
+    """Look up and keep a cover. A book without one is still cataloged,
+    so nothing that goes wrong here is raised."""
+    try:
+        result = fetch_cover(record)
+        if result:
+            RecordCover.store(record, result.url, result.content)
+    except Exception:
+        logger.exception("Cover fetch failed for record %s", record.record_id)
 
-    Both routes into the candidates table carry a ScanResult -- the
-    title-page search and the ISBN lookup -- and the Use button routes
-    through select_candidate and confirm_candidate, which knew nothing
-    about it. The scan stayed pending forever, so a title-page card came
-    back in the poll pane on every tick and an ISBN lookup sat in the
-    review queue, both already catalogued.
 
-    Silent about a scan it will not touch: a candidate can be confirmed
-    without any scan behind it, and a scan that was discarded while the
-    user was deciding must not be resurrected.
+def _add_from_scan(scan, index, candidate, user, **choices):
+    """Make a record of one of *scan*'s candidates and close the scan.
+
+    Returns None, having done nothing, when the scan is already added or
+    discarded. The conditional update decides that, so of two presses of
+    one button, or two people with one queue, only the first makes a
+    record. It comes first in the transaction that writes the record:
+    either all of it is saved or none, and a scan whose record failed is
+    still open.
+
+    The photograph and the cover follow the save. They move files and
+    wait on another site, and losing one must not lose the record.
     """
-    if not scan_id:
-        return
-    scan = ScanResult.objects.filter(pk=scan_id).first()
-    if scan is None:
-        return
-    if scan.status in ("discarded", "confirmed"):
-        return
+    ensure_fts_table()
+    with transaction.atomic():
+        claimed = ScanResult.objects.filter(
+            pk=scan.pk, status__in=ScanResult.OPEN
+        ).update(status="confirmed", updated_at=timezone.now())
+        if not claimed:
+            return None
+        record = _create_record_from_candidate(candidate, user, **choices)
+        scan.status = "confirmed"
+        scan.selected_candidate_index = index
+        scan.created_record = record
+        scan.save(
+            update_fields=[
+                "selected_candidate_index",
+                "created_record",
+                "updated_at",
+            ]
+        )
 
-    _attach_title_page_image(scan, record)
-
-    scan.status = "confirmed"
-    scan.created_record = record
-    scan.selected_candidate_index = candidate_index
-    scan.save(
-        update_fields=[
-            "status",
-            "created_record",
-            "selected_candidate_index",
-            "image",
-            "updated_at",
-        ]
-    )
+    if _attach_title_page_image(scan, record):
+        scan.save(update_fields=["image", "updated_at"])
+    _store_cover(record)
+    return record
 
 
 def _in_progress_title_scans():
@@ -182,42 +207,6 @@ def _notice(request, message, status=200):
     )
 
 
-def _candidates_with_json(candidates, matches=None):
-    """Pair each candidate with the JSON payload its row falls back to.
-
-    ``isbn_lookup_view`` and the title-page cascade search both always
-    have a ScanResult behind the search by the time this renders --
-    created or reused before the candidates come back -- so
-    ``_candidates.html``'s "Use" button ordinarily posts just
-    ``(scan_id, candidate_index)`` and ``select_candidate`` reads the
-    candidate back off the scan rather than out of the form. The JSON
-    payload stays on the item only for the row to fall back to if a
-    request ever reaches this view with no scan_id; nothing in the
-    application generates that case today.
-
-    *matches*, when given, runs parallel to *candidates* and carries
-    each one's :class:`sources.score.Match`. It rides on the item rather
-    than in the candidate, so the score is shown beside the row but
-    never posted back or stored as part of the record.
-    """
-    items = [{"data": c, "json": json.dumps(c)} for c in candidates or []]
-    for item, match in zip(items, matches or ()):
-        item["match"] = match
-    return items
-
-
-def _candidates_for_display(candidates):
-    """Pair each candidate with the dict the row partial reads.
-
-    For the review queue, where every candidate already lives on the
-    scan being rendered: the row's "Confirm" and "See full record"
-    actions both name their pick by ``(scan_id, candidate_index)``, so
-    nothing here needs to travel back through the browser and there is
-    no JSON payload to carry.
-    """
-    return [{"data": c} for c in candidates or []]
-
-
 def _scan_for_repeat_search(scan_id):
     """The pending scan a repeated search should write its results into.
 
@@ -248,13 +237,6 @@ def _create_record_from_candidate(
 ):
     """Build and save a Record from a catalog candidate.
 
-    Both confirm paths -- the review page at /ingest/confirm/ and the
-    queue's "Use this" -- carried their own copy of this, and the copies
-    had drifted. The queue's set neither ``source_marc`` nor
-    ``date_of_publication_display``, so a MARC date that will not parse
-    as an integer ("1994-2003", "c1999", "[1999]") was kept by one path
-    and dropped outright by the other. One function, one record.
-
     The year comes from 008 Date 1 in the candidate's MARC, with how
     much of it is known; the date as printed (260/264 $c) is kept as
     the displayed date. Reading a year out of $c is never safe: it
@@ -271,6 +253,8 @@ def _create_record_from_candidate(
     on one Series rather than one apiece -- and the one place that
     statement is read as a work in parts or as a publisher's line, since
     only the first of those has positions to hand out.
+
+    Writes several tables, so call it inside a transaction.
     """
     year, precision = candidate_year(candidate)
 
@@ -309,9 +293,10 @@ def _create_record_from_candidate(
 
     publisher_name = strip_marc_punctuation(candidate.get("publisher"))
     if publisher_name:
-        publisher, _ = Publisher.objects.get_or_create(
+        publisher = filed_under(
+            Publisher,
+            {"place": strip_marc_punctuation(candidate.get("place"))},
             name=publisher_name,
-            defaults={"place": strip_marc_punctuation(candidate.get("place"))},
         )
         record.publishers.add(publisher)
 
@@ -330,106 +315,71 @@ def _create_record_from_candidate(
             series_info["kind"],
         )
 
-    # Best-effort; a missing cover must not cost the user the record.
-    try:
-        result = fetch_cover(record)
-        if result:
-            RecordCover.store(record, result.url, result.content)
-    except Exception:
-        logger.exception("Cover fetch failed for record %s", record.record_id)
-
-    ensure_fts_table()
     index_record(record)
     return record
 
 
-@login_required
-def select_candidate(request):
-    """Resolve the candidate a "Use" or "See full record" button
-    picked, store it in session, and redirect to confirm_candidate.
+def _after_scan_action(request, record=None):
+    """Where to go once a scan is added or discarded: back to the list
+    the button was pressed in, or to the new record from the page that
+    shows one candidate.
 
-    The common case posts only ``(scan_id, candidate_index)``: the
-    candidate is read back off the ScanResult's own
-    ``candidate_records`` rather than out of the form, so nothing the
-    parser extracted has to round-trip through the browser. A
-    ``candidate_data`` payload is still accepted and used when the scan
-    lookup finds nothing -- not every candidate comes from a scan.
+    A button in a list says which list in ``from``. The queue's also
+    say when it was narrowed to old scans, so that working through them
+    one at a time does not go back to the whole queue after each.
     """
-    if request.method != "POST":
-        return redirect("ingest")
+    came_from = request.POST.get("from")
+    if came_from == "scan":
+        return redirect("isbn_scan")
+    if came_from == "queue" or record is None:
+        url = reverse("review_queue")
+        old_only = request.POST.get("age") == "old"
+        return redirect(f"{url}?age=old" if old_only else url)
+    return redirect(record_url(record))
 
-    scan_id = _parse_int(request.POST.get("scan_id"))
-    candidate_index = _parse_int(request.POST.get("candidate_index"))
 
-    candidate = None
-    if scan_id is not None and candidate_index is not None:
-        scan = ScanResult.objects.filter(pk=scan_id).first()
-        if scan is not None:
-            candidates = scan.candidate_records or []
-            if 0 <= candidate_index < len(candidates):
-                candidate = candidates[candidate_index]
-
-    if candidate is None:
-        candidate_json = request.POST.get("candidate_data", "")
-        if candidate_json:
-            try:
-                candidate = json.loads(candidate_json)
-            except (json.JSONDecodeError, TypeError):
-                logger.exception("Failed to parse candidate JSON")
-        else:
-            logger.warning(
-                "select_candidate found no candidate for scan_id=%r "
-                "candidate_index=%r and no candidate_data fallback",
-                scan_id,
-                candidate_index,
-            )
-
-    if candidate is not None:
-        request.session["candidate"] = candidate
-
-    # The scan this candidate came from, so confirming can close it.
-    request.session["candidate_scan_id"] = scan_id
-    request.session["candidate_index"] = candidate_index
-    return redirect("confirm_candidate")
+def _cannot_add(request, scan):
+    """Say why this scan's candidate cannot be added."""
+    return render(
+        request, "ingest/cannot_add.html", {"scan": scan}, status=409
+    )
 
 
 @login_required
-def confirm_candidate(request):
-    """Review and confirm a candidate record from catalog lookup.
+def confirm_candidate(request, scan_id, key):
+    """Look over one of a scan's candidates, and add it to the catalog.
 
     The page offers the authors the catalog already holds under any of
     the candidate's headings, so a person catalogued once from each
-    source ends up as one Author row rather than one per source. With
-    nothing to offer the page is unchanged and the confirm stays a
-    single click.
+    source ends up as one Author row rather than one per source.
+
+    The buttons in the queue and on the scan page post here directly,
+    with no page in between. Pressing one twice leads to the record the
+    first press made.
     """
-    candidate = request.session.get("candidate")
-    if not candidate:
-        return redirect("ingest")
+    scan = get_object_or_404(ScanResult, pk=scan_id)
+    if scan.created_record:
+        return _after_scan_action(request, scan.created_record)
+    index, candidate = find_candidate(scan, key)
+    if candidate is None or scan.status not in ScanResult.OPEN:
+        return _cannot_add(request, scan)
 
     if request.method == "POST":
-        record = _create_record_from_candidate(
+        record = _add_from_scan(
+            scan,
+            index,
             candidate,
             request.user,
             notes=request.POST.get("notes") or "",
             location_label=request.POST.get("location_label", "").strip(),
             author_choice=request.POST.get("author_choice"),
         )
-
-        _close_scan_for_record(
-            request.session.get("candidate_scan_id"),
-            request.session.get("candidate_index"),
-            record,
-        )
-
-        request.session.pop("candidate", None)
-        request.session.pop("candidate_scan_id", None)
-        request.session.pop("candidate_index", None)
-        return redirect(
-            "catalog:record_detail",
-            record_id=record.record_id,
-            slug=record.slug,
-        )
+        if record is None:
+            scan.refresh_from_db()
+            if scan.created_record is None:
+                return _cannot_add(request, scan)
+            record = scan.created_record
+        return _after_scan_action(request, record)
 
     author_matches = find_candidate_author_matches(candidate)
     default = single_strong_match(author_matches)
@@ -440,6 +390,7 @@ def confirm_candidate(request):
         "ingest/confirm_candidate.html",
         {
             "candidate": candidate,
+            "held": for_display([candidate])[0]["held"],
             "author_matches": author_matches,
             "author_match_default": default.pk if default else None,
             "candidate_author": primary or alternate,
@@ -453,10 +404,10 @@ def _record_form(request, record=None):
     if request.method == "POST" and form.is_valid():
         if record is None:
             form.instance.created_by = request.user
+        ensure_fts_table()
         with transaction.atomic():
             record = form.save()
-        ensure_fts_table()
-        index_record(record)
+            index_record(record)
         return redirect(record_url(record, list_opened_from(request)))
     context = {"form": form, "record": record}
     if record is not None:
@@ -482,10 +433,13 @@ def isbn_scan(request):
 
 @login_required
 def scan_poll(request):
-    """Return pending ScanResults for the current user as an HTMX partial."""
+    """The current user's barcode scans still to be decided, as an HTMX
+    partial. Title pages are on a page of their own."""
     scans = ScanResult.objects.filter(
-        status="pending", scanned_by=request.user
+        status="pending", scan_type="isbn", scanned_by=request.user
     )
+    for scan in scans:
+        scan.candidates = for_display(scan.candidate_records)
     return render(request, "ingest/_scan_poll.html", {"scans": scans})
 
 
@@ -542,14 +496,19 @@ def isbn_lookup_view(request):
         return render(
             request,
             "ingest/_phone_scan_sent.html",
-            {"isbn": isbn, "count": count},
+            {
+                "isbn": isbn,
+                "count": count,
+                "held": held_under_isbn(isbn),
+            },
         )
 
     return render(
         request,
         "ingest/_candidates.html",
         {
-            "candidates": _candidates_with_json(candidates),
+            "candidates": for_display(candidates),
+            "held": held_under_isbn(isbn),
             "isbn": isbn,
             "scan_id": scan.pk,
         },
@@ -606,6 +565,14 @@ def title_page_upload(request):
 
     # --- Cascade search phase (user confirmed/edited metadata) ---
     if request.POST.get("action") == "search":
+        scan = ScanResult.objects.filter(
+            pk=_parse_int(request.POST.get("scan_id")),
+            status__in=ScanResult.OPEN,
+        ).first()
+        if scan is None:
+            return _notice(
+                request, "This photo has been added or discarded.", status=409
+            )
         metadata = {
             "title": request.POST.get("title", "").strip(),
             "subtitle": request.POST.get("subtitle", "").strip(),
@@ -664,24 +631,27 @@ def title_page_upload(request):
         candidates = [candidate for candidate, _ in ranked]
         matches = [match for _, match in ranked]
 
-        # Store what the search found, in the order it was shown, so
-        # the scan carries the same record the ISBN path stores and a
-        # candidate index means something on the way back through
-        # confirm.
-        scan_id = _parse_int(request.POST.get("scan_id"))
-        if scan_id:
-            ScanResult.objects.filter(pk=scan_id).update(
-                candidate_records=candidates, updated_at=timezone.now()
-            )
+        # Store what the search found, in the order it was shown, and
+        # the details it searched with, which may have been corrected
+        # since the photo was read.
+        found = {
+            "candidate_records": candidates,
+            "updated_at": timezone.now(),
+        }
+        if any(metadata.values()):
+            found["ocr_output"] = metadata
+        ScanResult.objects.filter(
+            pk=scan.pk, status__in=ScanResult.OPEN
+        ).update(**found)
 
         return render(
             request,
             "ingest/_candidates.html",
             {
-                "candidates": _candidates_with_json(candidates, matches),
+                "candidates": for_display(candidates, matches),
                 "scored": True,
                 "metadata": metadata,
-                "scan_id": scan_id,
+                "scan_id": scan.pk,
                 "cascade_info": cascade_info,
             },
         )
@@ -874,20 +844,16 @@ def edit_title_metadata(request, scan_id):
 @login_required
 @require_POST
 def discard_title_scan(request, scan_id):
-    """Discard a title-page scan: remove the image file and mark the row.
+    """Discard a title-page scan from its card, and its photo with it.
 
-    Idempotent — calling on an already-discarded scan returns an empty
-    200 so the caller can rely on the card disappearing either way.
+    The empty answer takes the card off the page whether or not somebody
+    else got there first. A photo that somebody has added is the record's,
+    so only the press that discards the scan deletes it.
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
-
-    if scan.status != "discarded":
-        if scan.image:
-            scan.image.delete(save=False)
-            scan.image = None
-        scan.status = "discarded"
-        scan.save(update_fields=["status", "image", "updated_at"])
-
+    if _discard(scan) and scan.image:
+        scan.image.delete(save=False)
+        ScanResult.objects.filter(pk=scan.pk).update(image="")
     return HttpResponse("")
 
 
@@ -899,16 +865,17 @@ def _attach_from_candidate(record, candidate):
     for added in candidate.get("additional_authors", []):
         author_name = strip_marc_punctuation(added["name"])
         if author_name:
-            author, _ = Author.objects.get_or_create(name=author_name)
+            author = filed_under(Author, name=author_name)
             record.add_contributor(author, added["roles"])
 
     # Subjects from MARC 650 fields
     for heading in candidate.get("subjects", []):
         heading = strip_marc_punctuation(heading)
         if heading:
-            subject, _ = Subject.objects.get_or_create(
+            subject = filed_under(
+                Subject,
+                {"source": candidate.get("source_catalog", "")},
                 heading=heading,
-                defaults={"source": candidate.get("source_catalog", "")},
             )
             record.subjects.add(subject)
 
@@ -918,16 +885,15 @@ def _attach_from_candidate(record, candidate):
     # first. Which volume each belongs to is on the candidate as a
     # qualifier and has nowhere to go here yet; ExternalIdentifier holds
     # a type and a value and says nothing about parts.
-    isbns = candidate.get("isbns")
-    if isbns is None:
-        one = (candidate.get("isbn") or "").strip()
-        isbns = [{"value": one}] if one else []
-    for entry in isbns:
-        value = (entry.get("value") or "").strip()
-        if value:
-            ExternalIdentifier.objects.get_or_create(
-                record=record, identifier_type="ISBN", value=value
-            )
+    for value in isbns(candidate):
+        ExternalIdentifier.objects.get_or_create(
+            record=record, identifier_type="ISBN", value=value
+        )
+    own = control_number(candidate)
+    if own:
+        ExternalIdentifier.objects.get_or_create(
+            record=record, identifier_type=own[0], value=own[1]
+        )
     lccn = candidate.get("lccn", "")
     if lccn:
         ExternalIdentifier.objects.get_or_create(
@@ -1068,12 +1034,9 @@ def review_queue(request):
     several people scan while one reviews, and that only works if the
     reviewer isn't limited to what they scanned themselves.
 
-    Each scan carries its candidates paired for display, the shape the
-    candidate table partial reads, so the queue renders the same rows
-    as the search results it came from. Every candidate here already
-    lives on the scan being rendered, so unlike the search results
-    page, no candidate needs a JSON payload of its own -- "Confirm"
-    and "See full record" both name their pick by index.
+    Each scan carries its candidates in the shape the candidate table
+    partial reads, so the queue renders the same rows as the search
+    results it came from.
 
     ``?age=old`` narrows the list to scans past ``LONG_PENDING_DAYS``,
     so the queue can be worked down deliberately rather than only from
@@ -1085,7 +1048,7 @@ def review_queue(request):
 
     scans = list(ScanResult.objects.filter(status="pending"))
     for scan in scans:
-        scan.candidates = _candidates_for_display(scan.candidate_records)
+        scan.candidates = for_display(scan.candidate_records)
         scan.is_long_pending = _is_long_pending(scan)
 
     long_pending_count = sum(1 for scan in scans if scan.is_long_pending)
@@ -1104,65 +1067,24 @@ def review_queue(request):
     )
 
 
-def _queue_action_redirect(request):
-    """Return to wherever a confirm or discard on a queue row was
-    launched from.
+def _discard(scan):
+    """Mark *scan* discarded, if nobody has added or discarded it.
 
-    The ISBN scan page carries its own inline confirm/discard, so an
-    action taken there returns to it rather than the queue. Otherwise
-    this returns to the queue, preserving an ``age=old`` filter so
-    working down the long-pending scans one at a time does not reset
-    to the full list after every row.
+    Returns whether it was this call that did.
     """
-    referer = request.META.get("HTTP_REFERER", "")
-    if "/ingest/scan/" in referer:
-        return redirect("isbn_scan")
-    if request.POST.get("age") == "old":
-        return redirect(f"{reverse('review_queue')}?age=old")
-    return redirect("review_queue")
-
-
-@login_required
-@require_POST
-def confirm_scan(request, scan_id):
-    """Confirm a ScanResult: create a Record from the selected candidate."""
-    scan = get_object_or_404(ScanResult, pk=scan_id)
-
-    candidate_index_str = request.POST.get("candidate_index", "0")
-    try:
-        candidate_index = int(candidate_index_str)
-    except (ValueError, TypeError):
-        candidate_index = 0
-
-    candidates = scan.candidate_records or []
-    if not candidates or candidate_index >= len(candidates):
-        return HttpResponseBadRequest("Invalid candidate index.")
-
-    candidate = candidates[candidate_index]
-
-    record = _create_record_from_candidate(candidate, request.user)
-
-    _attach_title_page_image(scan, record)
-
-    # Mark the ScanResult as confirmed.
-    scan.status = "confirmed"
-    scan.selected_candidate_index = candidate_index
-    scan.created_record = record
-    scan.save()
-
-    return _queue_action_redirect(request)
+    return bool(
+        ScanResult.objects.filter(
+            pk=scan.pk, status__in=ScanResult.OPEN
+        ).update(status="discarded", updated_at=timezone.now())
+    )
 
 
 @login_required
 @require_POST
 def discard_scan(request, scan_id):
-    """Mark a ScanResult as discarded."""
-    scan = get_object_or_404(ScanResult, pk=scan_id)
-
-    scan.status = "discarded"
-    scan.save()
-
-    return _queue_action_redirect(request)
+    """Discard a scan from the queue or the barcode page."""
+    _discard(get_object_or_404(ScanResult, pk=scan_id))
+    return _after_scan_action(request)
 
 
 _QR_TARGETS = ("isbn", "title")

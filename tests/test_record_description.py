@@ -240,8 +240,8 @@ def _roles(record):
 @pytest.mark.django_db
 class TestImport:
     @pytest.fixture
-    def record(self, monkeypatch):
-        monkeypatch.setattr("ingest.views.fetch_cover", lambda record: None)
+    def record(self):
+        ensure_fts_table()
         return _create_record_from_candidate(
             parse_record(_marc(*FIELDS)), user=None, notes="Gift of a friend"
         )
@@ -286,8 +286,8 @@ class TestReadingStoredMarcAgain:
         record.refresh_from_db()
         return record
 
-    def test_gives_what_an_import_gives(self, monkeypatch):
-        monkeypatch.setattr("ingest.views.fetch_cover", lambda record: None)
+    def test_gives_what_an_import_gives(self):
+        ensure_fts_table()
         fresh = _create_record_from_candidate(
             parse_record(_marc(*FIELDS)), user=None
         )

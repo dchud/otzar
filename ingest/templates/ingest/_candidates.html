@@ -23,6 +23,7 @@ match. Shown whether or not the search found any candidates.{% endcomment %}
 <p class="text-muted text-sm">
   No records found{% if isbn %} for ISBN <strong>{{ isbn }}</strong>{% endif %}.
 </p>
+{% include "ingest/_held.html" %}
 {% else %}
 <div class="space-y-2">
   <p class="text-sm text-muted">
@@ -71,28 +72,7 @@ match. Shown whether or not the search found any candidates.{% endcomment %}
           {% endif %}
           {% include "ingest/_candidate_row.html" with item=item counter=forloop.counter %}
           <td class="py-2 text-right">
-            <form method="post" action="{% url 'select_candidate' %}" class="inline">
-              {% csrf_token %}
-              {% if scan_id %}
-              {% comment %}The common case: the scan behind this search
-              already holds the candidate, so the pick travels as an
-              index rather than a copy of the record.{% endcomment %}
-              <input type="hidden" name="scan_id" value="{{ scan_id }}">
-              <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
-              {% else %}
-              {% comment %}No scan to key off -- select_candidate has
-              nothing to look the candidate up by, so the row falls
-              back to carrying it directly. The browser resolves the
-              character references when it reads the field back, so
-              the JSON arrives intact and a title carrying markup
-              cannot close the tag.{% endcomment %}
-              <textarea name="candidate_data" class="hidden">{{ item.json }}</textarea>
-              {% endif %}
-              <button type="submit"
-                      class="btn btn-primary">
-                Use
-              </button>
-            </form>
+            <a href="{% url 'confirm_candidate' scan_id item.key %}" class="btn btn-primary">Use</a>
           </td>
         </tr>
         {% endfor %}

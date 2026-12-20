@@ -5,8 +5,11 @@ from ingest import views
 urlpatterns = [
     path("", views.review_queue, name="ingest"),
     path("new/", views.manual_entry, name="manual_entry"),
-    path("select-candidate/", views.select_candidate, name="select_candidate"),
-    path("confirm/", views.confirm_candidate, name="confirm_candidate"),
+    path(
+        "confirm/<int:scan_id>/<str:key>/",
+        views.confirm_candidate,
+        name="confirm_candidate",
+    ),
     path("edit/<str:record_id>/", views.edit_record, name="edit_record"),
     path("scan/", views.isbn_scan, name="isbn_scan"),
     path("scan/poll/", views.scan_poll, name="scan_poll"),
@@ -28,7 +31,6 @@ urlpatterns = [
         name="discard_title_scan",
     ),
     path("queue/", views.review_queue, name="review_queue"),
-    path("confirm/<int:scan_id>/", views.confirm_scan, name="confirm_scan"),
     path("discard/<int:scan_id>/", views.discard_scan, name="discard_scan"),
     path("qr/", views.qr_code_view, name="qr_code"),
     path(
