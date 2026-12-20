@@ -17,6 +17,7 @@ from unittest.mock import patch
 import pytest
 import qrcode
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import Client, RequestFactory, override_settings
 
 from otzar.client_ip import client_ip
@@ -86,6 +87,60 @@ def test_production_settings_trust_the_proxy_and_secure_cookies():
     assert values["csrf_secure"] is True
     assert values["hsts"] == 3600
     assert values["ssl_redirect"] is False
+
+
+_READ_DEFAULTS = """
+import json
+import django
+from django.conf import settings
+django.setup()
+from catalog.id_generation import get_prefix
+from sources import covers, sru, viaf
+print(json.dumps({
+    "data_dir": str(settings.DATA_DIR),
+    "hosts": settings.ALLOWED_HOSTS,
+    "prefix": get_prefix(),
+    "covers": covers._get_base_url(),
+    "catalogs": [
+        c.base_url for c in (sru.nli_client, sru.lc_client, sru.dnb_client)
+    ],
+    "viaf": viaf.VIAFClient().base_url,
+    "delays": [sru.nli_client._get_delay(), viaf.VIAFClient().delay],
+}))
+"""
+
+
+def test_an_empty_setting_means_its_default():
+    """A copied .env.example has a line for every setting, most empty."""
+    names = [
+        "DATA_DIR",
+        "ALLOWED_HOSTS",
+        "RECORD_ID_PREFIX",
+        "COVER_API_URL",
+        "SRU_NLI_URL",
+        "SRU_LC_URL",
+        "SRU_DNB_URL",
+        "SRU_VIAF_URL",
+        "SRU_REQUEST_DELAY",
+    ]
+    result = _run(_READ_DEFAULTS, **dict.fromkeys(names, ""))
+    assert result.returncode == 0, result.stderr
+    values = json.loads(result.stdout)
+    assert values["data_dir"] == str(BASE_DIR)
+    assert values["hosts"] == ["localhost", "127.0.0.1"]
+    assert values["prefix"] == "otzar-"
+    assert all(u.startswith("http") for u in values["catalogs"])
+    assert values["covers"].startswith("https")
+    assert values["viaf"].startswith("https")
+    assert values["delays"] == [3, 3]
+
+
+def test_a_transaction_takes_the_write_lock_when_it_starts():
+    """One that read first and then wrote would fail at once, without
+    waiting, if another connection had written in between."""
+    assert connection.settings_dict["OPTIONS"]["transaction_mode"] == (
+        "IMMEDIATE"
+    )
 
 
 def test_development_settings_leave_cookies_plain():

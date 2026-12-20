@@ -19,7 +19,7 @@ def encode_base62(n):
 
 def get_prefix():
     """Return the configured record ID prefix."""
-    return os.environ.get("RECORD_ID_PREFIX", "otzar-")
+    return os.environ.get("RECORD_ID_PREFIX") or "otzar-"
 
 
 def generate_record_id(sequence_number):

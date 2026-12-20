@@ -6,11 +6,11 @@ the three ways in belong on every ingest page rather than only on
 """
 
 import pytest
-from django.core.signing import TimestampSigner
 from playwright.sync_api import expect
 
 from ingest.models import ScanResult
 from tests.e2e.conftest import login
+from tests.phones import phone_path
 
 INGEST_PAGES = [
     ("/ingest/scan/", "Scan barcode"),
@@ -72,8 +72,7 @@ class TestIngestModeNav:
         """A phone that authenticated for barcodes must get the phone
         title-page layout when it switches, not the desktop one."""
         page.set_viewport_size({"width": 375, "height": 812})
-        token = TimestampSigner().sign(f"{staff_user.pk}:isbn")
-        page.goto(f"{live_server.url}/ingest/phone-auth/{token}/")
+        page.goto(live_server.url + phone_path(staff_user, "isbn"))
         page.wait_for_url("**/ingest/scan/", timeout=5000)
 
         page.click('#ingest-mode-nav a:text-is("Title page")')

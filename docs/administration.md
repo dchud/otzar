@@ -6,7 +6,8 @@ System administration reference for the otzar catalog application.
 
 All configuration is via environment variables, loaded from a `.env` file or
 set in the environment of the running process. See `.env.example` for a
-template.
+template. A setting left empty takes its default, except `DEBUG`, where empty
+means false.
 
 ### Django core
 
@@ -26,6 +27,7 @@ template.
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | For title page scanning | (none) | Anthropic API key. Required only if using title page photograph/OCR ingest. Not needed for ISBN scan or manual entry. |
 | `CLAUDE_MODEL` | No | `claude-sonnet-5-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
+| `OCR_DAILY_CALL_CAP` | No | `500` | Title pages that can be read in a day, across all users. The day ends at midnight in `TIME_ZONE`. |
 
 ### Media storage on S3
 
@@ -93,7 +95,9 @@ ways:
 
 **Via Django admin** (preferred for ongoing use): Log in at `/admin/`, go to
 Users, and add a new user. Staff status is not required for cataloging; any
-authenticated user can access ingest features.
+authenticated user can access ingest features. Staff status opens the admin and
+allows records to be deleted, but not on a phone signed in with the QR code,
+where every account has only a cataloger's access.
 
 **Via command line** (initial setup). On the deployed site, from the
 owner's machine:
@@ -138,9 +142,20 @@ The lockout period is `AXES_COOLOFF_TIME` in `otzar/settings.py`; the lockout
 page, `templates/registration/lockout.html`, states it too.
 
 With `SITE_PASSWORD` set, both login pages sit behind the site password gate,
-so only someone who holds the shared password can reach them. The gate's check
-writes nothing to the database, and a wrong guess there costs no password hash
-and no lockout record.
+so only someone who holds the shared password can reach them.
+
+Ten wrong site passwords from one address block that address at the gate for an
+hour after the last one. Logged-in users at that address are not affected, and
+the right password clears the count. The count is in the cache, not the
+database. To clear it, and everything else cached, before the hour is up:
+
+```bash
+uv run python manage.py shell -c \
+  "from django.core.cache import cache; cache.clear()"
+```
+
+The limits are `MAX_WRONG_PASSWORDS` and `WRONG_PASSWORD_WAIT` in
+`otzar/middleware.py`.
 
 ### Setting or clearing the site-wide password
 
@@ -161,9 +176,22 @@ in the visitor's session; logging out keeps it, so the gate does not reappear
 after logout. Logged-in users pass the gate without it.
 
 Three paths are exempt: `/health/` for the uptime check, `/robots.txt`, and
-`/ingest/phone-auth/`, the URL in the QR code a phone scans. That URL carries
-a signed token, valid for an hour, that logs the phone in as the user who
-generated the code; every other ingest page requires a login.
+`/ingest/phone-auth/`, the URL in the QR code a phone scans. Every other ingest
+page requires a login.
+
+### Phones signed in with the QR code
+
+The code on the scanning pages holds a link that signs a phone in as the user
+who is showing it. A link works once, within five minutes, and only while that
+user stays logged in on the computer: logging out, or changing the password,
+cancels it. The page draws a new code every two minutes.
+
+The phone is signed in for 12 hours. During that time it can add and edit
+records, but it cannot open the admin, delete records or show a code for
+another phone, whatever the account can do elsewhere. Logging in on the phone
+with a username and password removes these limits. To end a phone's session
+sooner, log out on the phone, or change the account's password, which also logs
+out the account's other sessions.
 
 **Rotating the password.** Change `SITE_PASSWORD` and restart. Sessions that
 passed the old password keep their access until the session expires
@@ -284,13 +312,14 @@ the Litestream replica. See [Backup and restore](#backup-and-restore).
 
 ```bash
 uv run python manage.py snapshot_db [--replica-timeout SECONDS]
-    [--restore-timeout SECONDS]
+    [--restore-timeout SECONDS] [--no-ping]
 ```
 
 | Option | Default | Description |
 |---|---|---|
 | `--replica-timeout` | 60 | Seconds to wait for Litestream to upload a write the command makes. |
 | `--restore-timeout` | 300 | Seconds to allow the test restore. |
+| `--no-ping` | off | Do not request `BACKUP_PING_URL`. For a run that is not the scheduled one, whose ping would hide that the schedule had stopped. |
 
 Exits non-zero when the snapshot, the replica check or the success ping
 fails.
@@ -379,7 +408,7 @@ uploads it:
 Dates in keys are UTC. The retention periods are the bucket's lifecycle rules,
 not the command's. The host's scheduler runs the command daily, as
 `docker compose exec app python manage.py snapshot_db`, and a deploy runs it
-before replacing the image.
+with `--no-ping` before replacing the image.
 
 The same command tests the replica: it writes one row to the database, waits
 for Litestream to upload a new object under the replica path, then restores
@@ -528,7 +557,9 @@ to skip.
 ### Database locked errors
 
 SQLite is configured with WAL mode and a 5-second busy timeout
-(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`). Under normal use (2-3
+(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`). A transaction takes the
+write lock when it starts (`transaction_mode` in `otzar/settings.py`), so two
+that overlap wait for each other instead of failing. Under normal use (2-3
 concurrent catalogers), this is sufficient.
 
 If "database is locked" errors appear:
@@ -550,11 +581,17 @@ If `migrate` fails:
 
 ### API key issues (Anthropic)
 
-If title page OCR fails with authentication errors:
+When a title page cannot be read for a reason that has nothing to do with the
+photograph, the page says so:
 
-- Verify `ANTHROPIC_API_KEY` is set in the environment the app runs in.
-- Ensure the key has not been revoked or expired in the Anthropic dashboard.
-- Check that `CLAUDE_MODEL` is set to a valid model name.
+- **"Title pages cannot be read..."**: the API refused the key, the account or
+  the model. Verify `ANTHROPIC_API_KEY` is set in the environment the app runs
+  in, that the key has not been revoked, that the account has credit, and that
+  `CLAUDE_MODEL` is a valid model name.
+- **"The reading service did not answer..."**: the API was busy, could not be
+  reached, or took more than 80 seconds. The app does not try again by itself.
+
+The log has the API's own message, after "The Anthropic API gave no answer".
 
 ISBN barcode scanning and manual entry do not require an API key.
 

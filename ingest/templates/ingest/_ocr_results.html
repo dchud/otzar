@@ -2,8 +2,8 @@
   {% if ocr_failed %}
   <div class="notice notice-danger"
        role="alert">
-    This re-run did not produce a new reading. Showing the previous
-    extraction below.
+    {% if problem %}{{ problem }}{% else %}This re-run did not produce a new reading.{% endif %}
+    Showing the previous extraction below.
   </div>
   {% endif %}
   <div class="flex items-start justify-between gap-4 flex-wrap">

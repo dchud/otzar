@@ -32,7 +32,9 @@ if not DEBUG and SECRET_KEY == _DEV_SECRET_KEY:
 
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    for h in (os.environ.get("ALLOWED_HOSTS") or "localhost,127.0.0.1").split(
+        ","
+    )
     if h.strip()
 ]
 
@@ -43,7 +45,7 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "otzar.apps.OtzarAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -120,7 +122,7 @@ WSGI_APPLICATION = "otzar.wsgi.application"
 # Root for persistent data: the SQLite database, the file-based cache
 # and uploaded media all live under it. Point it at storage that
 # outlives the process; defaults to the project directory.
-DATA_DIR = Path(os.environ.get("DATA_DIR", str(BASE_DIR))).resolve()
+DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR).resolve()
 
 CACHES = {
     "default": {
@@ -135,6 +137,12 @@ DATABASES = {
         "NAME": DATA_DIR / "db.sqlite3",
         "OPTIONS": {
             "init_command": "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;",
+            # Take the write lock when a transaction starts, where it
+            # waits its turn for up to busy_timeout. SQLite's default is
+            # to take it at the first write, and a transaction that has
+            # read by then fails at once, without waiting, if another
+            # connection has written since.
+            "transaction_mode": "IMMEDIATE",
         },
     }
 }

@@ -178,7 +178,7 @@ class SRUClient:
     def _get_delay(self) -> float:
         if self.request_delay is not None:
             return self.request_delay
-        return float(os.environ.get("SRU_REQUEST_DELAY", "3"))
+        return float(os.environ.get("SRU_REQUEST_DELAY") or "3")
 
     def search(
         self,
@@ -250,25 +250,25 @@ class SRUClient:
 
 
 def _nli_client() -> SRUClient:
-    base = os.environ.get(
-        "SRU_NLI_URL",
-        "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST",
+    base = (
+        os.environ.get("SRU_NLI_URL")
+        or "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST"
     )
     return SRUClient(base_url=base, version="1.2")
 
 
 def _lc_client() -> SRUClient:
-    base = os.environ.get("SRU_LC_URL", "http://lx2.loc.gov:210/LCDB")
+    base = os.environ.get("SRU_LC_URL") or "http://lx2.loc.gov:210/LCDB"
     return SRUClient(base_url=base, version="1.1")
 
 
 def _dnb_client() -> SRUClient:
-    base = os.environ.get("SRU_DNB_URL", "https://services.dnb.de/sru/dnb")
+    base = os.environ.get("SRU_DNB_URL") or "https://services.dnb.de/sru/dnb"
     return SRUClient(base_url=base, version="1.1")
 
 
 def _viaf_client() -> SRUClient:
-    base = os.environ.get("SRU_VIAF_URL", "https://viaf.org/viaf/search")
+    base = os.environ.get("SRU_VIAF_URL") or "https://viaf.org/viaf/search"
     return SRUClient(base_url=base, version="1.1")
 
 

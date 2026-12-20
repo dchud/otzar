@@ -10,7 +10,6 @@ from unittest.mock import patch
 import pytest
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.core.signing import TimestampSigner
 from playwright.sync_api import expect
 
 from catalog.models import Record
@@ -18,6 +17,7 @@ from ingest.models import APIUsageLog, ScanResult
 from ingest.ocr import OCR_FIELDS
 from sources.cascade import CascadeResult
 from tests.e2e.conftest import login
+from tests.phones import phone_path
 
 FIXTURE_IMAGE = os.path.join(
     os.path.dirname(__file__), "..", "fixtures", "title_pages", "blank.jpg"
@@ -76,11 +76,6 @@ WIDE_CANDIDATES = [
     },
 ]
 WIDE_CANDIDATES = WIDE_CANDIDATES * 4
-
-
-def _phone_token(user):
-    """Sign a title-target QR token for the given user."""
-    return TimestampSigner().sign(f"{user.pk}:title")
 
 
 # Upper bound on how long a held-open vision call waits to be released.
@@ -199,9 +194,7 @@ class TestTitlePageHandoff:
         self, page, live_server, staff_user
     ):
         """Scanning a title-target QR drops the phone on the capture page."""
-        page.goto(
-            f"{live_server.url}/ingest/phone-auth/{_phone_token(staff_user)}/"
-        )
+        page.goto(live_server.url + phone_path(staff_user, "title"))
         page.wait_for_url("**/ingest/scan-title/", timeout=5000)
 
         expect(page.locator("h1")).to_contain_text("Title page capture")
@@ -254,9 +247,7 @@ class TestTitlePageHandoff:
         # Phone context — authenticates via QR token.
         phone = browser.new_context()
         phone_page = phone.new_page()
-        phone_page.goto(
-            f"{live_server.url}/ingest/phone-auth/{_phone_token(staff_user)}/"
-        )
+        phone_page.goto(live_server.url + phone_path(staff_user, "title"))
         phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
 
         # Phone uploads the fixture image.
@@ -596,6 +587,25 @@ class TestTitlePageHandoff:
         expect(page.locator("img[alt='Uploaded title page']")).to_have_count(1)
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_have_count(1)
 
+    def test_a_site_without_a_key_does_not_blame_the_photo(
+        self, page, live_server, staff_user, monkeypatch
+    ):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+        scan = ScanResult.objects.create(
+            scan_type="ocr", status="awaiting_ocr", scanned_by=staff_user
+        )
+        with open(FIXTURE_IMAGE, "rb") as fh:
+            scan.image.save("blank.jpg", ContentFile(fh.read()))
+
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+        page.get_by_role("button", name="Run OCR").click()
+
+        expect(page.get_by_text("Title pages cannot be read")).to_be_visible(
+            timeout=10000
+        )
+        expect(page.get_by_text("sharper")).to_have_count(0)
+
     @patch("ingest.views.extract_metadata_from_image")
     def test_a_reading_with_no_fields_offers_a_retry_not_a_blank_form(
         self, mock_ocr, page, live_server, staff_user
@@ -669,16 +679,38 @@ class TestTitlePageHandoff:
             f"retake reused the discarded photo's URL: {second_src}"
         )
 
-    def test_undecodable_jpeg_is_reported_and_still_uploads(
+    def test_a_jpeg_the_browser_cannot_decode_still_uploads(
         self, page, live_server, staff_user
     ):
-        """A JPEG the browser cannot decode says so and uploads unresized.
-
-        The client-side resize saves bandwidth; it is not a condition of
-        uploading. A browser that fails to decode the file cannot resize
-        it, cannot preview it, and used to leave the page unchanged with
-        the reason in the console.
+        """The client-side resize saves bandwidth; it is not a condition
+        of uploading. A browser that fails to decode the file cannot
+        resize or preview it, and says so.
         """
+        page.add_init_script(
+            "window.createImageBitmap = () => Promise.reject(new Error('no'))"
+        )
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+
+        page.set_input_files("#image-input", FIXTURE_IMAGE)
+        expect(page.get_by_role("alert")).to_contain_text(
+            "could not read the image"
+        )
+        expect(page.locator("#preview-container")).to_be_hidden()
+
+        page.get_by_role("button", name="Upload").click()
+        expect(page.locator("[id^='title-page-card-']")).to_be_visible(
+            timeout=5000
+        )
+
+        scan = ScanResult.objects.get(scan_type="ocr")
+        assert scan.image.name.endswith(".jpg"), scan.image.name
+
+    def test_a_file_that_is_no_photograph_is_refused_with_a_reason(
+        self, page, live_server, staff_user
+    ):
+        """The browser cannot tell a damaged JPEG from one it does not
+        support, so it sends either, and the server looks inside."""
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
@@ -688,24 +720,17 @@ class TestTitlePageHandoff:
                 {
                     "name": "title-page.jpg",
                     "mimeType": "image/jpeg",
-                    "buffer": b"not decodable as an image",
+                    "buffer": b"not a photograph",
                 }
             ],
         )
+        page.get_by_role("button", name="Upload").click()
 
-        error = page.locator("#capture-error")
-        expect(error).to_be_visible(timeout=5000)
-        expect(error).to_contain_text("could not read the image")
-        expect(page.locator("#preview-container")).to_be_hidden()
-        expect(page.locator("#upload-btn")).to_be_enabled()
-
-        page.click("#upload-btn")
-        expect(page.locator("[id^='title-page-card-']")).to_be_visible(
-            timeout=5000
+        expect(page.get_by_role("alert")).to_contain_text(
+            "not a JPEG photograph"
         )
-
-        scan = ScanResult.objects.get(scan_type="ocr")
-        assert scan.image.name.endswith(".jpg"), scan.image.name
+        expect(page.get_by_role("button", name="Upload")).to_be_disabled()
+        assert not ScanResult.objects.exists()
 
     def test_undecodable_non_jpeg_is_refused_with_a_reason(
         self, page, live_server, staff_user
@@ -892,9 +917,7 @@ class TestSharedOCRProgress:
 
         phone = browser.new_context()
         phone_page = phone.new_page()
-        phone_page.goto(
-            f"{live_server.url}/ingest/phone-auth/{_phone_token(staff_user)}/"
-        )
+        phone_page.goto(live_server.url + phone_path(staff_user, "title"))
         phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
         expect(
             phone_page.locator(f"#title-page-card-{scan.pk}")
@@ -1010,9 +1033,7 @@ class TestConcurrentDeviceFeedback:
 
         phone = browser.new_context()
         phone_page = phone.new_page()
-        phone_page.goto(
-            f"{live_server.url}/ingest/phone-auth/{_phone_token(staff_user)}/"
-        )
+        phone_page.goto(live_server.url + phone_path(staff_user, "title"))
         phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
         expect(
             phone_page.locator(f"#title-page-card-{scan.pk}")

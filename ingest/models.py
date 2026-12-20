@@ -1,12 +1,16 @@
 import os
+import secrets
 from datetime import timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import ClassVar
 from uuid import uuid4
 
 from django.conf import settings
-from django.db import models
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
+from django.db import models, transaction
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.utils.text import get_text_list
 
 from catalog.models import Record
@@ -153,11 +157,12 @@ class ScanResult(models.Model):
 class APIUsageLog(models.Model):
     """Log of API calls for cost monitoring.
 
-    One row per call that actually reached the provider and got a
-    response back. A call that never got that far -- a missing API key,
-    a network error, a rejected request -- spent nothing and is not
-    logged; there is no cost to monitor and nothing to count against
-    the daily cap.
+    One row per call that was, or may have been, charged for. The row is
+    written before the call, so that the daily cap counts calls under
+    way, and filled in when the answer arrives. A call that was refused
+    or never got through spent nothing, and its row is removed. One the
+    app stopped waiting for may have been answered and charged all the
+    same: its row stays, with no model and no tokens.
     """
 
     api = models.CharField(max_length=50)
@@ -190,9 +195,7 @@ class APIUsageLog(models.Model):
         ``monkeypatch.setenv``.
         """
         return int(
-            os.environ.get(
-                "OCR_DAILY_CALL_CAP", str(DEFAULT_DAILY_OCR_CALL_CAP)
-            )
+            os.environ.get("OCR_DAILY_CALL_CAP") or DEFAULT_DAILY_OCR_CALL_CAP
         )
 
     @classmethod
@@ -209,3 +212,95 @@ class APIUsageLog(models.Model):
             hour=0, minute=0, second=0, microsecond=0
         )
         return cls.objects.filter(api="ocr", created_at__gte=since).count()
+
+    @classmethod
+    def reserve(cls, user):
+        """Count an OCR call about to be made. None when today's are used up.
+
+        The transaction holds the write lock from its start, so of two
+        requests for the day's last call, the second counts the first.
+        """
+        with transaction.atomic():
+            if cls.calls_today() >= cls.daily_cap():
+                return None
+            return cls.objects.create(api="ocr", user=user)
+
+    def record_usage(self, usage, produced_reading):
+        """Fill in what the call cost, as ``ingest.ocr`` reports it."""
+        self.model = usage["model"]
+        self.input_tokens = usage["input_tokens"]
+        self.output_tokens = usage["output_tokens"]
+        self.produced_reading = produced_reading
+        self.save()
+
+
+def _new_token():
+    return secrets.token_urlsafe(32)
+
+
+class PhoneLink(models.Model):
+    """A link that signs a phone in as the person showing it.
+
+    It works once, for a few minutes, and only while the session that
+    made it is signed in: logging out on the computer, or changing the
+    password, cancels it.
+    """
+
+    LIFETIME = timedelta(minutes=5)
+
+    token = models.CharField(max_length=64, unique=True, default=_new_token)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="phone_links",
+    )
+    target = models.CharField(max_length=10)
+    session_key = models.CharField(max_length=40)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Phone link for {self.user} ({self.created_at:%Y-%m-%d %H:%M})"
+
+    @classmethod
+    def make(cls, request, target):
+        """A new link for whoever made *request*, clearing away old ones."""
+        cls.objects.filter(
+            created_at__lte=timezone.now() - cls.LIFETIME
+        ).delete()
+        return cls.objects.create(
+            user=request.user,
+            target=target,
+            session_key=request.session.session_key,
+        )
+
+    @classmethod
+    def take(cls, token):
+        """Use up the link with *token*. None when it does not work.
+
+        Deleting the row is what uses it up, so of two devices opening
+        one link, the database lets only the first in.
+        """
+        link = (
+            cls.objects.select_related("user")
+            .filter(token=token, created_at__gt=timezone.now() - cls.LIFETIME)
+            .first()
+        )
+        if link is None:
+            return None
+        taken, _ = cls.objects.filter(pk=link.pk).delete()
+        return link if taken and link._is_still_good() else None
+
+    def _is_still_good(self):
+        """The session that made the link is signed in, as its user, with
+        the password they have now."""
+        session = import_module(settings.SESSION_ENGINE).SessionStore(
+            self.session_key
+        )
+        return (
+            self.user.is_active
+            and session.get(SESSION_KEY) == str(self.user_id)
+            and constant_time_compare(
+                session.get(HASH_SESSION_KEY, ""),
+                self.user.get_session_auth_hash(),
+            )
+        )

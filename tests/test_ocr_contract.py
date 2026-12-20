@@ -24,6 +24,7 @@ import pytest
 from ingest.ocr import (
     OCR_FIELDS,
     OCR_RESPONSE_SCHEMA,
+    OCRUnavailable,
     extract_metadata_from_image,
 )
 
@@ -35,9 +36,10 @@ SAMPLE = {field: None for field in OCR_FIELDS} | {
 
 def _reply(body, status=200):
     """Build a transport returning one canned Messages API response."""
-    seen = {}
+    seen = {"calls": 0}
 
     def handler(request):
+        seen["calls"] += 1
         seen["body"] = json.loads(request.content)
         return httpx2.Response(status, json=body)
 
@@ -143,18 +145,51 @@ def test_refusal_is_not_treated_as_a_reading(vision):
     assert usage is not None
 
 
-def test_api_error_is_caught_by_the_declared_exception(vision):
-    """anthropic.APIError must still parent the concrete error types."""
-    transport, _ = _reply(
-        {
-            "type": "error",
-            "error": {"type": "rate_limit_error", "message": "slow down"},
-        },
-        status=429,
+@pytest.mark.parametrize(
+    "status,kind,says",
+    [
+        (401, "authentication_error", "access to the reading service"),
+        (402, "billing_error", "access to the reading service"),
+        (403, "permission_error", "access to the reading service"),
+        (404, "not_found_error", "access to the reading service"),
+        (400, "invalid_request_error", "Try another photograph"),
+        (429, "rate_limit_error", "did not answer"),
+        (500, "api_error", "did not answer"),
+        (529, "overloaded_error", "did not answer"),
+    ],
+)
+def test_each_error_says_what_to_do(vision, status, kind, says):
+    """The SDK's error types must keep carrying the HTTP status."""
+    transport, seen = _reply(
+        {"type": "error", "error": {"type": kind, "message": "no"}},
+        status=status,
     )
     vision(transport)
 
-    metadata, usage = extract_metadata_from_image(b"jpeg bytes")
-    assert metadata is None
-    # No response was received, so there is nothing to log.
-    assert usage is None
+    with pytest.raises(OCRUnavailable, match=says) as raised:
+        extract_metadata_from_image(b"jpeg bytes")
+
+    assert raised.value.may_be_charged is False
+    assert seen["calls"] == 1, "a refused call is not tried again"
+
+
+@pytest.mark.parametrize(
+    "error,charged",
+    [(httpx2.ReadTimeout, True), (httpx2.ConnectError, False)],
+)
+def test_only_a_call_left_waiting_may_have_been_charged(
+    vision, error, charged
+):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise error("no answer", request=request)
+
+    vision(httpx2.MockTransport(handler))
+
+    with pytest.raises(OCRUnavailable, match="did not answer") as raised:
+        extract_metadata_from_image(b"jpeg bytes")
+
+    assert raised.value.may_be_charged is charged
+    assert len(calls) == 1

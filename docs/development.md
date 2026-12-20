@@ -127,7 +127,9 @@ pipeline from raw input to catalog records.
 Key files:
 
 - `ingest/ocr.py` -- Title page OCR for metadata extraction
-- `ingest/models.py` -- `ScanResult` and `APIUsageLog` models
+- `ingest/photographs.py` -- checks an uploaded photograph before it is stored
+- `ingest/phone.py` -- the session of a phone signed in with the QR code
+- `ingest/models.py` -- `ScanResult`, `APIUsageLog` and `PhoneLink` models
 - `ingest/urls.py` -- ingest workflow URL routing
 
 ### `otzar` (project package)
@@ -135,6 +137,9 @@ Key files:
 - `otzar/settings.py` -- Django settings, loaded from `.env` via python-dotenv
 - `otzar/urls.py` -- top-level URL configuration
 - `otzar/middleware.py` -- site password middleware
+- `otzar/staff.py` -- who may use the admin and delete records: staff, but not
+  on a phone signed in with the QR code. Use `staff_session_required` for a
+  view and `staff_session` in a template rather than `is_staff`
 
 ## Architecture overview
 
@@ -175,8 +180,8 @@ Data flows through the system in this sequence:
 
 ## Data model
 
-All models live in `catalog/models.py` except `ScanResult` and `APIUsageLog`,
-which are in `ingest/models.py`.
+All models live in `catalog/models.py` except `ScanResult`, `APIUsageLog` and
+`PhoneLink`, which are in `ingest/models.py`.
 
 ### Record
 
@@ -234,7 +239,18 @@ final created Record. Linked to the scanning user.
 
 ### APIUsageLog (ingest app)
 
-Tracks API calls (model, token counts) for cost monitoring.
+One row per API call that was or may have been charged for: user, model, token
+counts, and whether it produced a reading. `reserve()` writes the row before
+the call, so the daily cap counts calls that are under way, and the row is
+deleted if the call was refused or never connected. A row without a model is a
+call that timed out, which may have been charged for.
+
+### PhoneLink (ingest app)
+
+A link that signs a phone in, shown as a QR code. Holds a random token, the
+user, the screen to open, and the session that made it. `take()` deletes the
+row to use the link up, and refuses a link whose session is no longer logged
+in.
 
 ## External source integration
 
@@ -345,8 +361,20 @@ The prompt instructs the model to:
 
 The request carries a JSON schema for the eight fields, so the reply is valid
 JSON with every key present and needs no repair before it is parsed. A reply
-with every field null is a reading of a page nothing could be taken from; the
-extraction returns nothing at all only when the call itself produced no reply.
+with every field null is a reading of a page nothing could be taken from. A
+refusal and a reply cut short return no reading, with the tokens they used.
+
+When the API gives no reply at all, `extract_metadata_from_image` raises
+`OCRUnavailable`, whose message is shown to the user and says whether the
+site's access, the request or the service was at fault. A call is made once,
+without retries, and waits at most `OCR_TIMEOUT`, which must stay shorter than
+the lease `run_ocr` takes on the scan (`OCR_LEASE_TIMEOUT`): after that,
+another device may start a call of its own.
+
+`ingest/photographs.py` decodes an upload before it is stored. It accepts a
+JPEG within the API's limits (7.5 MB, 8000 pixels on a side) and names the
+stored file itself, since S3 serves a file as the type its name had when it was
+stored.
 
 The model is configurable via `CLAUDE_MODEL` (default: `claude-sonnet-5-5`).
 

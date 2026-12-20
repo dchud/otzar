@@ -30,9 +30,9 @@ typing as possible. There are three ways in:
 - **Type it in.** A form for records the catalogs do not have.
 
 A phone can act as the camera for either scanning path. Scanning a QR
-code on the desktop page signs the phone in to the same session; photos
-taken there appear on the desktop for review, and either device can
-trigger the lookup or discard the image.
+code on the desktop page signs the phone in to the same account for 12
+hours; photos taken there appear on the desktop for review, and either
+device can trigger the lookup or discard the image.
 
 Confirmed records keep the original MARC they came from, so nothing the
 catalog sent is lost even where local fields are corrected.

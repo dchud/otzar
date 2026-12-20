@@ -1,10 +1,10 @@
-from django.contrib.admin.views.decorators import staff_member_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from catalog import record_page, results
 from catalog.models import Record
 from catalog.search import remove_from_index
+from otzar.staff import staff_session_required
 
 
 def record_detail(request, record_id, slug=None):
@@ -52,7 +52,7 @@ def record_detail(request, record_id, slug=None):
     return render(request, "catalog/record_detail.html", context)
 
 
-@staff_member_required
+@staff_session_required
 def delete_record(request, record_id):
     """Delete a record (staff only, POST required)."""
     record = get_object_or_404(Record, record_id=record_id)

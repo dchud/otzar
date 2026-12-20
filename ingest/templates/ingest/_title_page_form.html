@@ -134,14 +134,25 @@
   });
 
   // Reset the form once the upload is complete so the user can take
-  // another photo immediately (especially useful on phone).
+  // another photo immediately (especially useful on phone). A refused
+  // photo is cleared too, and the reason stays on screen.
   form.addEventListener("htmx:afterRequest", function (e) {
-    if (!e.detail.successful) return;
+    const status = e.detail.xhr.status;
+    if (!e.detail.successful && status !== 422 && status !== 413) {
+      showError("The photo was not uploaded. Try again.");
+      return;
+    }
     input.value = "";
     preview.src = "";
     previewContainer.classList.add("hidden");
     uploadBtn.disabled = true;
-    clearError();
+    if (status === 422) {
+      showError(e.detail.xhr.responseText);
+    } else if (status === 413) {
+      showError("This photograph is too large to upload.");
+    } else {
+      clearError();
+    }
   });
 })();
 </script>

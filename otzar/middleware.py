@@ -1,13 +1,21 @@
 import hmac
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.utils.http import escape_leading_slashes
 
+from otzar.client_ip import client_ip
+
 # The session key that records a passed gate. The logout view carries
 # it over to the session that replaces the one it ends.
 SITE_PASSWORD_OK = "site_password_ok"
+
+# How many wrong site passwords one address may enter, and how long it
+# then waits. The count starts again that long after the last one.
+MAX_WRONG_PASSWORDS = 10
+WRONG_PASSWORD_WAIT = 60 * 60  # seconds
 
 
 class RobotsTagMiddleware:
@@ -37,8 +45,13 @@ class SitePasswordMiddleware:
     password hash and the lockout bookkeeping that a login attempt
     costs. Authenticated users pass without it.
 
+    Wrong passwords are counted for each address in the cache, and past
+    ``MAX_WRONG_PASSWORDS`` the address is refused without looking at
+    what it sends. Guesses sent at the same moment can be counted as
+    one, which lets a few more through and no more than that.
+
     Exempt paths are the health check, robots.txt, and the phone
-    handoff URL, whose signed token authenticates the phone itself.
+    handoff URL, whose link signs the phone in by itself.
     """
 
     EXEMPT_PATHS = ("/health/", "/robots.txt", "/ingest/phone-auth/")
@@ -60,10 +73,20 @@ class SitePasswordMiddleware:
         if request.session.get(SITE_PASSWORD_OK):
             return self.get_response(request)
 
-        if request.method == "POST" and hmac.compare_digest(
-            request.POST.get("site_password", "").encode(),
-            password.encode(),
-        ):
+        tries_key = f"site-password-tries:{client_ip(request)}"
+        tries = cache.get(tries_key, 0)
+        if tries >= MAX_WRONG_PASSWORDS:
+            return self._page(
+                "<p>Too many wrong passwords have been entered from this "
+                "address. Try again in an hour.</p>\n",
+                status=429,
+            )
+
+        guess = ""
+        if request.method == "POST":
+            guess = request.POST.get("site_password", "")
+        if hmac.compare_digest(guess.encode(), password.encode()):
+            cache.delete(tries_key)
             request.session[SITE_PASSWORD_OK] = True
             # The POST was meant for the gate, not for the view
             # underneath, so load that view afresh with a GET. A path
@@ -74,7 +97,24 @@ class SitePasswordMiddleware:
             response.status_code = 303
             return response
 
-        csrf_token = get_token(request)
+        problem = ""
+        if guess:
+            cache.set(tries_key, tries + 1, WRONG_PASSWORD_WAIT)
+            problem = '<p role="alert">That password is not right.</p>\n'
+        return self._page(
+            '<form method="post">\n'
+            "<p>This site requires a password.</p>\n"
+            f"{problem}"
+            '<input type="hidden" name="csrfmiddlewaretoken" '
+            f'value="{get_token(request)}">\n'
+            '<input type="password" name="site_password" '
+            'placeholder="Password" '
+            'aria-label="Site password" required autofocus>\n'
+            '<button type="submit">Enter</button>\n'
+            "</form>\n"
+        )
+
+    def _page(self, body, status=200):
         return HttpResponse(
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'
@@ -95,14 +135,7 @@ class SitePasswordMiddleware:
             "input{background:#1f2937;color:#f9fafb;border-color:#6b7280}"
             "button{background:#3b82f6;color:#fff}"
             "}</style>\n"
-            "</head>\n<body>\n"
-            '<form method="post">\n'
-            "<p>This site requires a password.</p>\n"
-            f'<input type="hidden" name="csrfmiddlewaretoken" value="{csrf_token}">\n'
-            '<input type="password" name="site_password" placeholder="Password" '
-            'aria-label="Site password" required autofocus>\n'
-            '<button type="submit">Enter</button>\n'
-            "</form>\n</body>\n</html>",
-            status=200,
+            f"</head>\n<body>\n{body}</body>\n</html>",
+            status=status,
             content_type="text/html",
         )

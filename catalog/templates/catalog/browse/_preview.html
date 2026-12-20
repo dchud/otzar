@@ -27,7 +27,7 @@
     <a href="{{ records_url }}" class="btn btn-primary">{% if entry.count == 1 %}Open in the catalog{% else %}Show all {{ entry.count|intcomma }} records{% endif %}</a>
     {% endif %}
     {% if set_url %}<a href="{{ set_url }}" class="btn btn-secondary">Open the series</a>{% endif %}
-    {% if edit_url and user.is_staff %}<a href="{{ edit_url }}" class="btn btn-secondary">Edit the {{ list.one }}</a>{% endif %}
+    {% if edit_url and staff_session %}<a href="{{ edit_url }}" class="btn btn-secondary">Edit the {{ list.one }}</a>{% endif %}
   </div>
 </article>
 {% endif %}

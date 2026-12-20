@@ -93,7 +93,7 @@
                class="absolute end-0 top-full z-40 mt-1 w-56 rounded-panel border border-line bg-surface py-1 shadow-overlay">
             <p class="px-4 py-2 text-xs text-muted">Signed in as <b class="text-ink">{{ user.username }}</b></p>
             <a href="{% url 'password_change' %}" class="menu-item">Change password</a>
-            {% if user.is_staff %}
+            {% if staff_session %}
             <a href="/admin/" class="menu-item">Admin</a>
             {% endif %}
             <form method="post" action="{% url 'logout' %}">

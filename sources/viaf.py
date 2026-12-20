@@ -223,8 +223,8 @@ class VIAFClient:
     def __init__(
         self, base_url: str | None = None, delay: float | None = None
     ):
-        self.base_url = base_url or os.environ.get(
-            "SRU_VIAF_URL", DEFAULT_VIAF_URL
+        self.base_url = (
+            base_url or os.environ.get("SRU_VIAF_URL") or DEFAULT_VIAF_URL
         )
         if delay is not None:
             self.delay = delay

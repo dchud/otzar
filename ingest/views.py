@@ -5,23 +5,22 @@ from datetime import timedelta
 
 import qrcode
 from django.conf import settings
-from django.contrib.auth import login as auth_login
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
-from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db import transaction
 from django.db.models import Q
 from django.http import (
     Http404,
     HttpResponse,
     HttpResponseBadRequest,
+    HttpResponseForbidden,
     JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
 from catalog.isbn import compact, has_check_digit
 from catalog.models import (
@@ -39,6 +38,7 @@ from catalog.utils import (
     filed_under,
     strip_marc_punctuation,
 )
+from ingest import phone
 from ingest.authority import (
     find_author_matches,
     resolve_author,
@@ -52,14 +52,21 @@ from ingest.candidates import (
     isbns,
 )
 from ingest.forms import RecordForm
-from ingest.models import OCR_LEASE_TIMEOUT, APIUsageLog, ScanResult
-from ingest.ocr import extract_metadata_from_image
+from ingest.models import (
+    OCR_LEASE_TIMEOUT,
+    APIUsageLog,
+    PhoneLink,
+    ScanResult,
+)
+from ingest.ocr import OCRUnavailable, extract_metadata_from_image
+from ingest.photographs import PhotographRefused, checked
 from ingest.series_workflow import (
     create_series_volumes,
     detect_series_from_marc,
     link_record_to_series,
 )
 from ingest.suggestions import KINDS, suggest
+from otzar.staff import is_phone_session
 from sources.cascade import isbn_lookup, search_lc, search_nli
 from sources.covers import fetch_cover
 from sources.marc import coded_year, stored_control_field
@@ -194,6 +201,16 @@ def _take_ocr_lease(scan):
         .update(ocr_started_at=now, updated_at=now)
     )
     return rows == 1
+
+
+def _record_usage(call, usage, produced_reading):
+    """Write down what a call cost. The call is already counted, and a
+    failure here must not lose the reading it made, so it is logged
+    rather than raised."""
+    try:
+        call.record_usage(usage, produced_reading)
+    except Exception:
+        logger.exception("Failed to record the usage of call %s", call.pk)
 
 
 def _notice(request, message, status=200):
@@ -458,7 +475,7 @@ def isbn_scan(request):
     return render(
         request,
         "ingest/isbn_scan.html",
-        {"phone_scanner": request.session.get("phone_scanner", False)},
+        {"phone_scanner": is_phone_session(request)},
     )
 
 
@@ -513,7 +530,7 @@ def isbn_lookup_view(request):
     )
 
     # Phone scanner mode: return a brief confirmation instead of candidates.
-    if request.session.get("phone_scanner"):
+    if is_phone_session(request):
         count = len(candidates)
         return render(
             request,
@@ -563,7 +580,7 @@ def title_page_scan(request):
     all -- to a phone that authenticated for barcodes and then switched
     to the title-page route.
     """
-    phone_mode = request.session.get("phone_scanner", False)
+    phone_mode = is_phone_session(request)
     return render(
         request,
         "ingest/title_page_scan.html",
@@ -580,7 +597,9 @@ def title_page_upload(request):
     - Image upload: saves the photo to ``ScanResult.image`` with
       ``status=awaiting_ocr`` and returns a card partial showing the
       uploaded image. OCR is NOT run here; the user (or a peer device)
-      triggers it via ``run_ocr`` after reviewing the photo.
+      triggers it via ``run_ocr`` after reviewing the photo. A file that
+      is not a usable JPEG is answered with 422 and the reason as plain
+      text, which the form shows beside its button.
     - Cascade search (``action=search``): runs the catalog search using
       the edited metadata fields and returns candidates.
     """
@@ -662,16 +681,20 @@ def title_page_upload(request):
         )
 
     # --- Image upload phase (OCR deferred) ---
-    image_file = request.FILES.get("image")
-    if not image_file:
+    upload = request.FILES.get("image")
+    try:
+        if not upload:
+            raise PhotographRefused("No image uploaded.")
+        photograph = checked(upload)
+    except PhotographRefused as refusal:
         return HttpResponse(
-            '<p class="text-danger text-sm">No image uploaded.</p>'
+            str(refusal), status=422, content_type="text/plain"
         )
 
     ScanResult.objects.create(
         scan_type="ocr",
         status="awaiting_ocr",
-        image=image_file,
+        image=photograph,
         scanned_by=request.user,
     )
 
@@ -702,58 +725,43 @@ def run_ocr(request, scan_id):
     reports the run while it lasts. See ``ScanResult`` on why this is a
     timestamp and not a status.
 
-    The cap is checked before the lease is taken and before the vision
-    call is made — a cap enforced after the call would not stop the
-    call from costing money. It counts every OCR call logged today
-    across every user (see ``APIUsageLog.calls_today``), so a retry
-    loop against one bad photo counts against the same budget as
-    everyone else's cataloging that day.
+    The call is counted against the cap before it is made, so calls
+    under way on other scans are counted too (see
+    ``APIUsageLog.reserve``). The cap covers every OCR call today across
+    every user, so a retry loop against one bad photo counts against the
+    same budget as everyone else's cataloging that day.
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
     if not scan.image or scan.status == "discarded":
         return _notice(request, "Image is no longer available.", status=409)
 
-    cap = APIUsageLog.daily_cap()
-    if APIUsageLog.calls_today() >= cap:
-        # The day ends at the site's midnight, which is not the
-        # reader's when they catalog from another zone; naming the
-        # zone keeps the message true for them too.
-        zone = timezone.get_current_timezone_name()
-        return _notice(
-            request,
-            f"Today's OCR limit of {cap} scans has been reached. "
-            f"Try again after midnight, {zone} time.",
-            status=429,
-        )
-
     if not _take_ocr_lease(scan):
         return _notice(request, "OCR is already running.", status=409)
 
+    metadata, problem = None, None
     try:
         with scan.image.open("rb") as fh:
             image_bytes = fh.read()
+        call = APIUsageLog.reserve(request.user)
+        if call is None:
+            # The day ends at the site's midnight, which is not the
+            # reader's when they catalog from another zone; naming the
+            # zone keeps the message true for them too.
+            zone = timezone.get_current_timezone_name()
+            return _notice(
+                request,
+                f"Today's OCR limit of {APIUsageLog.daily_cap()} scans has "
+                f"been reached. Try again after midnight, {zone} time.",
+                status=429,
+            )
         metadata, usage = extract_metadata_from_image(image_bytes)
+        _record_usage(call, usage, metadata is not None)
+    except OCRUnavailable as error:
+        problem = str(error)
+        if not error.may_be_charged:
+            call.delete()
     finally:
         ScanResult.objects.filter(pk=scan.pk).update(ocr_started_at=None)
-
-    # ``usage`` is set whenever the call reached the API and came back
-    # with a response, which is the only time it cost anything -- so
-    # that is what gets logged, independent of whether the response
-    # produced a usable reading and independent of what happens to the
-    # scan below. A failure here must not cost the user a reading that
-    # already succeeded, so it is caught and logged rather than raised
-    # -- the same shape as the title-page image promotion in
-    # ``_attach_title_page_image``.
-    if usage is not None:
-        try:
-            APIUsageLog.objects.create(
-                api="ocr",
-                user=request.user,
-                produced_reading=metadata is not None,
-                **usage,
-            )
-        except Exception:
-            logger.exception("Failed to record OCR usage for scan %s", scan.pk)
 
     # The row was read before a call that runs 5-9 seconds. A discard
     # from the other device lands in that gap, and writing the result
@@ -786,6 +794,7 @@ def run_ocr(request, scan_id):
                     "metadata": scan.ocr_output,
                     "scan": scan,
                     "ocr_failed": True,
+                    "problem": problem,
                 },
             )
         # Never had a reading to protect. Reset to awaiting state so
@@ -796,7 +805,11 @@ def run_ocr(request, scan_id):
         scan.status = "awaiting_ocr"
         scan.ocr_output = None
         scan.save(update_fields=["status", "ocr_output", "updated_at"])
-        return render(request, "ingest/_ocr_error.html", {"scan": scan})
+        return render(
+            request,
+            "ingest/_ocr_error.html",
+            {"scan": scan, "problem": problem},
+        )
 
     scan.status = "pending"
     scan.ocr_output = metadata
@@ -1083,25 +1096,23 @@ def discard_scan(request, scan_id):
     return _after_scan_action(request)
 
 
-_QR_TARGETS = ("isbn", "title")
-
-
 @login_required
+@never_cache
 def qr_code_view(request):
-    """Generate a QR code PNG linking to the phone scanning interface.
+    """A QR code, as a PNG, that signs a phone in as the current user.
 
-    The QR URL contains a signed token (valid for 1 hour) that allows the
-    phone browser to authenticate as the current user.
-
-    The optional ``target`` query param ("isbn" or "title", default "isbn")
-    selects which scan workflow the phone lands on after authentication.
+    Each one drawn holds a new link: see ``PhoneLink`` for how long it
+    works. The optional ``target`` query param ("isbn" or "title",
+    default "isbn") selects the scan page the phone lands on. A phone
+    signed in this way cannot show a code for another.
     """
     target = request.GET.get("target", "isbn")
-    if target not in _QR_TARGETS:
+    if target not in phone.TARGETS:
         return HttpResponseBadRequest("Unknown target.")
+    if is_phone_session(request):
+        return HttpResponseForbidden("Show the code on a computer.")
 
-    signer = TimestampSigner()
-    token = signer.sign(f"{request.user.pk}:{target}")
+    link = PhoneLink.make(request, target)
 
     # Build the full URL for the phone auth endpoint.
     # request.is_secure() may be False behind runserver_plus with SSL,
@@ -1110,7 +1121,7 @@ def qr_code_view(request):
     has_https_origin = any(o.startswith("https://") for o in trusted)
     scheme = "https" if request.is_secure() or has_https_origin else "http"
     host = request.get_host()
-    path = f"/ingest/phone-auth/{token}/"
+    path = reverse("phone_scan_auth", args=[link.token])
     url = f"{scheme}://{host}{path}"
 
     # Generate QR code image.
@@ -1122,46 +1133,21 @@ def qr_code_view(request):
     return HttpResponse(buf.getvalue(), content_type="image/png")
 
 
+# GET only: a HEAD request, which some apps send to preview a link, must
+# not use it up.
+@require_GET
+@never_cache
 def phone_scan_auth(request, token):
-    """Validate a signed QR token and log the user in for this session.
-
-    The token payload is ``"<user_pk>:<target>"``. Legacy tokens carrying
-    only the user_pk default to the isbn target so previously-rendered QR
-    codes keep working.
-    """
-    signer = TimestampSigner()
-    try:
-        # Token is valid for 1 hour (3600 seconds).
-        payload = signer.unsign(token, max_age=3600)
-    except SignatureExpired:
-        return HttpResponse(
-            "This QR code has expired. Please generate a new one.", status=403
-        )
-    except BadSignature:
-        return HttpResponse("Invalid QR code.", status=400)
-
-    if ":" in payload:
-        user_pk, target = payload.split(":", 1)
-    else:
-        user_pk, target = payload, "isbn"
-    if target not in _QR_TARGETS:
-        return HttpResponse("Invalid QR code.", status=400)
-
-    try:
-        user = User.objects.get(pk=int(user_pk))
-    except (User.DoesNotExist, ValueError):
-        return HttpResponse("User not found.", status=404)
-
-    # The signed token stands in for the password, so no backend
-    # authenticated this user, and login() has to be told which one
-    # the session belongs to: with django-axes installed there is more
-    # than one to choose from.
-    auth_login(
-        request, user, backend="django.contrib.auth.backends.ModelBackend"
-    )
-    request.session["phone_scanner"] = True
-    request.session["phone_scan_target"] = target
-    return redirect("title_page_scan" if target == "title" else "isbn_scan")
+    """Sign a phone in from the link in a QR code."""
+    link = PhoneLink.take(token)
+    if link is not None:
+        phone.sign_in(request, link)
+    page = phone.page_for(request)
+    if page is None:
+        return render(request, "ingest/phone_link_refused.html", status=410)
+    # A link that no longer works still leads a phone that is signed in
+    # to its page: a browser may open one link twice.
+    return redirect(page)
 
 
 def _parse_int(value):
