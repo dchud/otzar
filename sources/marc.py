@@ -67,6 +67,11 @@ _DESCRIPTION_PUNCTUATION = {"b": " : ", "c": " ; ", "e": " + "}
 _EDITION_PUNCTUATION = {"b": " / "}
 _ELEMENT_END_RE = re.compile(r"\s*[:;,+/\u060c\u061b]?\s*$")
 
+# A mark between a title and what follows it, written at the end of the
+# one or the start of the other: ":" before a subtitle, "=" before the
+# title in another language, ";" or "." before another title.
+_TITLE_SET_OFF_RE = re.compile(r"[:;=/,.]\s*\n|\n\s*[:;=/,.]")
+
 # How a catalog says that it has no place or no publisher to give: in
 # words, as RDA has it, or with the abbreviations of AACR2 and of German,
 # Hebrew and Yiddish cataloging. Each stands for the whole of a subfield,
@@ -211,6 +216,7 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
         if marc_elem is None:
             continue
 
+        _fill_leader(marc_elem)
         marc_xml_str = ET.tostring(marc_elem, encoding="unicode")
         try:
             parsed = mrrc.xml_to_record(marc_xml_str)
@@ -218,10 +224,30 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
         except Exception:
             # One unparseable record in a response should not lose the
             # rest, but a silent skip hides a malformed SRU payload.
-            logger.debug("Skipping record mrrc could not parse", exc_info=True)
+            logger.warning(
+                "Skipping a record mrrc could not parse", exc_info=True
+            )
             continue
 
     return record_count(root) or 0, records
+
+
+def _fill_leader(record: ET.Element) -> None:
+    """Put zeros where the leader of *record* leaves its two lengths
+    blank, as K10plus does.
+
+    They count the bytes of a record in its binary form and mean nothing
+    in XML, where the format allows them to be blank. ``mrrc`` refuses
+    the whole record.
+    """
+    leader = record.find(f"{{{MARC_NS}}}leader")
+    if leader is None or not leader.text:
+        return
+    text = leader.text
+    for start, end in ((0, 5), (12, 17)):
+        if not text[start:end].strip():
+            text = text[:start] + "0" * (end - start) + text[end:]
+    leader.text = text
 
 
 def strip_control_characters(text: str | None) -> str | None:
@@ -564,6 +590,22 @@ def _linked_880(
     return None
 
 
+def _title(field: mrrc.Field) -> str:
+    """The title and subtitle in *field*, as "Title : subtitle".
+
+    Most catalogs write the mark between the two. Where one leaves it to
+    be supplied, as the Deutsche Nationalbibliothek and K10plus do, the
+    two would run together, so it is put in.
+    """
+    title = " ".join(_subfield_values(field, ["a"]))
+    rest = " ".join(_subfield_values(field, ["b"]))
+    if not (title and rest):
+        return title or rest
+    both = _DIRECTION_MARK_RE.sub("", f"{title}\n{rest}")
+    set_off = _TITLE_SET_OFF_RE.search(both)
+    return f"{title} {rest}" if set_off else f"{title} : {rest}"
+
+
 def _title_fields(
     record: mrrc.Record,
 ) -> tuple[list[mrrc.Field], str | None]:
@@ -585,10 +627,10 @@ def _title_fields(
     main = record.get_field("245")
     if main is None:
         return [], None
-    main_title = " ".join(_subfield_values(main, ["a", "b"]))
+    main_title = _title(main)
     linked = _linked_880(record, "245", ["a", "b"])
     if linked is not None:
-        linked_title = " ".join(_subfield_values(linked, ["a", "b"]))
+        linked_title = _title(linked)
         difference = non_latin_letters(linked_title) - non_latin_letters(
             main_title
         )
@@ -601,7 +643,7 @@ def _title_fields(
     if non_latin_letters(main_title):
         for variant in record.get_fields("246"):
             note = " ".join(_subfield_values(variant, ["i"]))
-            title = " ".join(_subfield_values(variant, ["a", "b"]))
+            title = _title(variant)
             if (
                 title
                 and _TRANSLITERATION_NOTE_RE.search(note)
@@ -1146,7 +1188,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
                 return value
         return None
 
-    result["title"] = title_part("a", "b")
+    result["title"] = next(filter(None, map(_title, title_fields)), None)
     result["title_romanized"] = romanized
 
     # The rest of the title statement, in the title's own script where

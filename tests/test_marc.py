@@ -1381,6 +1381,25 @@ class TestRelatedWorks:
         assert parse_record(record)["related_works"] == []
 
 
+class TestTitleAndSubtitle:
+    """One catalog writes the mark between them and another leaves it out."""
+
+    @pytest.mark.parametrize(
+        "statement, title",
+        [
+            ("$aThe agent$ba novel /", "The agent : a novel /"),
+            ("$aThe agent :$ba novel /", "The agent : a novel /"),
+            ("$aThe agent$b: a novel", "The agent : a novel"),
+            ("$aDer Agent =$bThe agent", "Der Agent = The agent"),
+            ("$aSukkah ;$bBetsah", "Sukkah ; Betsah"),
+            ("$aהסוכן :\u200f$bרומן", "הסוכן :\u200f רומן"),
+            ("$aThe agent", "The agent"),
+        ],
+    )
+    def test_a_mark_is_put_in_only_where_there_is_none(self, statement, title):
+        assert parse_record(marc_record(("245", statement)))["title"] == title
+
+
 class TestVariantTitles:
     """246, where NLI carries the other script.
 
