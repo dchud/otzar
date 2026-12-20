@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load bidi relators %}
+{% load bidi %}
 {% load language_names %}
 
 {% block title %}Confirm record — otzar{% endblock %}
@@ -24,13 +24,10 @@
       {% endif %}
     </div>
 
-    {% if candidate.author %}
+    {% if candidate.authors %}
     <div>
-      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Author{{ candidate.additional_authors|length|yesno:",s," }}</h3>
-      <p>{{ candidate.author|bdi }}{% if candidate.author_roles %} <span class="text-muted">({{ candidate.author_roles|role_names|bdi }})</span>{% endif %}</p>
-      {% for added in candidate.additional_authors %}
-      <p class="text-muted">{{ added.name|bdi }}{% if added.roles %} ({{ added.roles|role_names|bdi }}){% endif %}</p>
-      {% endfor %}
+      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Author{{ candidate.authors|pluralize }}</h3>
+      <p>{% include "ingest/_names.html" with names=candidate.authors %}</p>
     </div>
     {% endif %}
 
@@ -47,10 +44,12 @@
         <p>{{ candidate.place|bdi }}</p>
       </div>
       {% endif %}
-      {% if candidate.publisher %}
+      {% if candidate.publishers %}
       <div>
-        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Publisher</h3>
-        <p>{{ candidate.publisher|bdi }}</p>
+        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Publisher{{ candidate.publishers|pluralize }}</h3>
+        {% for publisher in candidate.publishers %}
+        <p>{{ publisher.name|bdi }}</p>
+        {% endfor %}
       </div>
       {% endif %}
       {% if candidate.language %}

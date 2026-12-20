@@ -14,14 +14,15 @@ from playwright.sync_api import expect
 from catalog.models import Record, Series
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
+from tests.candidates import named, published_by
 from tests.e2e.conftest import login
 
 # A publisher's label: nothing in the record names it as a work.
 ARTSCROLL_CANDIDATE = {
     "title": "Bereshit /",
-    "author": "Scherman, Nosson,",
+    "authors": [named("Scherman, Nosson")],
     "date": "2018",
-    "publisher": "Mesorah Publications",
+    "publishers": [published_by("Mesorah Publications", "Brooklyn, N.Y.")],
     "place": "Brooklyn, N.Y.",
     "language": "eng",
     "series_title": "ArtScroll series ;",

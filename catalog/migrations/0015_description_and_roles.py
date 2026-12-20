@@ -42,6 +42,26 @@ def copy_links(apps, schema_editor):
     )
 
 
+def names_with_roles(marc, tag):
+    """Each name in the fields with *tag*, as $a alone, and its roles."""
+    from catalog.relators import read_roles
+    from sources.marc import strip_control_characters
+
+    names = {}
+    for field in marc.get_fields(tag):
+        name = strip_control_characters(
+            next(iter(field.get_subfields("a")), None)
+        )
+        if name:
+            names[name] = [
+                *names.get(name, []),
+                *read_roles(
+                    field.get_subfields("e"), field.get_subfields("4")
+                ),
+            ]
+    return list(names.items())
+
+
 def names_of(author):
     return {author.name, author.name_romanized, *author.variant_names} - {""}
 
@@ -56,11 +76,7 @@ def read_source_marc(apps, schema_editor):
 
     from catalog.relators import OWNERS
     from catalog.utils import description_text, strip_marc_punctuation
-    from sources.marc import (
-        names_with_roles,
-        parse_record,
-        record_from_marcjson,
-    )
+    from sources.marc import parse_record, record_from_marcjson
 
     def stored(name):
         return unicodedata.normalize("NFC", strip_marc_punctuation(name))

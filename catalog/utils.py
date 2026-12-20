@@ -65,7 +65,8 @@ def strip_marc_punctuation(
     Removes:
     - Leading/trailing whitespace and directional marks
     - Trailing ` :`, ` ;`, ` /`, ` =`, `,`
-    - Trailing `.` unless it follows:
+    - Trailing `.` unless one of those came after it, which makes it part
+      of the last word ("Brooklyn, N.Y. :"), or it follows:
       - A single uppercase letter (initial, e.g. "John A.")
       - One of *abbreviations* (Jr., Sr., Inc., etc.)
       - An ellipsis (...)
@@ -81,10 +82,11 @@ def strip_marc_punctuation(
 
     # Strip trailing MARC delimiters (may need multiple passes for edge cases
     # like "value , :" though that's unlikely in practice).
-    text = _trim_end(_TRAILING_DELIMITERS_RE.sub("", text))
+    text, delimiters = _TRAILING_DELIMITERS_RE.subn("", text)
+    text = _trim_end(text)
 
     # Handle trailing period, but preserve when it's meaningful.
-    if text.endswith(".") and not text.endswith("..."):
+    if not delimiters and text.endswith(".") and not text.endswith("..."):
         without_dot = text[:-1]
         last_word = without_dot.rsplit(None, 1)[-1] if without_dot else ""
 

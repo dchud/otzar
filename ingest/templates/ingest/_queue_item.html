@@ -1,4 +1,4 @@
-{% load bidi language_names relators %}
+{% load bidi language_names %}
 <div class="border border-line rounded-panel p-4 space-y-3"
      x-data="{ open: null }"
      id="scan-{{ scan.pk }}">
@@ -102,16 +102,12 @@
                   <dt class="text-muted">Title (romanized)</dt>
                   <dd>{{ item.data.title_romanized|bdi }}</dd>
                   {% endif %}
-                  <dt class="text-muted">Author</dt>
-                  <dd>{{ item.data.author|default:"—"|bdi }}{% if item.data.author_roles %} <span class="text-muted">({{ item.data.author_roles|role_names|bdi }})</span>{% endif %}</dd>
-                  {% if item.data.additional_authors %}
-                  <dt class="text-muted">Also by</dt>
-                  <dd>{% for added in item.data.additional_authors %}{{ added.name|bdi }}{% if added.roles %} <span class="text-muted">({{ added.roles|role_names|bdi }})</span>{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
-                  {% endif %}
+                  <dt class="text-muted">Author{{ item.data.authors|pluralize }}</dt>
+                  <dd>{% if item.data.authors %}{% include "ingest/_names.html" with names=item.data.authors %}{% else %}—{% endif %}</dd>
                   <dt class="text-muted">Date</dt>
                   <dd>{{ item.data.date|default:"—"|bdi }}</dd>
-                  <dt class="text-muted">Publisher</dt>
-                  <dd>{{ item.data.publisher|default:"—"|bdi }}</dd>
+                  <dt class="text-muted">Publisher{{ item.data.publishers|pluralize }}</dt>
+                  <dd>{% for publisher in item.data.publishers %}{% if not forloop.first %}; {% endif %}{{ publisher.name|bdi }}{% empty %}—{% endfor %}</dd>
                   <dt class="text-muted">Place</dt>
                   <dd>{{ item.data.place|default:"—"|bdi }}</dd>
                   <dt class="text-muted">Language</dt>

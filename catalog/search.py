@@ -231,7 +231,10 @@ def _row_values(record):
     for column, attribute in FTS_TEXT_COLUMNS.items():
         row[column] = _clean(getattr(record, attribute))
     row["authors"] = " ".join(
-        _clean(f"{a.name} {a.name_romanized}") for a in record.authors.all()
+        _clean(
+            " ".join([a.name, a.name_romanized, *map(str, a.variant_names)])
+        )
+        for a in record.authors.all()
     )
     row["subjects"] = " ".join(
         _clean(f"{s.heading} {s.heading_romanized}")

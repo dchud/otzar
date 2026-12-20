@@ -13,15 +13,15 @@ from catalog.models import Location, Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS
+from tests.candidates import named, published_by
 from tests.e2e.conftest import login
 
 CANDIDATE = {
     "title": "Biblia Hebraica Stuttgartensia",
     "title_romanized": "Torah, Neviim u-Khetuvim",
-    "author": "Elliger, Karl",
-    "additional_authors": [{"name": "Rudolph, Wilhelm", "roles": []}],
+    "authors": [named("Elliger, Karl"), named("Rudolph, Wilhelm")],
     "date": "1994-2003",
-    "publisher": "Deutsche Bibelgesellschaft",
+    "publishers": [published_by("Deutsche Bibelgesellschaft", "Stuttgart")],
     "place": "Stuttgart",
     "language": "ger",
     "series_title": "Biblia Hebraica",

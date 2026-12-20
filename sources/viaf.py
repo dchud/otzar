@@ -338,10 +338,25 @@ class VIAFClient:
         return result.clusters if result is not None else []
 
 
+def _without_dates(name: str | None) -> str:
+    """A heading less the words that date it: "approximately 1200-1263"."""
+    return " ".join(
+        word
+        for word in (name or "").split()
+        if not any(char.isdigit() for char in word)
+        and _normalize(word) not in _DATE_WORDS
+    ).rstrip(" ,")
+
+
 def _build_author_queries(
     name: str, name_romanized: str | None = None
 ) -> list[str]:
-    """Build a cascade of SRU queries for author name search."""
+    """Build a cascade of SRU queries for author name search.
+
+    Dates are left out of the query. Files differ on them, and ``all``
+    asks for every word; matching takes them into account afterwards.
+    """
+    name, name_romanized = map(_without_dates, (name, name_romanized))
     queries = []
 
     # Strategy 1: exact Hebrew heading

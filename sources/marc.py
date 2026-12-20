@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 import mrrc
 
-from catalog.relators import OWNERS, read_roles, unique
+from catalog.relators import OWNERS, PUBLISHER, read_roles, unique
 from catalog.utils import strip_marc_punctuation
 
 logger = logging.getLogger(__name__)
@@ -105,17 +105,33 @@ _EDITION_NOTES = (
 # ($9), addresses ($u) and authority numbers ($0, $1, $7, $w, $x, $z).
 _NOTE_CONTROL_CODES = frozenset("012567890uwxz")
 
-# Subfields that make up a subject heading: the topical term ($a) and
-# the form ($v), general ($x), chronological ($y) and geographic ($z)
-# subdivisions.
-_HEADING_CODES = frozenset("avxyz")
+# The headings a record is entered under (1XX), and the others it is
+# traced to (7XX): people, organizations and meetings alike.
+_MAIN_NAMES = ("100", "110", "111")
+_ADDED_NAMES = ("700", "710", "711")
+_SUBJECTS = ("600", "610", "611", "630", "650", "651")
 
-# How a subdivided heading reads once assembled, per LCSH display
-# practice: "Jews -- Israel -- History".
-_SUBDIVISION_SEPARATOR = " -- "
+# The parts of each kind of heading, by the last two digits of its tag,
+# and the punctuation that sets each off from what comes before it. A
+# catalog may leave the punctuation to be supplied: the Library of
+# Congress and the National Library of Israel write most of it in, the
+# Deutsche Nationalbibliothek none.
+_PERSON, _BODY, _MEETING = "00", "10", "11"
+_TITLE_PARTS = dict.fromkeys("tnpklfmors", ". ")
+_HEADING_PARTS = {
+    _PERSON: {"a": " ", "b": " ", "c": ", ", "q": " ", "d": ", "},
+    _BODY: {"a": " ", "b": ". "},
+    _MEETING: {"a": " ", "e": ". ", "q": ". "},
+    "30": {"a": " ", "d": ", ", **_TITLE_PARTS},
+    "50": {"a": " ", "b": ". ", "c": ", ", "d": ", "},
+    "51": {"a": " ", "b": ". "},
+}
+# The number, date and place of a meeting, given together in brackets.
+_MEETING_PARTS = "ndc"
 
-# Trailing MARC punctuation, disregarded when comparing two headings.
-_TRAILING_PUNCTUATION_RE = re.compile(r"[\s.,;:/]+$")
+# $v, $x, $y and $z subdivide a subject by form, topic, period and place.
+# They read as LCSH displays them: "Jews -- Israel -- History".
+_SUBDIVISIONS = dict.fromkeys("vxyz", " -- ")
 
 
 # --- Public API ---
@@ -180,7 +196,7 @@ def has_hebrew(text: str | None) -> bool:
     return bool(_HEBREW_RE.search(text))
 
 
-def _non_latin_letters(text: str | None) -> int:
+def non_latin_letters(text: str | None) -> int:
     """How many letters of *text* belong to a script other than Latin."""
     return sum(
         char.isalpha()
@@ -356,10 +372,7 @@ def _related_works(record: mrrc.Record) -> list[dict]:
                 " ".join(_subfield_values(field, ["t"]))
             )
             entry = {"work": work, "source": f"{tag}$t"}
-            name = strip_marc_punctuation(
-                " ".join(_subfield_values(field, ["a"]))
-            )
-            if name:
+            if name := _heading(field, tag, name_only=True):
                 entry["entered_under"] = name
             part = strip_marc_punctuation(
                 " ".join(_subfield_values(field, ["n", "p"]))
@@ -496,18 +509,6 @@ def _linked_880(
     return None
 
 
-def _linked_880_value(
-    record: mrrc.Record,
-    tag: str,
-    subfield_codes: list[str],
-) -> str | None:
-    """Get the alternate-script (880) value linked to *tag*."""
-    f880 = _linked_880(record, tag, subfield_codes)
-    if f880 is None:
-        return None
-    return " ".join(_subfield_values(f880, subfield_codes))
-
-
 def _title_fields(
     record: mrrc.Record,
 ) -> tuple[list[mrrc.Field], str | None]:
@@ -533,7 +534,7 @@ def _title_fields(
     linked = _linked_880(record, "245", ["a", "b"])
     if linked is not None:
         linked_title = " ".join(_subfield_values(linked, ["a", "b"]))
-        difference = _non_latin_letters(linked_title) - _non_latin_letters(
+        difference = non_latin_letters(linked_title) - non_latin_letters(
             main_title
         )
         if difference > 0:
@@ -542,14 +543,14 @@ def _title_fields(
             return [main, linked], linked_title
         return [main, linked], None
 
-    if _non_latin_letters(main_title):
+    if non_latin_letters(main_title):
         for variant in record.get_fields("246"):
             note = " ".join(_subfield_values(variant, ["i"]))
             title = " ".join(_subfield_values(variant, ["a", "b"]))
             if (
                 title
                 and _TRANSLITERATION_NOTE_RE.search(note)
-                and not _non_latin_letters(title)
+                and not non_latin_letters(title)
             ):
                 return [main], title
     return [main], None
@@ -584,12 +585,14 @@ def _isbd(field: mrrc.Field, codes: str, punctuation: dict) -> str:
     return area
 
 
-def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
-    """The record's fields with any of *tags*, in the item's own script.
+def _linked_pairs(
+    record: mrrc.Record, *tags: str
+) -> list[tuple[str, mrrc.Field, mrrc.Field | None]]:
+    """The record's fields with any of *tags*, and the 880 of each.
 
-    Where a field has an 880 giving it again in another script, the one
-    with more letters outside the Latin alphabet stands for both. An 880
-    with no counterpart is a field of its own, and follows the rest.
+    Each is (tag, field, 880): an 880 gives a field over again in another
+    script, and the two share an occurrence number in $6. One with no
+    counterpart is a field of its own, and follows the rest.
     """
     linked, alone = {}, []
     for f880 in record.get_fields("880"):
@@ -597,40 +600,111 @@ def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
         if not link or link[1] not in tags:
             continue
         if link[2] == _NO_COUNTERPART:
-            alone.append(f880)
+            alone.append((link[1], f880, None))
         else:
             linked[link[1], link[2]] = f880
 
-    fields = []
+    pairs = []
     for field in record.fields():
         if field.tag not in tags:
             continue
         link = _LINKAGE_RE.match("".join(field.get_subfields("6")[:1]))
         other = linked.pop((field.tag, link[2]), None) if link else None
-        if other is not None and _non_latin_letters(
-            _subfield_text(other)
-        ) > _non_latin_letters(_subfield_text(field)):
-            field = other
-        fields.append(field)
-    return [*fields, *linked.values(), *alone]
+        pairs.append((field.tag, field, other))
+    unmatched = [(tag, f880, None) for (tag, _), f880 in linked.items()]
+    return [*pairs, *unmatched, *alone]
 
 
-def _publication_statement(record: mrrc.Record) -> str | None:
-    """Place, publisher and date as printed, where the record also
-    romanizes them.
+def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
+    """The record's fields with any of *tags*, in the item's own script.
 
-    ``place``, ``publisher`` and ``date`` hold 260 or 264, which most
-    catalogs romanize; the 880 linked to it has the statement in the
-    item's own script. A record that gives it in one script only has
-    nothing to add here.
+    Where a field has an 880, the one with more letters outside the Latin
+    alphabet stands for both.
     """
-    for f880 in record.get_fields("880"):
-        link = "".join(f880.get_subfields("6")[:1])
-        if link.startswith(("260-", "264-")):
-            statement = _isbd(f880, "abc", _PUBLICATION_PUNCTUATION)
-            if _non_latin_letters(statement):
-                return statement
-    return None
+    return [
+        other
+        if other is not None
+        and non_latin_letters(_subfield_text(other))
+        > non_latin_letters(_subfield_text(field))
+        else field
+        for _, field, other in _linked_pairs(record, *tags)
+    ]
+
+
+def _publication(record: mrrc.Record) -> dict:
+    """Where, by whom and when the book was published.
+
+    All of it is read from one field: the 264 for publication (second
+    indicator 1), or the 260, or failing both a 264 for who produced,
+    distributed or manufactured it. A copyright date (4) comes last.
+
+    Most catalogs romanize that field, and its 880 has the statement as
+    printed, in the item's own script. An 880 linked to nothing can only
+    be the same statement, since a record makes one.
+    """
+
+    def preference(pair):
+        tag, field, _ = pair
+        if field.tag == "880":
+            return 4
+        if tag == "260":
+            return 1
+        return {"1": 0, "4": 3}.get(field.indicator2, 2)
+
+    pairs = sorted(_linked_pairs(record, "260", "264"), key=preference)
+    unlinked = next((f880 for _, f880, _ in pairs if f880.tag == "880"), None)
+    for _, field, linked in pairs:
+        if not any(_subfield_values(field, ["a", "b", "c"])):
+            continue
+        other = linked or unlinked
+        statement, printed = (
+            _isbd(each, "abc", _PUBLICATION_PUNCTUATION) if each else ""
+            for each in (field, other)
+        )
+        return {
+            "publishers": _publishers(field),
+            "place": _isbd(field, "a", _PUBLICATION_PUNCTUATION) or None,
+            # The date as printed, for display. The year a record sorts
+            # and files by is the coded one in 008 (see ``coded_year``),
+            # never this: $c carries Hebrew-calendar years, brackets,
+            # ranges and corrections that no reading of its digits can
+            # be trusted with.
+            "date": " ".join(_subfield_values(field, ["c"])) or None,
+            "publication_statement": (
+                printed
+                if non_latin_letters(printed) > non_latin_letters(statement)
+                else None
+            ),
+        }
+    return {
+        "publishers": [],
+        "place": None,
+        "date": None,
+        "publication_statement": None,
+    }
+
+
+def _publishers(field: mrrc.Field) -> list[dict]:
+    """Each publisher in a publication field, and its place.
+
+    A field can name several, each after the place or places it
+    published from: "New York ; London : Schocken ; Jerusalem : Magnes".
+    One with no place of its own shares the place before it.
+    """
+    publishers: dict[str, str] = {}
+    places: list[str] = []
+    named = False
+    for subfield in field.subfields():
+        value = strip_marc_punctuation(_clean(subfield.value)).rstrip(" ;:")
+        if subfield.code == "a" and value:
+            places = [value] if named else [*places, value]
+            named = False
+        elif subfield.code == "b" and value:
+            publishers.setdefault(value, " ; ".join(places))
+            named = True
+    return [
+        {"name": name, "place": place} for name, place in publishers.items()
+    ]
 
 
 def _edition_notes(record: mrrc.Record) -> list[str]:
@@ -647,82 +721,155 @@ def _edition_notes(record: mrrc.Record) -> list[str]:
     return unique(filter(None, notes))
 
 
-def names_with_roles(
-    record: mrrc.Record, tag: str
-) -> list[tuple[str, list[str]]]:
-    """Each name in the fields with *tag*, and its roles.
+def _clean(value: str | None) -> str:
+    """One subfield's value, as a heading holds it.
 
-    A name given twice is one person, with the roles of both.
+    One name has to be one string, however a catalog encodes it. The
+    marks that steer text direction are dropped, being invisible, and an
+    accent the Deutsche Nationalbibliothek writes as a character of its
+    own is joined to its letter.
     """
-    names: dict[str, list[str]] = {}
-    for field in record.get_fields(tag):
-        name = next(iter(_subfield_values(field, ["a"])), None)
-        if name:
-            names[name] = unique(
-                [
-                    *names.get(name, []),
-                    *read_roles(
-                        field.get_subfields("e"), field.get_subfields("4")
-                    ),
-                ]
-            )
-    return list(names.items())
+    text = _DIRECTION_MARK_RE.sub("", strip_control_characters(value) or "")
+    return unicodedata.normalize("NFC", " ".join(text.split()))
 
 
-def _roles_in_the_book(roles: list[str]) -> list[str]:
-    return [role for role in roles if role not in OWNERS]
+def _add_part(heading: str, mark: str, value: str) -> str:
+    """*heading* with *value* after it, set off by *mark* unless the
+    catalog wrote the punctuation in."""
+    if not heading:
+        return value
+    written = {", ": ",", ". ": ".,;:-"}.get(mark)
+    if written and (value.startswith("(") or heading[-1] in written):
+        mark = " "
+    return f"{heading}{mark}{value}"
 
 
-def _subject_heading(field: mrrc.Field) -> str | None:
-    """Assemble one full subject heading from a 650 field.
+def _add_meeting(heading: str, kind: str, parts: list[tuple[str, str]]) -> str:
+    """*heading* with the number, date and place of a meeting after it:
+    "Vatican Council (2nd : 1962-1965 : Vatican City)".
 
-    A heading is its topical term ($a) followed by whatever
-    subdivisions the cataloger applied, in the order the field carries
-    them.  Everything else in the field describes the heading rather
-    than forming part of it: $2 names the vocabulary, $0 and $1 hold
-    control numbers, $6 and $8 hold linkages.
+    A place alone is not a meeting of an organization. The National
+    Library of Israel keeps codes of its own there.
     """
-    parts = [
-        strip_control_characters(subfield.value).strip()
-        for subfield in field.subfields()
-        if subfield.code in _HEADING_CODES
-    ]
-    parts = [part for part in parts if part]
-    if not parts:
-        return None
-    return _SUBDIVISION_SEPARATOR.join(parts)
+    if kind == _BODY and all(code == "c" for code, _ in parts):
+        return heading
+    values = [value for _, value in parts]
+    if heading.endswith(",") or any("(" in value for value in values):
+        return " ".join([heading, *values])
+    return f"{heading} ({' : '.join(value.rstrip(' :,') for value in values)})"
 
 
-def _heading_key(heading: str) -> str:
-    """Normalized form deciding whether two headings are the same heading.
+def _heading(field: mrrc.Field, tag: str, name_only: bool = False) -> str:
+    """The heading in a 1XX, 6XX or 7XX field, put together from the
+    subfields that make up that kind of heading, in their order.
 
-    Whitespace and the punctuation a cataloger puts at the end of a
-    field vary between vocabularies -- LCSH ends a heading with a
-    period, FAST does not -- and neither difference makes a second
-    heading.
+    Everything else in the field describes the heading rather than
+    forming part of it: the person's role, the vocabulary it is from,
+    control numbers, linkages. With *name_only* a name is read up to the
+    title of a work by it, which the same field can go on to give.
+
+    *tag* is the field's own, or the one an 880 stands for.
     """
-    return _TRAILING_PUNCTUATION_RE.sub("", " ".join(heading.split()))
+    kind = tag[1:]
+    parts = _HEADING_PARTS[kind]
+    has_meeting = kind in (_BODY, _MEETING)
+    is_name = has_meeting or kind == _PERSON
+    heading, meeting, in_title = "", [], False
+
+    for subfield in field.subfields():
+        code, value = subfield.code, _clean(subfield.value)
+        if not value:
+            continue
+        if has_meeting and not in_title and code in _MEETING_PARTS:
+            meeting.append((code, value))
+            continue
+        if is_name and code in "tk":
+            in_title = True
+            if name_only:
+                break
+        if code in _SUBDIVISIONS and not name_only:
+            mark = _SUBDIVISIONS[code]
+        elif code == "g" and kind != _PERSON:
+            mark = " "
+            value = value if value.startswith("(") else f"({value})"
+        elif in_title and code in _TITLE_PARTS:
+            mark = _TITLE_PARTS[code]
+        elif code in parts and not in_title:
+            mark = parts[code]
+        else:
+            continue
+        if meeting:
+            heading = _add_meeting(heading, kind, meeting)
+            meeting = []
+        heading = _add_part(heading, mark, value)
+
+    if meeting:
+        heading = _add_meeting(heading, kind, meeting)
+    return strip_marc_punctuation(heading)
+
+
+def _names(record: mrrc.Record) -> list[dict]:
+    """The people, organizations and meetings a record names, and what
+    each did: the main entry, then the others in the catalog's order.
+
+    ``name`` is in its own script. Where an 880 gives it in two,
+    ``name_romanized`` is the one in Latin letters, whichever field each
+    is in. A name given twice is one person, with the roles of both.
+
+    Three kinds of added name are left out. One whose field has a $5 is
+    about the copy in the library $5 names, as is one listed only for
+    owning it. One listed only as the publisher is among the publishers.
+    """
+    names: list[dict] = []
+    known: dict[str, dict] = {}
+    pairs = _linked_pairs(record, *_MAIN_NAMES, *_ADDED_NAMES)
+    for tag, field, other in sorted(
+        pairs, key=lambda pair: pair[0] in _ADDED_NAMES
+    ):
+        # $e says what a person or body did, except in a meeting's
+        # heading, where it is a committee and the role is in $j.
+        terms = field.get_subfields("j" if tag[1:] == _MEETING else "e")
+        stated = read_roles(terms, field.get_subfields("4"))
+        roles = [role for role in stated if role not in OWNERS]
+        if tag in _ADDED_NAMES and (
+            field.get_subfields("5")
+            or (stated and not set(roles) - {PUBLISHER})
+        ):
+            continue
+
+        name = _heading(field, tag, name_only=True)
+        romanized = _heading(other, tag, name_only=True) if other else ""
+        if non_latin_letters(romanized) > non_latin_letters(name):
+            name, romanized = romanized, name
+        elif not non_latin_letters(name):
+            romanized = ""
+        if not name:
+            continue
+
+        entry = known.get(name) or known.get(romanized)
+        if entry is None:
+            entry = {"name": name, "name_romanized": romanized, "roles": []}
+            names.append(entry)
+        elif romanized and not entry["name_romanized"]:
+            entry.update(name=name, name_romanized=romanized)
+        entry["roles"] = unique([*entry["roles"], *roles])
+        known.update({form: entry for form in (name, romanized) if form})
+    return names
 
 
 def _subject_headings(record: mrrc.Record) -> list[str]:
-    """Return the record's 650 headings, subdivisions kept, duplicates out.
+    """What the record is about: people, bodies, meetings, works, topics
+    and places, each with its subdivisions, in the catalog's order.
 
     A record catalogued in two vocabularies at once carries the same
-    heading twice, once per 650, and only $2 tells them apart.  The
-    first form encountered is the one kept.
+    heading twice, once per field, and only $2 tells them apart. It is
+    given once.
     """
-    headings: list[str] = []
-    seen: set[str] = set()
-    for field in record.get_fields("650"):
-        heading = _subject_heading(field)
-        if heading is None:
-            continue
-        key = _heading_key(heading)
-        if key in seen:
-            continue
-        seen.add(key)
-        headings.append(heading)
-    return headings
+    return unique(
+        heading
+        for field in record.fields()
+        if field.tag in _SUBJECTS and (heading := _heading(field, field.tag))
+    )
 
 
 # How much of a coded year is known. A Date 1 of ``195u`` places the
@@ -787,19 +934,16 @@ def parse_record(marc_record: mrrc.Record) -> dict:
       that part ("Sefer Mishpatim")
     - ``statement_of_responsibility`` -- $c of the title statement,
       transcribed as the cataloger wrote it
-    - ``author`` -- from 100$a
-    - ``author_alternate`` -- from 880 linked to 100, or from 100 itself
-      if the primary author already contains Hebrew
-    - ``author_roles`` -- what that author did, from 100$4 or $e, as
-      MARC relator codes
-    - ``additional_authors`` -- the names in 700, each a dict of its
-      ``name`` and its ``roles``
-    - ``publisher`` -- from 260$b or 264$b
-    - ``place`` -- from 260$a or 264$a
-    - ``date`` -- from 260$c or 264$c, the date as printed
+    - ``authors`` -- the people, organizations and meetings in 1XX and
+      7XX, each a dict of its ``name`` in full, ``name_romanized`` where
+      the record gives both scripts, and ``roles`` as MARC relator codes
+    - ``publishers`` -- from 260 or 264, each a dict of its ``name`` and
+      its ``place``
+    - ``place`` -- the places in that field
+    - ``date`` -- the date in that field, as printed
     - ``publication_statement`` -- place, publisher and date in the
-      item's own script, from the 880 linked to 260 or 264, where those
-      are romanized
+      item's own script, from the 880 linked to that field, where the
+      field romanizes them
     - ``edition`` -- list of 250 statements, in the item's own script
     - ``physical_description`` -- list of 300 statements
     - ``summary`` -- list of 520 summaries
@@ -807,8 +951,8 @@ def parse_record(marc_record: mrrc.Record) -> dict:
       without those about the holding library's copy or its record
     - ``language`` -- from 008 positions 35--37
     - ``isbn`` -- from 020$a
-    - ``subjects`` -- list of 650 headings, each its $a followed by any
-      subdivisions, deduplicated
+    - ``subjects`` -- list of the headings in 600, 610, 611, 630, 650 and
+      651, each with its subdivisions, deduplicated
     - ``series_title`` -- 830$a preferred over 490$a
     - ``series_volume`` -- 830$v preferred over 490$v
     - ``series_title_transcribed``, ``series_volume_transcribed`` -- the
@@ -862,39 +1006,8 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     # which contributor did what, so it is kept whole and unparsed.
     result["statement_of_responsibility"] = title_part("c")
 
-    # --- Author ---
-    author = get_field_value(marc_record, "100", ["a"])
-    result["author"] = author
-
-    alt_author = _linked_880_value(marc_record, "100", ["a"])
-    if alt_author is None and has_hebrew(author):
-        alt_author = author
-    result["author_alternate"] = alt_author
-    result["author_roles"] = _roles_in_the_book(
-        dict(names_with_roles(marc_record, "100")).get(author, [])
-    )
-
-    # --- Publisher / Place / Date ---
-    # Try 260 first, fall back to 264.
-    publisher = get_field_value(marc_record, "260", ["b"])
-    if publisher is None:
-        publisher = get_field_value(marc_record, "264", ["b"])
-    result["publisher"] = publisher
-
-    place = get_field_value(marc_record, "260", ["a"])
-    if place is None:
-        place = get_field_value(marc_record, "264", ["a"])
-    result["place"] = place
-
-    # The date as printed, for display. The year a record sorts and
-    # files by is the coded one in 008 (see ``coded_year``), never this:
-    # $c carries Hebrew-calendar years, brackets, ranges and corrections
-    # that no reading of its digits can be trusted with.
-    date = get_field_value(marc_record, "260", ["c"])
-    if date is None:
-        date = get_field_value(marc_record, "264", ["c"])
-    result["date"] = date
-    result["publication_statement"] = _publication_statement(marc_record)
+    result["authors"] = _names(marc_record)
+    result.update(_publication(marc_record))
 
     # --- Edition, physical description, summary and notes ---
     # Each is a list, one entry to a field, since all of them repeat.
@@ -928,15 +1041,6 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     # ``isbns``.
     result["isbn"] = isbns[0]["value"] if isbns else None
 
-    # --- Additional authors (700 fields) ---
-    # A name listed only for owning the library's copy is left out.
-    result["additional_authors"] = [
-        {"name": name, "roles": _roles_in_the_book(roles)}
-        for name, roles in names_with_roles(marc_record, "700")
-        if not roles or _roles_in_the_book(roles)
-    ]
-
-    # --- Subjects ---
     result["subjects"] = _subject_headings(marc_record)
 
     # --- LCCN (010$a) ---

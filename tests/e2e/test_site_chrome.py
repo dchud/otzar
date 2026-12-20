@@ -5,6 +5,7 @@ from playwright.sync_api import expect
 
 from ingest.models import ScanResult
 from otzar.build_info import GITHUB_URL, BuildInfo
+from tests.candidates import named, published_by
 from tests.e2e.conftest import login, search_results
 
 REPO_LINK = "otzar on GitHub, opens in a new tab"
@@ -239,11 +240,13 @@ class TestNothingScrollsSideways:
             candidate_records=[
                 {
                     "title": "The social life of information /",
-                    "author": "Brown, John Seely",
-                    "additional_authors": [
-                        {"name": "Duguid, Paul,", "roles": []}
+                    "authors": [
+                        named("Brown, John Seely"),
+                        named("Duguid, Paul"),
                     ],
-                    "publisher": "Harvard Business School Press,",
+                    "publishers": [
+                        published_by("Harvard Business School Press", "Boston")
+                    ],
                     "place": "Boston :",
                     "date": "c2000.",
                     "isbn": "0875847625",

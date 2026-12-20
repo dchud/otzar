@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
-from django.db.models import Count, F, IntegerField, Q
+from django.db.models import Count, F, IntegerField, Prefetch, Q
 from django.db.models.expressions import ExpressionWrapper
 from django.urls import reverse
 
@@ -99,7 +99,21 @@ FROM_LIST = ("from", "search")
 # narrows by searching instead of by scrolling a list.
 MANY_VALUES_LIMIT = 30
 
-_PREFETCH = ("authors", "publishers", "locations")
+# An archive can be traced to dozens of people and bodies. With more than
+# MANY_NAMES, a line of results gives FIRST_NAMES of them and counts the
+# rest, which the record's page has.
+MANY_NAMES = 5
+FIRST_NAMES = 3
+
+# A record's publishers in the order it names them, as its place of
+# publication does. The field names the rows that link the two, which is
+# what Django calls them seen from a publisher.
+PUBLISHERS_IN_ORDER = Prefetch(
+    "publishers",
+    queryset=Publisher.objects.order_by("Record_publishers+__pk"),
+)
+
+_PREFETCH = ("contributions__author", PUBLISHERS_IN_ORDER, "locations")
 
 
 def _ints(values):
@@ -402,7 +416,10 @@ def record_url(record, selection=None):
 
 
 def _row(record, selection):
-    authors = [author.name for author in record.authors.all()]
+    authors = [link.author.name for link in record.contributions.all()]
+    if len(authors) > MANY_NAMES:
+        more = len(authors) - FIRST_NAMES
+        authors = [*authors[:FIRST_NAMES], f"and {more} more"]
     publishers = [publisher.name for publisher in record.publishers.all()]
     imprint = [
         part
@@ -609,7 +626,7 @@ def previewable():
     return Record.objects.prefetch_related(
         "contributions__author",
         "subjects",
-        "publishers",
+        PUBLISHERS_IN_ORDER,
         "locations",
         "series",
     )

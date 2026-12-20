@@ -684,8 +684,14 @@
     background-color: var(--color-selected);
   }
 
+  /* A chosen value can be as long as a conference's name, so it wraps
+     rather than run off a phone. */
   .chip-chosen {
+    flex: 0 1 auto;
+    padding-block: calc(var(--spacing) * 1);
+    border-radius: 1.375rem;
     background-color: var(--color-selected);
+    white-space: normal;
   }
 
   .chip-chosen:hover {

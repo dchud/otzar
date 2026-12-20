@@ -13,6 +13,7 @@ from sources.marc import (
     record_to_marcjson,
     strip_control_characters,
 )
+from tests.candidates import named
 
 # ---------------------------------------------------------------------------
 # Fixtures: minimal SRU XML envelopes with embedded MARCXML
@@ -360,15 +361,13 @@ class TestParseRecordLC:
         )
 
     def test_author(self, parsed):
-        assert "Soloveitchik" in parsed["author"]
-
-    def test_author_alternate_hebrew(self, parsed):
-        alt = parsed["author_alternate"]
-        assert alt is not None
-        assert has_hebrew(alt)
+        (author,) = parsed["authors"]
+        assert has_hebrew(author["name"])
+        assert "Soloveitchik" in author["name_romanized"]
 
     def test_publisher(self, parsed):
-        assert "Sefer Press" in parsed["publisher"]
+        (publisher,) = parsed["publishers"]
+        assert "Sefer Press" in publisher["name"]
 
     def test_place(self, parsed):
         assert "Jerusalem" in parsed["place"]
@@ -383,8 +382,8 @@ class TestParseRecordLC:
         assert parsed["isbn"] == "9789650716745"
 
     def test_subjects(self, parsed):
-        assert "Jewish law." in parsed["subjects"]
-        assert "Jewish philosophy." in parsed["subjects"]
+        assert "Jewish law" in parsed["subjects"]
+        assert "Jewish philosophy" in parsed["subjects"]
 
     def test_series_title(self, parsed):
         assert "Library of Jewish thought" in parsed["series_title"]
@@ -411,13 +410,13 @@ class TestParseRecordNLI:
         assert parsed["title_romanized"] is None
 
     def test_author_is_hebrew(self, parsed):
-        assert has_hebrew(parsed["author"])
-
-    def test_author_alternate_equals_author(self, parsed):
-        assert parsed["author_alternate"] == parsed["author"]
+        (author,) = parsed["authors"]
+        assert has_hebrew(author["name"])
+        assert author["name_romanized"] == ""
 
     def test_publisher_hebrew(self, parsed):
-        assert has_hebrew(parsed["publisher"])
+        (publisher,) = parsed["publishers"]
+        assert has_hebrew(publisher["name"])
 
     def test_place_hebrew(self, parsed):
         assert has_hebrew(parsed["place"])
@@ -438,7 +437,8 @@ class TestParseRecord264:
         return parse_record(records[0])
 
     def test_publisher_from_264(self, parsed):
-        assert "Library Press" in parsed["publisher"]
+        (publisher,) = parsed["publishers"]
+        assert "Library Press" in publisher["name"]
 
     def test_place_from_264(self, parsed):
         assert "New York" in parsed["place"]
@@ -625,7 +625,7 @@ class TestParseRecordNonSorting:
         assert parsed["series_title"] == "Die Klavierbibliothek ;"
 
     def test_subject(self, parsed):
-        assert parsed["subjects"] == ["The piano -- Studies and exercises."]
+        assert parsed["subjects"] == ["The piano -- Studies and exercises"]
 
     def test_no_c1_characters_survive_in_extracted_fields(self, parsed):
         extracted = {k: v for k, v in parsed.items() if k != "source_marc"}
@@ -662,22 +662,22 @@ class TestSubjectHeadings:
         return parse_record(records[0])
 
     def test_subdivisions_joined(self, parsed):
-        assert "Jews -- Israel -- History." in parsed["subjects"]
+        assert "Jews -- Israel -- History" in parsed["subjects"]
 
     def test_subdivisions_follow_field_order(self, parsed):
         # $z precedes $x in the field, so it precedes it in the heading.
         assert "Jews -- History. -- Israel" not in parsed["subjects"]
 
     def test_headings_differing_only_by_subdivision_stay_apart(self, parsed):
-        assert "Jews -- Social life and customs." in parsed["subjects"]
-        assert "Jews -- Israel -- History." in parsed["subjects"]
+        assert "Jews -- Social life and customs" in parsed["subjects"]
+        assert "Jews -- Israel -- History" in parsed["subjects"]
 
     def test_form_subdivision_kept(self, parsed):
-        assert "Passover -- Juvenile literature." in parsed["subjects"]
+        assert "Passover -- Juvenile literature" in parsed["subjects"]
 
     def test_parallel_vocabulary_deduped(self, parsed):
         judaism = [h for h in parsed["subjects"] if h.startswith("Judaism")]
-        assert judaism == ["Judaism."]
+        assert judaism == ["Judaism"]
 
     def test_vocabulary_and_control_subfields_excluded(self, parsed):
         assert not any("fast" in h for h in parsed["subjects"])
@@ -685,11 +685,11 @@ class TestSubjectHeadings:
 
     def test_full_heading_list(self, parsed):
         assert parsed["subjects"] == [
-            "Jews -- Israel -- History.",
-            "Jews -- Social life and customs.",
-            "Judaism.",
+            "Jews -- Israel -- History",
+            "Jews -- Social life and customs",
+            "Judaism",
             "Jews",
-            "Passover -- Juvenile literature.",
+            "Passover -- Juvenile literature",
         ]
 
 
@@ -879,11 +879,11 @@ class TestParseRecordStatementOfResponsibility:
     def test_the_added_entries_carry_no_role(self, parsed):
         # The 700 fields have neither $e nor $4, so the added entries
         # have none and what each person did survives only as prose.
-        assert parsed["additional_authors"] == [
-            {"name": "Herczeg, Yisrael Isser Zvi.", "roles": []},
-            {"name": "Petroff, Yaakov.", "roles": []},
-            {"name": "Kamenetzky, Yosef.", "roles": []},
-            {"name": "Gold, Avie.", "roles": []},
+        assert parsed["authors"][-4:] == [
+            named("Herczeg, Yisrael Isser Zvi"),
+            named("Petroff, Yaakov"),
+            named("Kamenetzky, Yosef"),
+            named("Gold, Avie"),
         ]
 
     def test_absent_when_the_field_has_no_c(self):

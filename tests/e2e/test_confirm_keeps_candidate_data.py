@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
+from tests.candidates import named, published_by
 from tests.e2e.conftest import login
 
 STATEMENT = (
@@ -32,9 +33,9 @@ VOLUME_TWO = {
     "volume_part_number": "Volume 2,",
     "volume_part_title": "Sefer Mishpatim /",
     "statement_of_responsibility": STATEMENT,
-    "author": "Rashi,",
+    "authors": [named("Rashi")],
     "date": "1999",
-    "publisher": "Mesorah Publications",
+    "publishers": [published_by("Mesorah Publications", "Brooklyn, N.Y.")],
     "place": "Brooklyn, N.Y.",
     "language": "eng",
     "series_title": "Perush Rashi ʻal ha-Torah ;",
@@ -54,7 +55,7 @@ VOLUME_THREE = {
     "title": "Rashi : the Torah, with Rashi's commentary /",
     "volume_part_number": "Volume 3,",
     "volume_part_title": "Sefer Vayikra /",
-    "author": "Rashi,",
+    "authors": [named("Rashi")],
     "date": "1999",
     "language": "eng",
     "series_title": "Perush Rashi ʻal ha-Torah.",
@@ -69,7 +70,7 @@ VOLUME_THREE = {
 
 NO_SERIES = {
     "title": "Halakhic man /",
-    "author": "Soloveitchik, Joseph Dov,",
+    "authors": [named("Soloveitchik, Joseph Dov")],
     "date": "2007",
     "language": "eng",
     "source_catalog": "NLI",

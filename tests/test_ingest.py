@@ -11,6 +11,7 @@ from django.utils.html import strip_tags
 
 from catalog.models import Author, Record, TitlePageImage
 from catalog.search import ensure_fts_table, index_record
+from tests.candidates import named, published_by
 from tests.scans import confirm_url, scan_with
 
 
@@ -242,15 +243,16 @@ class TestCandidateRecordCreation:
     CANDIDATE: ClassVar[dict[str, Any]] = {
         "title": "Biblia Hebraica Stuttgartensia /",
         "title_romanized": "Torah, Nevi'im u-Khetuvim",
-        "author": "Elliger, Karl",
+        "authors": [named("Elliger, Karl"), named("Rudolph, Wilhelm")],
         "date": "1994-2003",
-        "publisher": "Deutsche Bibelgesellschaft",
+        "publishers": [
+            published_by("Deutsche Bibelgesellschaft", "Stuttgart")
+        ],
         "place": "Stuttgart",
         "language": "ger",
         "source_catalog": "NLI",
         "source_marc": {"leader": "00000nam a2200000 a 4500"},
         "subjects": ["Bible. Old Testament -- Criticism"],
-        "additional_authors": [{"name": "Rudolph, Wilhelm", "roles": []}],
         "isbn": "9783438052285",
         "lccn": "75950123",
     }
@@ -299,9 +301,9 @@ class TestScanClosedOnConfirm:
 
     CANDIDATE: ClassVar[dict[str, str]] = {
         "title": "Mishneh Torah",
-        "author": "Maimonides",
+        "authors": [named("Maimonides")],
         "date": "1862",
-        "publisher": "Romm",
+        "publishers": [published_by("Romm", "Vilna")],
         "place": "Vilna",
         "source_catalog": "NLI",
     }
@@ -351,7 +353,7 @@ class TestConfirmingOnce:
 
     CANDIDATE: ClassVar[dict[str, Any]] = {
         "title": "Essays",
-        "author": "Cohen, David",
+        "authors": [named("Cohen, David")],
         "subjects": ["Jews"],
         "isbns": [{"value": "9780827609426"}],
         "source_catalog": "LC",
@@ -624,7 +626,7 @@ class TestCandidatePayloadStaysOnTheServer:
 
     CANDIDATE: ClassVar[dict[str, Any]] = {
         "title": "Biblia Hebraica Stuttgartensia",
-        "author": "Elliger, Karl",
+        "authors": [named("Elliger, Karl")],
         "date": "1994",
         "source_catalog": "NLI",
         "source_marc": {"leader": "00000nam a2200000 a 4500"},
@@ -714,9 +716,9 @@ class TestTitlePageImagePromotion:
 
     CANDIDATE: ClassVar[dict[str, str]] = {
         "title": "Mishneh Torah",
-        "author": "Maimonides",
+        "authors": [named("Maimonides")],
         "date": "1862",
-        "publisher": "Romm",
+        "publishers": [published_by("Romm", "Vilna")],
         "place": "Vilna",
         "source_catalog": "NLI",
     }
@@ -827,15 +829,14 @@ class TestConfirmOffersExistingAuthors:
     apart in the author browse.
     """
 
-    LC_AUTHOR = "Shneur Zalman, of Lyady"
-    NLI_AUTHOR = "שניאור זלמן מלאדי"
+    LATIN = "Shneur Zalman, of Lyady, 1745-1812"
+    HEBREW = "שניאור זלמן, מליאדי, 1745-1812"
 
     def candidate(self, **overrides):
         candidate = {
             "title": "לקוטי אמרים",
             "title_romanized": "Likute amarim (Tanya) /",
-            "author": f"{self.LC_AUTHOR}, 1745-1812.",
-            "author_alternate": self.NLI_AUTHOR,
+            "authors": [named(self.HEBREW, self.LATIN)],
             "date": "1984",
             "language": "heb",
             "source_catalog": "LC",
@@ -857,7 +858,7 @@ class TestConfirmOffersExistingAuthors:
     def test_a_single_strong_match_is_offered_preselected(
         self, client_logged_in
     ):
-        existing = Author.objects.create(name=self.NLI_AUTHOR)
+        existing = Author.objects.create(name=self.HEBREW)
         response = self.start_confirm(client_logged_in, self.candidate())
         assert [a for a, _ in response.context["author_matches"]] == [existing]
         assert response.context["author_match_default"] == existing.pk
@@ -865,12 +866,9 @@ class TestConfirmOffersExistingAuthors:
 
     def test_a_romanized_match_is_offered(self, client_logged_in):
         existing = Author.objects.create(
-            name="שניאור זלמן, מלאדי", name_romanized=self.LC_AUTHOR
+            name="שניאור זלמן, מלאדי", name_romanized=self.LATIN
         )
-        candidate = self.candidate(
-            author=f"{self.NLI_AUTHOR}.", author_alternate=self.LC_AUTHOR
-        )
-        response = self.start_confirm(client_logged_in, candidate)
+        response = self.start_confirm(client_logged_in, self.candidate())
         assert response.context["author_matches"] == [(existing, "romanized")]
 
     def test_a_variant_match_is_offered_but_not_preselected(
@@ -878,11 +876,9 @@ class TestConfirmOffersExistingAuthors:
     ):
         """A variant hit is a suggestion, not a decision."""
         existing = Author.objects.create(
-            name=self.LC_AUTHOR, variant_names=[self.NLI_AUTHOR]
+            name=self.LATIN, variant_names=[self.HEBREW]
         )
-        candidate = self.candidate(
-            author=f"{self.NLI_AUTHOR}.", author_alternate=None
-        )
+        candidate = self.candidate(authors=[named(self.HEBREW)])
         response = self.start_confirm(client_logged_in, candidate)
         assert response.context["author_matches"] == [(existing, "variant")]
         assert response.context["author_match_default"] is None
@@ -890,14 +886,9 @@ class TestConfirmOffersExistingAuthors:
     def test_several_matches_are_offered_without_a_default(
         self, client_logged_in
     ):
-        Author.objects.create(name=self.NLI_AUTHOR)
-        Author.objects.create(
-            name="Zalman, Shneur", name_romanized=self.LC_AUTHOR
-        )
-        candidate = self.candidate(
-            author=f"{self.NLI_AUTHOR}.", author_alternate=self.LC_AUTHOR
-        )
-        response = self.start_confirm(client_logged_in, candidate)
+        Author.objects.create(name=self.HEBREW)
+        Author.objects.create(name="Zalman, Shneur", name_romanized=self.LATIN)
+        response = self.start_confirm(client_logged_in, self.candidate())
         assert len(response.context["author_matches"]) == 2
         assert response.context["author_match_default"] is None
 
@@ -907,11 +898,9 @@ class TestConfirmOffersExistingAuthors:
     ):
         """The point of the whole exercise: one row, not two."""
         existing = Author.objects.create(
-            name=self.LC_AUTHOR, variant_names=[self.NLI_AUTHOR]
+            name=self.LATIN, variant_names=[self.HEBREW]
         )
-        candidate = self.candidate(
-            author=f"{self.NLI_AUTHOR}.", author_alternate=None
-        )
+        candidate = self.candidate(authors=[named(self.HEBREW)])
         self.start_confirm(client_logged_in, candidate)
 
         response = client_logged_in.post(
@@ -927,7 +916,7 @@ class TestConfirmOffersExistingAuthors:
     def test_asking_for_a_new_author_still_creates_one(
         self, _cover, client_logged_in
     ):
-        existing = Author.objects.create(name=self.NLI_AUTHOR)
+        existing = Author.objects.create(name=self.HEBREW)
         self.start_confirm(client_logged_in, self.candidate())
 
         client_logged_in.post(self.url, {"author_choice": "new"})
@@ -941,9 +930,7 @@ class TestConfirmOffersExistingAuthors:
         self, _cover, client_logged_in
     ):
         first = Author.objects.create(name="Cohen, David")
-        candidate = self.candidate(
-            author="Cohen, David", author_alternate=None
-        )
+        candidate = self.candidate(authors=[named("Cohen, David")])
         self.start_confirm(client_logged_in, candidate)
         client_logged_in.post(self.url, {"author_choice": "new"})
         second = Record.objects.get().authors.get()
@@ -951,21 +938,15 @@ class TestConfirmOffersExistingAuthors:
 
         # With two of them, a confirm that says nothing takes the one
         # entered first rather than failing or adding a third.
-        added = {"name": "Cohen, David", "roles": ["trl"]}
-        for overrides in (
-            {"title": "Main"},
-            {"title": "Added", "author": None, "additional_authors": [added]},
-        ):
-            scan = scan_with({**candidate, **overrides})
-            client_logged_in.post(confirm_url(scan))
-            record = Record.objects.get(title=overrides["title"])
-            assert list(record.authors.all()) == [first]
+        scan = scan_with({**candidate, "title": "Later"})
+        client_logged_in.post(confirm_url(scan))
+        assert Record.objects.get(title="Later").authors.get() == first
 
     @patch("ingest.views.fetch_cover", return_value=None)
     def test_a_romanized_name_finds_the_authors_earlier_books(
         self, _cover, client_logged_in
     ):
-        author = Author.objects.create(name=self.NLI_AUTHOR)
+        author = Author.objects.create(name=self.HEBREW)
         earlier = Record.objects.create(title="תורה אור")
         earlier.authors.add(author)
         ensure_fts_table()
@@ -982,7 +963,7 @@ class TestConfirmOffersExistingAuthors:
         self, _cover, client_logged_in, user
     ):
         """The inline confirm has no page to ask on, so it takes the match."""
-        existing = Author.objects.create(name=self.NLI_AUTHOR)
+        existing = Author.objects.create(name=self.HEBREW)
         scan = scan_with(self.candidate(), scanned_by=user)
         client_logged_in.post(confirm_url(scan))
 
@@ -1014,14 +995,14 @@ class TestTitleStatementSurvivesConfirm:
         "volume_part_number": "Volume 2,",
         "volume_part_title": "Sefer Mishpatim /",
         "statement_of_responsibility": STATEMENT,
-        "author": "Rashi,",
+        "authors": [named("Rashi")],
         "date": "1999",
         "source_catalog": "LC",
     }
 
     PLAIN_CANDIDATE: ClassVar[dict[str, str]] = {
         "title": "Halakhic man /",
-        "author": "Soloveitchik, Joseph Dov,",
+        "authors": [named("Soloveitchik, Joseph Dov")],
         "date": "2007",
         "source_catalog": "NLI",
     }
@@ -1075,7 +1056,7 @@ class TestSeriesOnConfirm:
     def candidate(title, series_title, series_volume, **overrides):
         candidate = {
             "title": title,
-            "author": "Rashi,",
+            "authors": [named("Rashi")],
             "date": "1999",
             "source_catalog": "LC",
             "series_title": series_title,
@@ -1190,7 +1171,7 @@ class TestSeriesOnConfirm:
             client_logged_in,
             {
                 "title": "Halakhic man /",
-                "author": "Soloveitchik, Joseph Dov,",
+                "authors": [named("Soloveitchik, Joseph Dov")],
                 "date": "2007",
                 "source_catalog": "NLI",
                 "series_title": None,

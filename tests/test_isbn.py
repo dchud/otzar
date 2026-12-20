@@ -4,6 +4,8 @@ import pytest
 from django.contrib.auth.models import User
 from django.test import Client
 
+from tests.candidates import named, published_by
+
 
 @pytest.fixture
 def user(db):
@@ -24,9 +26,8 @@ MOCK_RESULTS = {
         {
             "title": "ספר מבחן",
             "title_romanized": "Test Book",
-            "author": "Test Author",
-            "author_alternate": None,
-            "publisher": "Test Press",
+            "authors": [named("Test Author")],
+            "publishers": [published_by("Test Press", "Jerusalem")],
             "place": "Jerusalem",
             "date": "2020",
             "language": "heb",
@@ -40,9 +41,8 @@ MOCK_RESULTS = {
         {
             "title": "Test Book (LC)",
             "title_romanized": None,
-            "author": "Test Author",
-            "author_alternate": None,
-            "publisher": "LC Press",
+            "authors": [named("Test Author")],
+            "publishers": [published_by("LC Press", "Washington")],
             "place": "Washington",
             "date": "2020",
             "language": "eng",
@@ -56,9 +56,8 @@ MOCK_RESULTS = {
         {
             "title": "Test Book (DNB)",
             "title_romanized": None,
-            "author": "Test Author",
-            "author_alternate": None,
-            "publisher": "DNB Verlag",
+            "authors": [named("Test Author")],
+            "publishers": [published_by("DNB Verlag", "Frankfurt")],
             "place": "Frankfurt",
             "date": "2020",
             "language": "ger",

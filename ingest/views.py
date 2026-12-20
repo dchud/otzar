@@ -24,7 +24,6 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from catalog.models import (
-    Author,
     Location,
     Publisher,
     Record,
@@ -40,9 +39,8 @@ from catalog.utils import (
     strip_marc_punctuation,
 )
 from ingest.authority import (
-    candidate_author_forms,
-    find_candidate_author_matches,
-    resolve_candidate_author,
+    find_author_matches,
+    resolve_author,
     single_strong_match,
 )
 from ingest.candidates import (
@@ -243,9 +241,9 @@ def _create_record_from_candidate(
     carries Hebrew-calendar years, brackets, ranges and corrections.
 
     Being the one place a candidate becomes a record, it is also the one
-    place the candidate's author heading is reconciled against the
-    authors the catalog already holds. ``author_choice`` carries what
-    the cataloguer said on the confirm page; without one, the reconciler
+    place its names are reconciled against the authors the catalog
+    already holds. ``author_choice`` carries what the cataloguer said of
+    the first of them on the confirm page; without one, the reconciler
     reuses an unambiguous match and otherwise creates a row.
 
     It is likewise the one place a candidate's series statement becomes
@@ -287,18 +285,21 @@ def _create_record_from_candidate(
     )
     record.save()
 
-    author = resolve_candidate_author(candidate, author_choice)
-    if author is not None:
-        record.add_contributor(author, candidate.get("author_roles"))
-
-    publisher_name = strip_marc_punctuation(candidate.get("publisher"))
-    if publisher_name:
-        publisher = filed_under(
-            Publisher,
-            {"place": strip_marc_punctuation(candidate.get("place"))},
-            name=publisher_name,
+    for person in candidate.get("authors") or []:
+        author = resolve_author(
+            person["name"], person["name_romanized"], author_choice
         )
-        record.publishers.add(publisher)
+        record.add_contributor(author, person["roles"])
+        author_choice = None
+
+    for publisher in candidate.get("publishers") or []:
+        record.publishers.add(
+            filed_under(
+                Publisher,
+                {"place": publisher["place"]},
+                name=publisher["name"],
+            )
+        )
 
     if location_label:
         location, _ = Location.objects.get_or_create(label=location_label)
@@ -381,9 +382,15 @@ def confirm_candidate(request, scan_id, key):
             record = scan.created_record
         return _after_scan_action(request, record)
 
-    author_matches = find_candidate_author_matches(candidate)
+    # The first name is the one the book is entered under, and the one
+    # asked about. The rest are filed as the buttons that ask nothing do.
+    first = next(iter(candidate.get("authors") or []), None)
+    author_matches = (
+        find_author_matches(first["name"], first["name_romanized"])
+        if first
+        else []
+    )
     default = single_strong_match(author_matches)
-    primary, alternate = candidate_author_forms(candidate)
 
     return render(
         request,
@@ -393,7 +400,7 @@ def confirm_candidate(request, scan_id, key):
             "held": for_display([candidate])[0]["held"],
             "author_matches": author_matches,
             "author_match_default": default.pk if default else None,
-            "candidate_author": primary or alternate,
+            "candidate_author": first and first["name"],
         },
     )
 
@@ -861,23 +868,14 @@ def _attach_from_candidate(record, candidate):
     """Extract all MARC fields from a candidate dict and attach to the record."""
     from catalog.models import ExternalIdentifier, Subject
 
-    # Additional authors from MARC 700 fields
-    for added in candidate.get("additional_authors", []):
-        author_name = strip_marc_punctuation(added["name"])
-        if author_name:
-            author = filed_under(Author, name=author_name)
-            record.add_contributor(author, added["roles"])
-
-    # Subjects from MARC 650 fields
-    for heading in candidate.get("subjects", []):
-        heading = strip_marc_punctuation(heading)
-        if heading:
-            subject = filed_under(
+    for heading in candidate.get("subjects") or []:
+        record.subjects.add(
+            filed_under(
                 Subject,
                 {"source": candidate.get("source_catalog", "")},
                 heading=heading,
             )
-            record.subjects.add(subject)
+        )
 
     # External identifiers
     # A single bibliographic record can stand for a whole set and carry

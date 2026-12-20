@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
+from tests.candidates import named, published_by
 from tests.e2e.conftest import login
 
 STATEMENT = (
@@ -28,12 +29,9 @@ MULTIVOLUME_CANDIDATE = {
     "volume_part_number": "Volume 2,",
     "volume_part_title": "Sefer Mishpatim /",
     "statement_of_responsibility": STATEMENT,
-    "author": "Rashi,",
-    "additional_authors": [
-        {"name": "Herczeg, Yisrael Isser Zvi.", "roles": []}
-    ],
+    "authors": [named("Rashi"), named("Herczeg, Yisrael Isser Zvi")],
     "date": "1999",
-    "publisher": "Mesorah Publications",
+    "publishers": [published_by("Mesorah Publications", "Brooklyn, N.Y.")],
     "place": "Brooklyn, N.Y.",
     "language": "eng",
     "series_title": "ArtScroll series ;",
@@ -44,7 +42,7 @@ MULTIVOLUME_CANDIDATE = {
 
 PLAIN_CANDIDATE = {
     "title": "Halakhic man /",
-    "author": "Soloveitchik, Joseph Dov,",
+    "authors": [named("Soloveitchik, Joseph Dov")],
     "date": "2007",
     "source_catalog": "NLI",
 }

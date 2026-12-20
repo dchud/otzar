@@ -163,15 +163,18 @@ def find_matching_series(series_title: str) -> Series | None:
 
 
 # Words that introduce a volume number rather than being part of it.
-_VOLUME_PREFIXES = (
+_VOLUME_WORDS = (
     "volume",
     "vol",
     "v",
+    "band",
+    "bd",
     "part",
     "pt",
     "number",
     "num",
     "no",
+    "nr",
     "חלק",
     "ספר",
     "כרך",
@@ -179,12 +182,16 @@ _VOLUME_PREFIXES = (
     "מהדורה",
 )
 
-# A prefix counts only when a separator or a digit follows it, so the
-# Roman numeral "VI" is read as six rather than as "v" plus "i".
-_PREFIX_RE = re.compile(
-    r"^(?:" + "|".join(_VOLUME_PREFIXES) + r")(?:\.\s*|\s+|(?=\d))",
+# One counts only when a separator or a digit follows it, so the Roman
+# numeral "VI" is read as six rather than as "v" plus "i".
+_VOLUME_WORD_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(_VOLUME_WORDS) + r")(?:\.\s*|\s+|(?=\d))",
     re.IGNORECASE,
 )
+
+# One letter and a period before a number abbreviates a word, such as
+# chapter or copy, though C is also a hundred and V is five.
+_ABBREVIATION_RE = re.compile(r"(?<!\w)[^\W\d]\.(?=\s*\d)")
 
 _DIGITS_RE = re.compile(r"\d+")
 
@@ -290,25 +297,24 @@ def normalize_volume_number(raw: str | None) -> str:
 
     Covers the three ways volume designations reach the catalog:
     Arabic digits ("v. 3"), Roman numerals ("vol. III"), and Hebrew
-    gematria ("חלק ג"). A leading word such as "vol." or "כרך" is
-    dropped, as is any part title after a colon, so "ספר ג: משפטים" is
-    volume 3. The first token that reads as a number wins.
+    gematria ("חלק ג"). A part title after a colon is dropped, so "ספר
+    ג: משפטים" is volume 3. The number after a word such as "vol." or
+    "כרך" is the one wanted, wherever it comes: "new ser., v. 3" is
+    volume 3. Failing that it is the first token that reads as a number.
 
     Returns "" when *raw* is empty or holds no volume number; the caller
     gets no volume rather than a zero to mistake for one. A non-empty
     result is a positive integer with no leading zeros.
     """
-    if not raw:
-        return ""
+    text = str(raw or "").split(":", 1)[0]
 
-    text = str(raw).split(":", 1)[0].strip()
-
-    match = _PREFIX_RE.match(text)
-    while match:
-        text = text[match.end() :].strip()
-        match = _PREFIX_RE.match(text)
-
-    for token in text.split():
+    after_words = (
+        token
+        for match in _VOLUME_WORD_RE.finditer(text)
+        for token in text[match.end() :].split(None, 1)[:1]
+    )
+    others = _ABBREVIATION_RE.sub(" ", _VOLUME_WORD_RE.sub(" ", text)).split()
+    for token in (*after_words, *others):
         value = _volume_token_value(token)
         if value is not None:
             return str(value)
