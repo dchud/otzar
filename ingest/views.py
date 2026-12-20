@@ -399,10 +399,16 @@ def _after_scan_action(request, record=None):
         return redirect(_list_url(came_from))
     if came_from not in _LISTS:
         return redirect(record_url(record))
+    return _say_added(request, record, _list_url(came_from))
+
+
+def _say_added(request, record, url):
+    """Go to *url*, the page *record* was added from, and say there that
+    it was."""
     messages.success(
         request, render_to_string("ingest/_added.html", {"record": record})
     )
-    return redirect(_list_url(came_from))
+    return redirect(url)
 
 
 def _cannot_add(request, scan):
@@ -521,15 +527,19 @@ def candidate_source(request, scan_id, key):
 
 
 def _record_form(request, record=None):
-    """The form for a new record, or for changing *record*."""
+    """The form for a new record, or for changing *record*. Adding one
+    leads back to an empty form, for the next."""
+    adding = record is None
     form = RecordForm(request.POST or None, instance=record)
     if request.method == "POST" and form.is_valid():
-        if record is None:
+        if adding:
             form.instance.created_by = request.user
         ensure_fts_table()
         with transaction.atomic():
             record = form.save()
             index_record(record)
+        if adding:
+            return _say_added(request, record, reverse("manual_entry"))
         return redirect(record_url(record, list_opened_from(request)))
     context = {"form": form, "record": record}
     if record is not None:

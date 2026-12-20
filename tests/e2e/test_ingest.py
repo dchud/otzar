@@ -223,9 +223,17 @@ class TestManualEntryFlow:
 
         page.click('button:text("Add record")')
 
-        # Should redirect to record detail
-        page.wait_for_url("**/catalog/**", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Test Manual Entry Book")
+        # The form is there again, empty, for the next book.
+        added = page.get_by_role("status").filter(has_text="Added ")
+        expect(added).to_contain_text("Added Test Manual Entry Book")
+        expect(page).to_have_url(f"{live_server.url}/ingest/new/")
+        expect(page.get_by_label("Title", exact=True)).to_have_value("")
+        expect(page.get_by_text("Test Author")).to_have_count(0)
+
+        added.get_by_role("link", name="Test Manual Entry Book").click()
+        expect(
+            page.get_by_role("heading", level=1, name="Test Manual Entry Book")
+        ).to_be_visible()
 
         # Verify record created
         record = Record.objects.get(title="Test Manual Entry Book")

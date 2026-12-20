@@ -26,6 +26,8 @@ def add_record_with_marks(page, live_server, title="Sefer ha-Kuzari"):
     for field, value in MARKS.items():
         page.fill(f"#id_{field}", value)
     page.click('button:text("Add record")')
+    added = page.get_by_role("status").filter(has_text="Added ")
+    added.get_by_role("link", name=title).click()
     page.wait_for_url("**/catalog/**", timeout=10000)
 
 

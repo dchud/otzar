@@ -18,6 +18,8 @@ def add_record_with_provenance(page, live_server, title="Sefer ha-Kuzari"):
     page.fill("#id_title", title)
     page.fill("#id_provenance", PROVENANCE)
     page.click('button:text("Add record")')
+    added = page.get_by_role("status").filter(has_text="Added ")
+    added.get_by_role("link", name=title).click()
     page.wait_for_url("**/catalog/**", timeout=10000)
 
 

@@ -41,6 +41,8 @@ class TestOneNameInTwoForms:
         page.get_by_label("Title", exact=True).fill(TYPED_TITLE)
         choose(page, "Add a person", NAME, typed=typed)
         page.get_by_role("button", name="Add record").click()
+        added = page.get_by_role("status").filter(has_text="Added ")
+        added.get_by_role("link", name=TYPED_TITLE).click()
 
         expect(
             page.get_by_role("heading", level=1, name=TYPED_TITLE)
