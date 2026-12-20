@@ -7,7 +7,7 @@ import catalog.fields
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("catalog", "0017_catalog_control_numbers"),
+        ("catalog", "0018_title_page_image_goes_with_its_record"),
     ]
 
     operations = [
