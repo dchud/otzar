@@ -1,7 +1,6 @@
 from django.shortcuts import get_object_or_404, render
 
-from catalog import results
-from catalog.models import Record
+from catalog import browse, results
 
 
 def catalog_search(request):
@@ -22,22 +21,13 @@ def catalog_search(request):
     }
     if not selection.query:
         context["totals"] = results.catalog_totals()
-        context["browse_lists"] = results.browse_lists()
+        context["browse_lists"] = browse.links()
     return render(request, "catalog/search.html", context)
 
 
 def record_preview(request, record_id):
     """One record as the preview pane beside the results shows it."""
-    record = get_object_or_404(
-        Record.objects.prefetch_related(
-            "contributions__author",
-            "subjects",
-            "publishers",
-            "locations",
-            "series",
-        ),
-        record_id=record_id,
-    )
+    record = get_object_or_404(results.previewable(), record_id=record_id)
     opened_from = results.list_opened_from(request)
     context = {
         "preview": record,

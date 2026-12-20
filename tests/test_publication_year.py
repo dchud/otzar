@@ -321,14 +321,16 @@ class TestDecades:
 
     def test_the_decades_list_runs_oldest_first_by_number(self, client, dated):
         page = client.get("/browse/dates/")
-        assert list(page.context["page_obj"]) == [(950, 1), (1950, 2)]
+        assert [
+            (row.entry.heading, row.entry.count)
+            for row in page.context["found"].rows
+        ] == [("950s", 1), ("1950s", 2)]
 
     def test_each_decade_links_to_the_catalog_filtered_to_it(
         self, client, dated
     ):
         html = client.get("/browse/dates/").content.decode()
         assert 'href="/?decade=950"' in html
-        assert ">950s</a>" in html
 
 
 _migration = importlib.import_module(

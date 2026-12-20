@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load bidi humanize static_version %}
+
+{% block title %}{{ list.label }} — Browse — otzar{% endblock %}
+
+{% block main_class %}frame{% endblock %}
+
+{% block content %}
+{% comment %}
+  The frame, as search has it: the browse lists and what narrows this
+  one on the left, its entries in the middle, the records under the
+  picked entry on the right. On a phone the left column sits above the
+  entries and an entry opens its records. Typing in the box brings the
+  entries, the letters and the preview up to date; without script it
+  is an ordinary form.
+{% endcomment %}
+<script src="{% versioned_static 'js/preview-list.js' %}"></script>
+<aside class="browse-side" aria-label="Browse">
+  <nav aria-label="Browse lists" class="browse-lists" x-data x-init="showCurrent($el)">
+    {% for label, href, size, current in browse_lists %}
+    <a href="{{ href }}" class="browse-lists-link"{% if current %} aria-current="page"{% endif %}><span>{{ label }}</span>{% if size is not None %} <span class="browse-lists-size">{{ size|intcomma }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+
+  {% if list.is_alphabetical %}
+  <form method="get" action="{{ list.url }}"
+        hx-get="{{ list.url }}" hx-trigger="submit, input changed delay:250ms from:#find"
+        hx-target="#entries" hx-select="#entries" hx-swap="outerHTML"
+        hx-select-oob="#letters,#preview" hx-replace-url="true" hx-sync="this:replace">
+    <label for="find" class="mb-1 block text-sm font-semibold max-md:sr-only">Find in {{ list.label|lower }}</label>
+    <input type="search" id="find" name="find" value="{{ found.choice.find }}" placeholder="Find in {{ list.label|lower }}" dir="auto" autocomplete="off" class="input w-full md:placeholder:text-transparent">
+    {% if found.choice.order %}<input type="hidden" name="order" value="{{ found.choice.order }}">{% endif %}
+  </form>
+  {% endif %}
+
+  <div id="letters">
+    {% if found.letters %}
+    <p class="mb-1 text-sm font-semibold max-md:sr-only">Starts with</p>
+    {% for script, direction, alphabet in found.letters %}
+    <nav class="letters" dir="{{ direction }}" aria-label="Starts with a letter: {{ script }}" x-data x-init="showCurrent($el)">
+      {% for letter in alphabet %}
+      {% if letter.url %}
+      <a href="{{ letter.url }}" class="letter{% if letter.label|length > 3 %} letter-wide{% endif %}"{% if letter.chosen %} aria-current="true" aria-label="{{ letter.label }}, chosen; remove"{% endif %}>{{ letter.label }}</a>
+      {% else %}
+      <span class="letter{% if letter.label|length > 3 %} letter-wide{% endif %}" aria-hidden="true">{{ letter.label }}</span>
+      {% endif %}
+      {% endfor %}
+    </nav>
+    {% endfor %}
+    {% endif %}
+  </div>
+</aside>
+
+<section id="entries" class="frame-results" aria-labelledby="entries-heading"
+         data-selected="{{ picked.value|default_if_none:'' }}" x-data="previewList($el.dataset.selected)">
+  <div class="results-toolbar">
+    <h1 id="entries-heading" class="text-xl font-semibold">{{ list.label }}</h1>
+    <p class="text-sm text-muted" role="status">
+      {% if found.count != found.total %}{{ found.count|intcomma }} of {% endif %}{{ found.total|intcomma }}<span class="sr-only"> {% if found.total == 1 %}{{ list.one }}{% else %}{{ list.many }}{% endif %}</span>
+    </p>
+    <span class="flex-1"></span>
+    {% if list.is_counted %}
+    <form method="get" action="{{ list.url }}" class="flex items-center gap-2">
+      {% if found.choice.find %}<input type="hidden" name="find" value="{{ found.choice.find }}">{% endif %}
+      {% if found.choice.letter %}<input type="hidden" name="letter" value="{{ found.choice.letter }}">{% endif %}
+      <label for="order" class="text-sm text-muted max-md:sr-only">Order</label>
+      <select id="order" name="order" class="input w-auto" @change="$el.form.requestSubmit()">
+        <option value="">{% if list.is_alphabetical %}Alphabetical{% else %}Oldest first{% endif %}</option>
+        <option value="records"{% if found.choice.order == "records" %} selected{% endif %}>Most records first</option>
+      </select>
+      <noscript><button type="submit" class="btn btn-secondary">Apply</button></noscript>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if found.rows %}
+  <div class="entries-columns" aria-hidden="true"><span>{{ list.one|capfirst }}</span><span>{% if list.is_counted %}Records{% else %}Year{% endif %}</span></div>
+  <ol class="entries" aria-labelledby="entries-heading">
+    {% for row in found.rows %}
+    <li>
+      <a href="{{ row.url }}" class="entry"
+         data-value="{{ row.entry.value }}" data-preview-url="{{ row.preview_url }}"
+         @click="show($event, $el)" :aria-current="isPicked($el) ? 'true' : null">
+        <span class="entry-text">
+          <span class="entry-heading"{{ row.entry.heading|dir_attr }}>{{ row.entry.heading }}</span>
+          {% if row.entry.subtitle %}<span class="entry-line"{{ row.entry.subtitle|dir_attr }}>{{ row.entry.subtitle }}</span>{% endif %}
+          {% comment %}Another form of a name lines up under it. A
+          romanized title keeps its own side, as in search results.{% endcomment %}
+          {% if row.also %}<span class="entry-line"{% if list.is_counted %}{{ row.entry.heading|dir_attr }}{% else %}{{ row.also|dir_attr }}{% endif %}>{{ row.also|bdi }}</span>{% endif %}
+          {% if row.entry.missing is not None %}<span class="entry-line">Set{% if row.entry.missing %}, {{ row.entry.missing }} volume{{ row.entry.missing|pluralize }} missing{% endif %}</span>{% endif %}
+        </span>
+        <span class="entry-count">{% if list.is_counted %}{{ row.entry.count|intcomma }}<span class="sr-only"> record{{ row.entry.count|pluralize }}</span>{% else %}{{ row.entry.year }}{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if found.page.has_other_pages %}
+  <nav class="results-pages" aria-label="Pages of {{ list.label|lower }}">
+    {% if found.page.has_previous %}
+    <a href="{{ found.previous_url }}" class="btn btn-secondary">Previous page</a>
+    {% endif %}
+    <span class="text-sm text-muted">Page {{ found.page.number|intcomma }} of {{ found.page.paginator.num_pages|intcomma }}</span>
+    {% if found.page.has_next %}
+    <a href="{{ found.next_url }}" class="btn btn-secondary">Next page</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+
+  {% elif found.total %}
+  <p class="results-empty">No {{ list.many }} match{% if found.choice.find %} “{{ found.choice.find|bdi }}”{% endif %}. <a href="{{ found.everything_url }}" class="text-link hover:underline">Show all {{ found.total|intcomma }}</a>.</p>
+  {% else %}
+  <p class="results-empty">The catalog has no {{ list.many }} yet.</p>
+  {% endif %}
+</section>
+
+<aside id="preview" class="frame-preview" aria-label="Preview">
+  {% if picked %}{% include "catalog/browse/_preview.html" %}{% endif %}
+</aside>
+{% endblock %}

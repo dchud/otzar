@@ -138,11 +138,10 @@ class TestLists:
         self, page, live_server, hebrew_record, sample_record
     ):
         page.goto(f"{live_server.url}/browse/titles/")
+        titles = page.get_by_role("list", name="Titles")
+        expect(titles.get_by_text(HEBREW_TITLE, exact=True)).to_have_css(
+            "direction", "rtl"
+        )
         expect(
-            page.get_by_role("link", name=HEBREW_TITLE, exact=True)
-        ).to_have_css("direction", "rtl")
-        expect(
-            page.get_by_role(
-                "link", name="The social life of information", exact=True
-            )
+            titles.get_by_text("The social life of information", exact=True)
         ).to_have_css("direction", "ltr")

@@ -88,8 +88,8 @@ class TestHeaderNav:
     @pytest.mark.parametrize(
         "path,label,current",
         [
-            ("/browse/", "Browse", "page"),
-            ("/browse/authors/", "Browse", "true"),
+            ("/browse/authors/", "Browse", "page"),
+            ("/browse/subjects/", "Browse", "true"),
             ("/search/?q=social", "Search", "page"),
             ("/ingest/scan/", "Add books", "page"),
             ("/ingest/new/", "Add books", "true"),
@@ -153,7 +153,7 @@ class TestPhoneBar:
 
         _phone_bar(page).get_by_role("link", name="Browse").click()
 
-        expect(page).to_have_url(f"{live_server.url}/browse/")
+        expect(page).to_have_url(f"{live_server.url}/browse/authors/")
         expect(
             _phone_bar(page).get_by_role("link", name="Browse")
         ).to_have_attribute("aria-current", "page")

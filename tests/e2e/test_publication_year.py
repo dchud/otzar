@@ -51,16 +51,17 @@ class TestDecades:
         self, page, live_server, dated
     ):
         page.goto(f"{live_server.url}/browse/dates/")
-        decades = page.get_by_role("main").get_by_role(
-            "link", name=re.compile(r"^\d+s$")
+        decades = page.get_by_role("list", name="Dates").get_by_role("link")
+        expect(decades).to_have_text(
+            [re.compile(rf"^\s*{year}s\b") for year in (950, 1950, 2010)]
         )
-        expect(decades).to_have_text(["950s", "1950s", "2010s"])
 
     def test_a_decade_opens_the_catalog_filtered_to_it(
         self, page, live_server, dated
     ):
         page.goto(f"{live_server.url}/browse/dates/")
-        page.get_by_role("link", name="950s", exact=True).click()
+        page.get_by_role("link", name="950s 1 record", exact=True).click()
+        page.get_by_role("link", name="Open in the catalog").click()
 
         expect(page).to_have_url(re.compile(r"[?&]decade=950\b"))
         titles = search_results(page).get_by_role("heading", level=2)

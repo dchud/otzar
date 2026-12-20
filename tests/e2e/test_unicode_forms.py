@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
-from tests.e2e.conftest import choose, login
+from tests.e2e.conftest import choose, login, search_results
 
 NAME = "Baḥya ben Joseph ibn Paḳuda"
 IMPORTED_TITLE = "Ḥovot ha-levavot"
@@ -47,9 +47,11 @@ class TestOneNameInTwoForms:
         ).to_be_visible()
         page.get_by_role("link", name=NAME).click()
 
-        expect(page.get_by_role("heading", level=1, name=NAME)).to_be_visible()
-        expect(page.get_by_text(IMPORTED_TITLE)).to_be_visible()
-        expect(page.get_by_text(TYPED_TITLE)).to_be_visible()
+        results = search_results(page).get_by_role("heading", level=2)
+        expect(results).to_have_count(2)
+        expect(results.filter(has_text=IMPORTED_TITLE)).to_be_visible()
+        expect(results.filter(has_text=TYPED_TITLE)).to_be_visible()
 
         page.goto(f"{live_server.url}/browse/authors/")
-        expect(page.get_by_role("link", name=NAME)).to_have_count(1)
+        authors = page.get_by_role("list", name="Authors")
+        expect(authors.get_by_role("link", name=NAME)).to_have_count(1)

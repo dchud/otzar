@@ -170,10 +170,13 @@ after them, so a template can still give one a width or a margin.
 | Navigation link | `nav-link` | The main navigation in the header. The link to the page's section carries `aria-current` and is `ink` on `subtle` |
 | Navigation bar | `nav-bar` holding `nav-bar-link`s | The main navigation below md, fixed to the bottom of the screen: an icon over each label, the current section in the accent |
 | Menu item | `menu-item` | An entry in a menu that opens from a button, such as the account menu: a link, or a button in a form |
-| Catalog frame | `frame` holding `frame-filters`, `frame-results` and `frame-preview` | The filters, the results and the picked record side by side. Below 68.75rem the preview drops out; below md the filters open as a sheet from a link to `#filters` |
+| Catalog frame | `frame` holding `frame-filters` or `browse-side`, then `frame-results` and `frame-preview` | Search and browse: what narrows the list, the list, and what is picked from it, side by side. Below 68.75rem the preview drops out. Below md the filters open as a sheet from a link to `#filters`, and a browse list's side column sits above its entries |
 | Facet value | `facet-value`, with `facet-check`, `facet-label`, `facet-count` and `facet-bar` | A link that adds a value to the search or, carrying `aria-current`, takes it out. The bar is the count against the largest in its group, in the accent |
 | Chip | `chips` holding `chip`, or `chip-chosen` | A short link set as a pill: a browse list on the catalog's front page, or a chosen filter that the link removes |
 | Result row | `result`, with `result-title`, `result-subtitle`, `result-line` and `result-meta` | One record in the results, as a single link: its title, subtitle, romanized title and byline in full, then its year, language and shelf; from md up those three sit in a column of one width at the row's end |
+| Browse lists | `browse-lists` holding `browse-lists-link`s | Every browse list with its size, the one shown on `selected`: a column, or on a phone a row that scrolls sideways |
+| Letters   | `letters` holding `letter`s | Narrows a browse list to the headings under one letter; the Hebrew ones run from the right. The chosen letter is filled with the accent, and one with nothing under it is not a link |
+| Entry     | `entry`, with `entry-heading`, `entry-line` and `entry-count` | One heading in a browse list, as a single link: the heading, another form of it, and how many records it has |
 | Record preview | `preview`, with `preview-fields` | The picked record beside the results; where the record came from is its last field |
 | Shelf     | `shelf-box` | Where a copy stands, in the preview and on the record page: `catalog/templates/catalog/_shelf.html` |
 | Record page | `record-page` holding `record-bar` and `record-columns`, which holds `record-card`, `record-copy` and `record-related` | The edition, this copy, and what else the catalog has. From 64rem up the copy stands beside the other two; below that they are one column |
@@ -190,9 +193,7 @@ partial:
 | Main navigation link | `templates/_main_nav_link.html` | One link, in the header or in the navigation bar, with the section marking and the queue's count |
 | Page heading | each page | `h1` in `text-2xl font-semibold` |
 | Link | each page | `text-link hover:underline` inside content; the main navigation uses `nav-link` and `nav-bar-link` |
-| List of entries | the browse pages | `divide-y divide-line`, a title in `font-medium` and its details in `text-sm text-muted` |
 | Related records | `catalog/templates/catalog/_related.html` | A few other records under what they share with this one, with a link to all of them in search |
-| Pagination | `catalog/templates/catalog/browse/_pagination.html` | |
 | Tabs | `ingest/templates/ingest/_ingest_nav.html` | The current tab is `ink` over an accent underline |
 | Table | the candidate list and the review queue | Column headings in `text-xs uppercase text-muted`; rows divided by `line`, with `hover` under the pointer |
 | Candidate row | `ingest/templates/ingest/_candidate_row.html` | One candidate record in the list a person chooses from |

@@ -79,7 +79,7 @@ class TestDarkMode:
         toggle(page).click()
 
         record = f"/catalog/{sample_record.record_id}/{sample_record.slug}/"
-        for path in ["/", "/browse/", "/search/?q=social", record]:
+        for path in ["/", "/browse/authors/", "/search/?q=social", record]:
             page.goto(f"{live_server.url}{path}")
             expect(page.locator("html")).to_have_class(re.compile("dark"))
             assert page.evaluate(PAGE_COLOURS)["background"] < 0.05

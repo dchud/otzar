@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load bidi humanize %}
+{% load bidi humanize static_version %}
 
 {% block title %}{% if selection.query %}{{ selection.query }} — Search{% else %}Catalog{% endif %} — otzar{% endblock %}
 
@@ -12,6 +12,7 @@
   Filters link, through :target, so they work without script; below
   the preview's width a row simply opens its record.
 {% endcomment %}
+<script src="{% versioned_static 'js/preview-list.js' %}"></script>
 {% with found=results %}
 <aside id="filters" class="frame-filters" aria-labelledby="filters-heading">
   <div class="frame-filters-head">
@@ -42,24 +43,7 @@
 </aside>
 
 <section class="frame-results" aria-labelledby="results-heading"
-         x-data="{
-           selected: '{{ preview.record_id|default:'' }}',
-           wide: false,
-           init() {
-             const query = window.matchMedia('(min-width: 68.75rem)');
-             this.wide = query.matches;
-             query.addEventListener('change', (event) => { this.wide = event.matches; });
-           },
-           show(event, link) {
-             if (!this.wide || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-             event.preventDefault();
-             this.selected = link.dataset.recordId;
-             htmx.ajax('GET', link.dataset.previewUrl, { target: '#preview', swap: 'innerHTML' });
-             const url = new URL(window.location.href);
-             url.searchParams.set('selected', this.selected);
-             window.history.replaceState(null, '', url);
-           },
-         }">
+         data-selected="{{ preview.record_id|default:'' }}" x-data="previewList($el.dataset.selected)">
   <div class="results-head">
     {% if selection.query %}
     <h1 id="results-heading" tabindex="-1" class="text-xl font-semibold">
@@ -71,8 +55,8 @@
       {{ totals.records|intcomma }} record{{ totals.records|pluralize }} · {{ totals.authors|intcomma }} author{{ totals.authors|pluralize }} · {{ totals.languages|intcomma }} language{{ totals.languages|pluralize }}
     </p>
     <nav aria-label="Browse lists" class="chips">
-      {% for name, href, count in browse_lists %}
-      <a href="{{ href }}" class="chip">{{ name }}{% if count is not None %} <span class="text-muted">{{ count|intcomma }}</span>{% endif %}</a>
+      {% for label, href, size, current in browse_lists %}
+      <a href="{{ href }}" class="chip">{{ label }}{% if size is not None %} <span class="text-muted">{{ size|intcomma }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
     {% endif %}
@@ -112,9 +96,9 @@
     {% for row in found.rows %}
     <li id="{{ row.record_id }}" class="scroll-mt-32">
       <a href="{{ row.url }}" class="result"
-         data-record-id="{{ row.record_id }}" data-preview-url="{{ row.preview_url }}"
+         data-value="{{ row.record_id }}" data-preview-url="{{ row.preview_url }}"
          @click="show($event, $el)"
-         :aria-current="wide && selected === $el.dataset.recordId ? 'true' : null">
+         :aria-current="isPicked($el) ? 'true' : null">
         <div class="result-text">
           <h2 class="result-title"{{ row.record.title|dir_attr }}>{{ row.record.title }}</h2>
           {% if row.record.subtitle %}<p class="result-subtitle"{{ row.record.subtitle|dir_attr }}>{{ row.record.subtitle }}</p>{% endif %}
