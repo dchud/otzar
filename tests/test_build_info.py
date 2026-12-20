@@ -1,5 +1,6 @@
 """Tests for the git identity the footer reports."""
 
+import re
 import subprocess
 
 import pytest
@@ -154,6 +155,14 @@ def test_context_carries_the_repository_url(settings):
 
     assert context["github_url"] == "https://github.com/dchud/otzar"
     assert context["build_info"] is None
+
+
+def test_the_help_link_is_a_page_of_the_published_docs(settings):
+    config = (settings.BASE_DIR / "mkdocs.yml").read_text()
+    site = re.search(r"^site_url: (\S+)$", config, re.MULTILINE).group(1)
+
+    assert site_chrome(_request())["help_url"] == f"{site}user-guide/"
+    assert (settings.BASE_DIR / "docs" / "user-guide.md").exists()
 
 
 def test_context_carries_the_build_resolved_at_startup(settings):

@@ -10,7 +10,7 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from catalog.models import Location, Record
-from catalog.search import ensure_fts_table
+from catalog.search import ensure_fts_table, index_record
 from ingest.models import ScanResult
 from ingest.views import LONG_PENDING_DAYS
 from sources.marc import parse_record
@@ -337,6 +337,81 @@ class TestAddingFromTheQueue:
         expect(page.get_by_role("status")).to_contain_text("Added ")
         added = Record.objects.exclude(title="Earlier").get()
         assert list(added.locations.all()) == [shelf]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestShelvesSetUpInTheAdmin:
+    def test_one_with_no_books_is_offered(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        staff_user.is_superuser = True
+        staff_user.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/admin/")
+        page.get_by_role("link", name="Shelves", exact=True).click()
+        page.get_by_role("link", name="Add shelf").first.click()
+        page.get_by_label("Name").fill("Study, top shelf")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text("was added successfully")).to_be_visible()
+
+        page.goto(f"{live_server.url}/ingest/queue/")
+        page.get_by_role("link", name="Use this record").click()
+        box = page.get_by_role("combobox", name="Shelf")
+        box.fill("stu")
+        expect(
+            page.get_by_role("option", name="Study, top shelf", selected=True)
+        ).to_be_visible()
+        box.press("Enter")
+        page.get_by_role("button", name="Add to catalog").click()
+        expect(page.get_by_role("status")).to_contain_text("Added ")
+        shelf = Record.objects.get().locations.get()
+        assert shelf.label == "Study, top shelf"
+
+    def test_one_shelf_written_three_ways_is_made_one(
+        self, page, live_server, staff_user, db
+    ):
+        ensure_fts_table()
+        staff_user.is_superuser = True
+        staff_user.save()
+        names = (
+            "Basement bookshelf, right near computer",
+            "Basement right bookshelf by computer",
+            "Basement bookshelf, right by computer",
+        )
+        for number, name in enumerate(names):
+            book = Record.objects.create(title=f"Book {number}")
+            book.locations.add(Location.objects.create(label=name))
+            index_record(book)
+        left = Location.objects.create(label="Left basement bookshelf")
+        book = Record.objects.create(title="Another book")
+        book.locations.add(left)
+        index_record(book)
+
+        login(page, live_server)
+        page.goto(f"{live_server.url}/admin/catalog/location/")
+        for name in names:
+            page.get_by_role("row", name=name).get_by_role("checkbox").check()
+        page.get_by_label("Action:").select_option(
+            "Merge selected shelves into one"
+        )
+        page.get_by_role("button", name="Run").click()
+
+        expect(page.get_by_role("radio")).to_have_count(3)
+        page.get_by_role("radio", name=names[2]).check()
+        page.get_by_role("button", name="Merge").click()
+        expect(
+            page.get_by_text(f"“{names[2]}” has 3 records.")
+        ).to_be_visible()
+        assert set(Location.objects.values_list("label", flat=True)) == {
+            names[2],
+            left.label,
+        }
+
+        page.goto(f"{live_server.url}/search/")
+        filters = page.get_by_role("complementary", name="Filters")
+        expect(filters.get_by_role("link")).to_have_text(
+            [re.compile(names[2] + r"\s+3"), re.compile(left.label + r"\s+1")]
+        )
 
 
 @pytest.mark.django_db(transaction=True)

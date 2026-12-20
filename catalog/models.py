@@ -492,9 +492,18 @@ class SeriesVolume(models.Model):
 
 
 class Location(models.Model):
-    label = NFCCharField(max_length=255, unique=True)
+    """A shelf, as the pages call it: somewhere a copy is kept."""
+
+    label = NFCCharField(
+        "name",
+        max_length=255,
+        unique=True,
+        help_text="As it is to be written: “Floor 1, Room B, Shelf 4a”.",
+    )
 
     class Meta:
+        verbose_name = "shelf"
+        verbose_name_plural = "shelves"
         ordering: ClassVar[list[str]] = ["label"]
 
     def __str__(self):

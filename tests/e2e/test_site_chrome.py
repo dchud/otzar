@@ -5,8 +5,9 @@ from playwright.sync_api import expect
 
 from ingest.models import ScanResult
 from otzar.build_info import GITHUB_URL, BuildInfo
+from otzar.context_processors import HELP_URL
 from tests.candidates import named, published_by
-from tests.e2e.conftest import login, search_results
+from tests.e2e.conftest import login, open_account_menu, search_results
 
 REPO_LINK = "otzar on GitHub, opens in a new tab"
 
@@ -85,6 +86,32 @@ class TestRepositoryLink:
         for path in ["/", "/browse/", "/search/"]:
             page.goto(f"{live_server.url}{path}")
             expect(page.get_by_role("link", name=REPO_LINK)).to_be_visible()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestHelp:
+    NAME = "Help (opens in a new tab)"
+
+    def test_anybody_can_open_the_guide_from_the_foot_of_a_page(
+        self, page, live_server
+    ):
+        page.goto(live_server.url)
+        link = page.get_by_role("contentinfo").get_by_role(
+            "link", name=self.NAME
+        )
+        expect(link).to_have_attribute("href", HELP_URL)
+        expect(link).to_have_attribute("target", "_blank")
+
+    @pytest.mark.parametrize("width", [1280, 375])
+    def test_the_account_menu_has_it(
+        self, page, live_server, staff_user, width
+    ):
+        page.set_viewport_size({"width": width, "height": 800})
+        login(page, live_server)
+        open_account_menu(page)
+        link = page.get_by_role("banner").get_by_role("link", name=self.NAME)
+        expect(link).to_be_visible()
+        expect(link).to_have_attribute("href", HELP_URL)
 
 
 @pytest.mark.django_db(transaction=True)

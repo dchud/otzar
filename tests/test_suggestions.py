@@ -131,6 +131,11 @@ class TestWhatTheCatalogHas:
         Author.objects.create(name="Yehudit, Misspelled")
         assert _labels("person", "yehudit") == []
 
+    def test_a_shelf_is_offered_before_it_has_a_book(self):
+        Location.objects.create(label="Shelf 1")
+        assert _labels("shelf", "") == ["Shelf 1", "Shelf 4a"]
+        assert _labels("shelf", "shelf") == ["Shelf 4a", "Shelf 1"]
+
     def test_a_name_the_catalog_has_is_not_offered_as_new(self):
         assert suggest("person", "judah halevi")["exact"]
         assert not suggest("person", "judah")["exact"]

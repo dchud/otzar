@@ -208,8 +208,12 @@ def _roles(typed):
     return [(rows[code], 1) for code in COMMON_ROLES]
 
 
+def _counted(model):
+    return model.objects.annotate(count=Count("records"))
+
+
 def _in_use(model):
-    return model.objects.annotate(count=Count("records")).filter(count__gt=0)
+    return _counted(model).filter(count__gt=0)
 
 
 def _people(typed):
@@ -294,7 +298,8 @@ def _shelves(typed):
             _Forms(shelf.label),
             shelf.count,
         )
-        for shelf in _in_use(Location)
+        # One with no books was set up for those to come.
+        for shelf in _counted(Location).order_by("label")
     ]
     if typed:
         return _ranked(typed, rows, by_sound=True)
