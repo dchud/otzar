@@ -97,7 +97,7 @@
       {% if people %}
       <dt class="sr-only">People</dt>
       <dd>
-        {% for group in people %}{% if not forloop.first %}; {% endif %}{% for author in group.authors %}{% if not forloop.first %}; {% endif %}<a href="{% url 'author-detail-no-slug' pk=author.pk %}" class="text-link hover:underline">{{ author.name|bdi }}</a>{% if author.name_romanized and author.name_romanized != author.name %} <span class="text-muted">/ {{ author.name_romanized|bdi }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}
+        {% for group in people %}{% if not forloop.first %}; {% endif %}{% for author in group.authors %}{% if not forloop.first %}; {% endif %}<a href="{% url 'home' %}?author={{ author.pk }}" class="text-link hover:underline">{{ author.name|bdi }}</a>{% if author.name_romanized and author.name_romanized != author.name %} <span class="text-muted">/ {{ author.name_romanized|bdi }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}
       </dd>
       {% endif %}
 
@@ -144,7 +144,7 @@
       {% if record.subjects.all %}
       <dt class="sr-only">Subjects</dt>
       <dd class="record-subjects">
-        {% for subject in record.subjects.all %}<span class="text-muted">{{ forloop.counter }}.&nbsp;</span><a href="{% url 'subject-detail-no-slug' pk=subject.pk %}" class="text-link hover:underline">{{ subject.heading|bdi }}</a> {% endfor %}
+        {% for subject in record.subjects.all %}<span class="text-muted">{{ forloop.counter }}.&nbsp;</span><a href="{% url 'home' %}?subject={{ subject.pk }}" class="text-link hover:underline">{{ subject.heading|bdi }}</a> {% endfor %}
       </dd>
       {% endif %}
 

@@ -20,7 +20,7 @@ def _request(path):
         ("/search/", "search"),
         ("/browse/", "browse"),
         ("/browse/authors/", "browse"),
-        ("/browse/places/Jerusalem/", "browse"),
+        ("/browse/places/preview/", "browse"),
         ("/ingest/scan/", "add"),
         ("/ingest/scan-title/", "add"),
         ("/ingest/new/", "add"),

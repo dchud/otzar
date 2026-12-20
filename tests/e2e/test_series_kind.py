@@ -118,8 +118,9 @@ class TestConfirmingAPublishersSeries:
 
         page.goto(f"{live_server.url}/browse/series/")
 
-        expect(page.get_by_text("Publisher's series")).to_be_visible()
-        expect(page.get_by_text("1 record")).to_be_visible()
+        expect(
+            page.get_by_role("link", name="ArtScroll series 1 record")
+        ).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)

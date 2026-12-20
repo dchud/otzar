@@ -84,7 +84,7 @@ class TestReadableText:
     def test_catalog_pages(self, page, live_server, sample_record, mode):
         set_mode(page, mode)
         record = f"/catalog/{sample_record.record_id}/{sample_record.slug}/"
-        paths = ["/", "/browse/", "/browse/authors/", "/search/?q=social"]
+        paths = ["/", "/browse/authors/", "/search/?q=social"]
         for path in [*paths, record]:
             page.goto(f"{live_server.url}{path}")
             assert page.evaluate(LOW_CONTRAST_TEXT) == [], path

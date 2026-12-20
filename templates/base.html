@@ -56,7 +56,7 @@
         <button type="submit" class="btn btn-primary hidden lg:inline-flex">Search</button>
       </form>
       <nav aria-label="Main" class="hidden md:flex items-center gap-1 ms-auto">
-        {% url 'catalog_search' as search_url %}{% url 'browse-index' as browse_url %}
+        {% url 'catalog_search' as search_url %}{% url 'browse-list' 'authors' as browse_url %}
         {% include "_main_nav_link.html" with section="search" href=search_url label="Search" %}
         {% include "_main_nav_link.html" with section="browse" href=browse_url label="Browse" %}
         {% if user.is_authenticated %}

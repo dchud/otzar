@@ -65,10 +65,31 @@ FACETS = (
     ("shelf", "Shelf", 5),
 )
 
+# Filters with no column of values beside the results. The browse lists
+# and the record page link to the records of one author, publisher,
+# place or series, and the page that opens shows it as a filter to take
+# out: the heading, and the model and field its name is in.
+LINKED = (
+    ("author", "Author", Author, "name"),
+    ("publisher", "Publisher", Publisher, "name"),
+    ("place", "Place", None, ""),
+    ("series", "Series", Series, "title"),
+)
+
 # Everything a search can be narrowed by, in the order a URL carries it.
-# Author is not a facet: a record page links to all the works of its
-# people, and the list that opens shows them as filters to take out.
-FILTERS = ("author", *(key for key, _, _ in FACETS))
+FILTERS = (
+    *(key for key, _, _, _ in LINKED),
+    *(key for key, _, _ in FACETS),
+)
+
+# Where the filters kept outside the record's own row are kept.
+_THROUGH = {
+    "author": (Contribution, "author_id"),
+    "publisher": (Record.publishers.through, "publisher_id"),
+    "series": (Record.series.through, "series_id"),
+    "subject": (Record.subjects.through, "subject_id"),
+    "shelf": (Record.locations.through, "location_id"),
+}
 
 # Marks a record's URL as opened from a list. The rest of that list's
 # parameters follow it, so the record page can find the list again.
@@ -110,6 +131,9 @@ class Selection:
     path: str = "/"
     query: str = ""
     author: tuple = ()
+    publisher: tuple = ()
+    place: tuple = ()
+    series: tuple = ()
     language: tuple = ()
     decade: tuple = ()
     subject: tuple = ()
@@ -129,6 +153,9 @@ class Selection:
             path=request.path,
             query=query,
             author=_ints(data.getlist("author")),
+            publisher=_ints(data.getlist("publisher")),
+            place=_strings(data.getlist("place")),
+            series=_ints(data.getlist("series")),
             language=_strings(data.getlist("language")),
             decade=_ints(data.getlist("decade")),
             subject=_ints(data.getlist("subject")),
@@ -219,12 +246,16 @@ class Facet:
 
 def _narrow(records, selection, skip=None):
     """*records* narrowed by every filter the reader chose but *skip*."""
-    if selection.author:
-        records = records.filter(
-            pk__in=Contribution.objects.filter(
-                author_id__in=selection.author
-            ).values("record_id")
-        )
+    for key, (through, column) in _THROUGH.items():
+        chosen = getattr(selection, key)
+        if chosen and key != skip:
+            records = records.filter(
+                pk__in=through.objects.filter(
+                    **{f"{column}__in": chosen}
+                ).values("record_id")
+            )
+    if selection.place:
+        records = records.filter(place_of_publication__in=selection.place)
     if skip != "language" and selection.language:
         records = records.filter(language__in=selection.language)
     if skip != "decade" and selection.decade:
@@ -235,18 +266,6 @@ def _narrow(records, selection, skip=None):
                 date_of_publication__lte=decade + 9,
             )
         records = records.filter(IN_A_DECADE & years)
-    if skip != "subject" and selection.subject:
-        records = records.filter(
-            pk__in=Record.subjects.through.objects.filter(
-                subject_id__in=selection.subject
-            ).values("record_id")
-        )
-    if skip != "shelf" and selection.shelf:
-        records = records.filter(
-            pk__in=Record.locations.through.objects.filter(
-                location_id__in=selection.shelf
-            ).values("record_id")
-        )
     return records
 
 
@@ -481,26 +500,40 @@ def _matching(selection):
     return base
 
 
-def _chosen_authors(selection):
-    if not selection.author:
-        return []
-    names = dict(
-        Author.objects.filter(pk__in=selection.author).values_list(
-            "pk", "name"
-        )
-    )
+def _chosen_linked(selection):
+    """The chosen values that are in no facet, named, to take out."""
+    chosen = []
+    for key, heading, model, name in LINKED:
+        values = getattr(selection, key)
+        names = {}
+        if values and model is not None:
+            names = dict(
+                model.objects.filter(pk__in=values).values_list("pk", name)
+            )
+        chosen += [
+            (
+                heading,
+                FacetValue(
+                    value=value,
+                    label=names.get(value, str(value)),
+                    count=0,
+                    selected=True,
+                    url=selection.toggle_url(key, value),
+                ),
+            )
+            for value in values
+        ]
+    return chosen
+
+
+def first_rows(selection, limit):
+    """The first *limit* rows of *selection*, without the rest of the
+    page they would be on."""
+    records = _narrow(_matching(selection), selection)
+    ordered = records.order_by(*_ORDERING[selection.sort])
     return [
-        (
-            "Author",
-            FacetValue(
-                value=pk,
-                label=names.get(pk, str(pk)),
-                count=0,
-                selected=True,
-                url=selection.toggle_url("author", pk),
-            ),
-        )
-        for pk in selection.author
+        _row(record, selection)
+        for record in ordered.prefetch_related(*_PREFETCH)[:limit]
     ]
 
 
@@ -509,7 +542,7 @@ def find(selection):
     base = _matching(selection)
     facets = _facets(base, selection)
     page, rows = _page_rows(_narrow(base, selection), selection)
-    chosen = _chosen_authors(selection) + [
+    chosen = _chosen_linked(selection) + [
         (facet.label, value)
         for facet in facets
         for value in (*facet.shown, *facet.more)
@@ -571,15 +604,20 @@ def place_in_list(record, selection):
     return place
 
 
-def preview_record(selection, rows):
-    """The record the preview shows: the one picked, or the first row."""
-    queryset = Record.objects.prefetch_related(
+def previewable():
+    """The records, with what the preview of one shows."""
+    return Record.objects.prefetch_related(
         "contributions__author",
         "subjects",
         "publishers",
         "locations",
         "series",
     )
+
+
+def preview_record(selection, rows):
+    """The record the preview shows: the one picked, or the first row."""
+    queryset = previewable()
     if selection.selected:
         record = queryset.filter(record_id=selection.selected).first()
         if record is not None:
@@ -593,26 +631,9 @@ def catalog_totals():
     """The counts the catalog's front page leads with."""
     return {
         "records": Record.objects.count(),
-        "authors": Author.objects.count(),
+        "authors": Contribution.objects.values("author").distinct().count(),
         "languages": Record.objects.exclude(language="")
         .values("language")
         .distinct()
         .count(),
     }
-
-
-def browse_lists():
-    """Each browse list, with how many entries it holds."""
-    return [
-        ("Authors", reverse("browse-authors"), Author.objects.count()),
-        ("Titles", reverse("browse-titles"), Record.objects.count()),
-        ("Subjects", reverse("browse-subjects"), Subject.objects.count()),
-        ("Series", reverse("browse-series"), Series.objects.count()),
-        (
-            "Publishers",
-            reverse("browse-publishers"),
-            Publisher.objects.count(),
-        ),
-        ("Locations", reverse("browse-locations"), Location.objects.count()),
-        ("Dates", reverse("browse-dates"), None),
-    ]

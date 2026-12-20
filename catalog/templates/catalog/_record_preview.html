@@ -25,7 +25,7 @@
     <dt>Author{{ preview.contributions.all|length|pluralize }}</dt>
     <dd>
       {% for contribution in preview.contributions.all %}
-      <span class="block"><a href="{% url 'author-detail-no-slug' pk=contribution.author.pk %}" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>{% if contribution.roles %} <span class="text-muted">{{ contribution.roles|role_names|bdi }}</span>{% endif %}</span>
+      <span class="block"><a href="{% url 'home' %}?author={{ contribution.author.pk }}" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>{% if contribution.roles %} <span class="text-muted">{{ contribution.roles|role_names|bdi }}</span>{% endif %}</span>
       {% if contribution.author.name_romanized %}<span class="block text-muted">{{ contribution.author.name_romanized|bdi }}</span>{% endif %}
       {% endfor %}
     </dd>
@@ -50,7 +50,7 @@
     <dt>Subject{{ preview.subjects.all|length|pluralize }}</dt>
     <dd>
       {% for subject in preview.subjects.all %}
-      <span class="block"><a href="{% url 'subject-detail-no-slug' pk=subject.pk %}" class="text-link hover:underline">{{ subject.heading|bdi }}</a></span>
+      <span class="block"><a href="{% url 'home' %}?subject={{ subject.pk }}" class="text-link hover:underline">{{ subject.heading|bdi }}</a></span>
       {% endfor %}
     </dd>
     {% endif %}
