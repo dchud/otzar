@@ -76,7 +76,7 @@ endpoint and credentials of the media bucket above.
 | `SRU_LC_URL` | No | `http://lx2.loc.gov:210/LCDB` | Library of Congress SRU endpoint. |
 | `SRU_DNB_URL` | No | `https://services.dnb.de/sru/dnb` | Deutsche Nationalbibliothek SRU endpoint. |
 | `SRU_VIAF_URL` | No | `https://viaf.org/viaf/search` | VIAF authority search endpoint. |
-| `SRU_REQUEST_DELAY` | No | `3` | Seconds to wait between requests to external catalogs. Respects rate limits on public endpoints. |
+| `SRU_REQUEST_DELAY` | No | `1` | Seconds from one request to a catalog to the next. VIAF waits 3 unless this is set. |
 
 ### Site settings
 

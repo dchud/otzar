@@ -132,7 +132,7 @@ def test_an_empty_setting_means_its_default():
     assert all(u.startswith("http") for u in values["catalogs"])
     assert values["covers"].startswith("https")
     assert values["viaf"].startswith("https")
-    assert values["delays"] == [3, 3]
+    assert values["delays"] == [1, 3]
 
 
 def test_a_transaction_takes_the_write_lock_when_it_starts():
