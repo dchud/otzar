@@ -47,7 +47,7 @@
   <div class="results-head">
     {% if selection.query %}
     <h1 id="results-heading" tabindex="-1" class="text-xl font-semibold">
-      {{ found.count|intcomma }} result{{ found.count|pluralize }} for “{{ selection.query|bdi }}”
+      {% if found.offers %}Nothing has “{{ selection.query|bdi }}”{% else %}{{ found.typed_count|intcomma }} result{{ found.typed_count|pluralize }} for “{{ selection.query|bdi }}”{% if found.other_count %}, <span class="results-also">and <a href="{{ found.others_url }}" class="text-link hover:underline">{{ found.other_count|intcomma }} with {{ found.other_count|pluralize:"another spelling,other spellings" }}</a></span>{% endif %}{% endif %}
     </h1>
     {% else %}
     <h1 id="results-heading" tabindex="-1" class="text-xl font-semibold">Catalog</h1>
@@ -62,6 +62,7 @@
     {% endif %}
   </div>
 
+  {% if not found.offers %}
   <div class="results-toolbar">
     {% if found.count %}
     <p class="text-sm text-muted">{{ found.page.start_index|intcomma }}–{{ found.page.end_index|intcomma }} of {{ found.count|intcomma }}</p>
@@ -93,32 +94,16 @@
       <noscript><button type="submit" class="btn btn-secondary">Sort</button></noscript>
     </form>
   </div>
+  {% endif %}
 
   {% if found.rows %}
-  <ol class="results" aria-labelledby="results-heading">
-    {% for row in found.rows %}
-    <li id="{{ row.record_id }}" class="scroll-mt-32">
-      <a href="{{ row.url }}" class="result"
-         data-value="{{ row.record_id }}" data-preview-url="{{ row.preview_url }}"
-         @click="show($event, $el)"
-         :aria-current="isPicked($el) ? 'true' : null">
-        <div class="result-text">
-          <h2 class="result-title"{{ row.record.title|text_attrs:row.record.language }}>{{ row.record.title }}</h2>
-          {% if row.record.subtitle %}<p class="result-subtitle"{{ row.record.subtitle|text_attrs:row.record.language }}>{{ row.record.subtitle }}</p>{% endif %}
-          {% if row.romanized_title %}<p class="result-subtitle"{{ row.romanized_title|text_attrs:row.record.language }}>{{ row.romanized_title }}</p>{% endif %}
-          {% if row.byline %}
-          <p class="result-line"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>
-          {% endif %}
-        </div>
-        <span class="result-meta">
-          <span class="result-shelf">{% if row.shelves %}<svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{{ row.shelves|bdi }}{% endif %}</span>
-          <span class="result-year">{{ row.record.year_display }}</span>
-          <span class="result-language">{{ row.language }}</span>
-        </span>
-      </a>
-    </li>
-    {% endfor %}
-  </ol>
+  {% if found.typed_rows %}
+  {% include "catalog/_result_list.html" with rows=found.typed_rows named_by="results-heading" %}
+  {% endif %}
+  {% if found.other_rows %}
+  <h2 id="other-spellings" class="results-spellings"><span class="font-semibold">Other spellings:</span> {% for spelling in found.first_spellings %}{% if not forloop.first %}, {% endif %}{{ spelling|bdi }}{% endfor %}{% if found.more_spellings %} and {{ found.more_spellings }} more{% endif %}</h2>
+  {% include "catalog/_result_list.html" with rows=found.other_rows named_by="other-spellings" %}
+  {% endif %}
 
   {% if found.page.has_other_pages %}
   <nav class="results-pages" aria-label="Pages of results">
@@ -132,6 +117,10 @@
   </nav>
   {% endif %}
 
+  {% elif found.offers %}
+  <p class="results-nearby">
+    The catalog has: {% for offer, url in found.offers %}{% if not forloop.first %}, {% endif %}<a href="{{ url }}" class="text-link hover:underline">{{ offer.query|bdi }}</a> <span class="text-muted">{{ offer.count|intcomma }}</span>{% endfor %}
+  </p>
   {% elif selection.query %}
   <p class="results-empty">
     No records match “{{ selection.query|bdi }}”{% if found.chosen %} with these filters. <a href="{{ selection.clear_url }}" class="text-link hover:underline">Clear the filters</a>{% endif %}.

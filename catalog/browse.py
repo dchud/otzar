@@ -19,7 +19,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count
 from django.urls import reverse
 
-from catalog import filing, letters, results, sets
+from catalog import filing, letters, results, sets, sounds
 from catalog.models import (
     Author,
     Contribution,
@@ -54,11 +54,17 @@ class Entry:
     def words(self):
         return letters.words(self.heading)
 
-    def is_called(self, wanted):
-        """The name one of the spellings *wanted* is found in, or None."""
-        for name in (self.heading, self.subtitle, *self.others):
+    def is_called(self, wanted, heard):
+        """The name that one of the spellings *wanted* is found in, or
+        else one that has words sounding like *heard*, or None."""
+        names = [*filter(None, (self.heading, self.subtitle, *self.others))]
+        for name in names:
             for spelling in letters.spellings(name):
                 if any(each in spelling for each in wanted):
+                    return name
+        for name in names if heard else ():
+            for reading in sounds.readings(name):
+                if any(f" {each}" in f" {reading}" for each in heard):
                     return name
         return None
 
@@ -372,8 +378,9 @@ class Page:
         self._matched = {}
         if choice.find:
             wanted = letters.spellings(choice.find)
+            heard = sounds.readings(choice.find)
             for entry in entries:
-                name = entry.is_called(wanted)
+                name = entry.is_called(wanted, heard)
                 if name is not None:
                     self._matched[entry.value] = name
             entries = [each for each in entries if each.value in self._matched]

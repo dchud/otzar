@@ -1,9 +1,11 @@
 import logging
 import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 
 from django.db import connection, transaction
 
-from catalog import letters
+from catalog import letters, sounds, spellings
 from catalog.isbn import both_forms, compact, has_check_digit
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,7 @@ FTS_TEXT_COLUMNS = {
     "title_romanized": "title_romanized",
     "subtitle": "subtitle",
     "part_title": "volume_part_title",
+    "responsibility": "statement_of_responsibility",
     "place": "place_of_publication",
     "publication": "publication_statement",
     "notes": "notes",
@@ -47,9 +50,19 @@ _INDEXED_RELATIONS = (
     "external_identifiers",
 )
 
-# Columns derived from the other columns rather than from the record:
-# what their words are also found by.
-FTS_DERIVED_COLUMNS = ("other_forms",)
+# Columns derived from the other columns rather than from the record.
+# The first is what their words are also found by. The second has, for
+# each word of the text and of those other forms, what stands for how it
+# sounds (see catalog.sounds), in the order of the text. The third has
+# the same words as the record writes them, place for place with the
+# second, so that a page can name the spellings a search found.
+FTS_DERIVED_COLUMNS = ("other_forms", "sounds", "written")
+
+# Columns that are kept and not searched.
+FTS_UNINDEXED_COLUMNS = ("record_id", "written")
+
+# Columns whose words have no other spelling.
+_WITHOUT_SOUNDS = ("identifiers",)
 
 # The full column list, in the order the table declares them.
 FTS_COLUMNS = (
@@ -63,7 +76,7 @@ FTS_COLUMNS = (
 # a guess at the word, so a hit on one counts for half a hit on the text
 # as written. That is what ranks a record carrying ספר above one carrying
 # only הספר or מספר.
-FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5}
+FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5, "written": 0.0}
 
 # The words taken from one query. Each is looked up several ways, so a
 # query of thousands would hold up everyone else's.
@@ -113,7 +126,8 @@ def hebrew_stems(word):
 
 
 def _other_forms(values):
-    """What the words of *values* are also found by, as text.
+    """What the words of *values* are also found by, each with how it is
+    written.
 
     Hebrew words without their particles, tied words closed up, and what
     follows an apostrophe. Each form appears once, whichever fields it
@@ -122,15 +136,32 @@ def _other_forms(values):
     forms = {}
     for value in values:
         words = letters.words(value)
-        found = [stem for word in words for stem in hebrew_stems(word)]
+        found = [(stem, stem) for word in words for stem in hebrew_stems(word)]
         found += [
-            word
-            for word in letters.closed_up(value)
+            (word, run)
+            for word, (run, _) in zip(
+                letters.closed_up(value), letters.as_written(value)
+            )
             if word not in words and not word.isdecimal()
         ]
-        found += letters.after_apostrophes(value)
-        forms.update(dict.fromkeys(found))
-    return " ".join(forms)
+        found += [(word, word) for word in letters.after_apostrophes(value)]
+        for word, written in found:
+            forms.setdefault(word, written)
+    return forms
+
+
+def _sounds(values):
+    """What stands for each word of *values* and of their other forms by
+    how it sounds, and those words as written, place for place."""
+    places, written = [], []
+    for value in values:
+        places += sounds.places(value)
+        for _, words in letters.as_written(value):
+            written += words
+    for form in _other_forms(values).values():
+        places.append(sounds.place(form) or sounds.NO_KEY)
+        written.append(form)
+    return " ".join(places), " ".join(written)
 
 
 def _table_columns():
@@ -143,7 +174,7 @@ def _table_columns():
 def _create_fts_table():
     """Create the FTS5 virtual table from the current column list."""
     columns = ",\n".join(
-        f"{name} UNINDEXED" if name == "record_id" else name
+        f"{name} UNINDEXED" if name in FTS_UNINDEXED_COLUMNS else name
         for name in FTS_COLUMNS
     )
     with connection.cursor() as cursor:
@@ -277,7 +308,10 @@ def _row_values(record):
         for column, value in text.items()
     }
     row["record_id"] = record.record_id
-    row["other_forms"] = _other_forms(text.values())
+    row["other_forms"] = " ".join(_other_forms(text.values()))
+    row["sounds"], row["written"] = _sounds(
+        [text[column] for column in text if column not in _WITHOUT_SOUNDS]
+    )
     return [row[column] for column in FTS_COLUMNS]
 
 
@@ -339,8 +373,54 @@ def _match_group(piece):
     return "(" + " OR ".join(dict.fromkeys(alternatives)) + ")"
 
 
-def _sanitize_query(query):
-    """Turn a query string into an FTS5 MATCH expression, or None.
+@dataclass(frozen=True)
+class Query:
+    """What somebody typed, read for FTS5.
+
+    ``typed`` matches the records that have every word as typed, in any
+    of the ways `_match_group` gives. ``every`` matches those and the
+    records that have another spelling of one word or more. The two are
+    the same when no word has one.
+    """
+
+    typed: str
+    every: str
+    # What the other spellings stand as in the index, and the words they
+    # are other spellings of.
+    places: frozenset = frozenset()
+    words: frozenset = frozenset()
+
+    @property
+    def has_others(self):
+        return self.every != self.typed
+
+
+def _other_phrases(piece, listed):
+    """What *piece*, a run of tied words, is searched by in the index of
+    sounds: the key of each word, and one at a time the other words that
+    *listed* has for it. Nothing when no word has a key or is listed.
+
+    The piece is taken as typed, without a Hebrew particle, and closed
+    up, as `_match_group` takes it.
+    """
+    first, *rest = piece
+    phrases = {}
+    for words in (
+        piece,
+        *([stem, *rest] for stem in hebrew_stems(first)),
+        ["".join(piece)],
+    ):
+        places = [sounds.place(word) for word in words]
+        if any(not place.startswith(sounds.NO_KEY) for place in places):
+            phrases[tuple(places)] = None
+        for at, place in enumerate(places):
+            for other in listed.get(place, ()):
+                phrases[(*places[:at], other, *places[at + 1 :])] = None
+    return list(phrases)
+
+
+def read_query(query):
+    """Read a query string for FTS5, or return None when it has no word.
 
     Every word has to match, each by the alternatives `_match_group`
     builds, up to `MAX_QUERY_WORDS` of them. Only letters and numbers
@@ -348,18 +428,36 @@ def _sanitize_query(query):
     ISBN can also be typed with spaces in it.
     """
     pieces, room = [], MAX_QUERY_WORDS
-    for piece in letters.pieces(query):
+    for piece, heard in zip(
+        letters.pieces(query), letters.pieces(sounds.het_as_kh(query))
+    ):
         if room <= 0:
             break
-        pieces.append(piece[:room])
+        pieces.append((piece[:room], heard[:room]))
         room -= len(piece)
     if not pieces:
         return None
-    expression = " AND ".join(dict.fromkeys(map(_match_group, pieces)))
+
+    listed = spellings.listed()
+    typed, every, places, words = {}, {}, set(), set()
+    for piece, heard in pieces:
+        as_typed = f"- sounds : {_match_group(piece)}"
+        typed[as_typed] = None
+        phrases = _other_phrases(heard, listed)
+        if phrases:
+            others = " OR ".join(map(_phrase, phrases))
+            every[f"({as_typed} OR sounds : ({others}))"] = None
+            places.update(place for phrase in phrases for place in phrase)
+        else:
+            every[as_typed] = None
+        words.update(piece, ["".join(piece)], hebrew_stems(piece[0]))
+
+    typed, every = " AND ".join(typed), " AND ".join(every)
     isbn = compact(query)
     if len(pieces) > 1 and isbn and has_check_digit(isbn):
-        expression = f"({expression}) OR {_match_group([isbn])}"
-    return expression
+        as_isbn = f"- sounds : {_match_group([isbn])}"
+        typed, every = f"({typed}) OR {as_isbn}", f"({every}) OR {as_isbn}"
+    return Query(typed, every, frozenset(places), frozenset(words))
 
 
 def _rank_expression():
@@ -371,21 +469,9 @@ def _rank_expression():
     return f"bm25({FTS_TABLE}, {weights})"
 
 
-def search(query, limit=50):
-    """Search the FTS index. Returns a list of (record_id, rank) tuples.
-
-    Lower rank is better, as with FTS5's own ``rank`` column. A limit of
-    None returns every match.
-    """
-    ensure_fts_table()
-    if not query or not query.strip():
-        return []
-
-    sanitized = _sanitize_query(query)
-    if not sanitized:
-        return []
-
-    # SQLite reads a negative LIMIT as no limit at all.
+def _ranked(expression):
+    """The (record_id, rank) of every row *expression* matches, best
+    first."""
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
@@ -393,20 +479,52 @@ def search(query, limit=50):
             FROM {FTS_TABLE}
             WHERE {FTS_TABLE} MATCH %s
             ORDER BY score
-            LIMIT %s
             """,
-            [sanitized, -1 if limit is None else limit],
+            [expression],
         )
         return cursor.fetchall()
 
 
-def ranked_record_ids(query):
-    """Every record id the query matches, best match first."""
-    return [record_id for record_id, _ in search(query, limit=None)]
+@dataclass
+class Found:
+    """What a query matches, as (record_id, rank), the best of each group
+    first: the records that have the words as typed, and the rest, which
+    have another spelling of one word or more."""
+
+    typed: list = field(default_factory=list)
+    others: list = field(default_factory=list)
+
+
+def find(query):
+    """Every record *query*, as `read_query` gives it, matches."""
+    if query is None:
+        return Found()
+    ensure_fts_table()
+    found = Found(_ranked(query.typed))
+    if query.has_others:
+        typed = {record_id for record_id, _ in found.typed}
+        found.others = [
+            row for row in _ranked(query.every) if row[0] not in typed
+        ]
+    return found
+
+
+def search(text, limit=50):
+    """Search the FTS index for *text*. Returns a list of (record_id,
+    rank) tuples.
+
+    The records with the words as typed come first and those with another
+    spelling after them, whatever their ranks. Within each, lower rank is
+    better, as with FTS5's own ``rank`` column. A limit of None returns
+    every match.
+    """
+    found = find(read_query(text))
+    return [*found.typed, *found.others][:limit]
 
 
 def filter_matching(records, query):
-    """Narrow a Record queryset to the records the query matches.
+    """Narrow a Record queryset to the records *query*, as `read_query`
+    gives it, matches in any spelling.
 
     The match runs inside the database as a subquery, so it holds
     however many records match. A query with no word to match matches
@@ -414,31 +532,94 @@ def filter_matching(records, query):
     """
     from django.db.models.expressions import RawSQL
 
-    ensure_fts_table()
-    sanitized = _sanitize_query(query)
-    if not sanitized:
+    if query is None:
         return records.none()
+    ensure_fts_table()
     return records.filter(
         record_id__in=RawSQL(
             f"SELECT record_id FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH %s",
-            [sanitized],
+            [query.every],
         )
     )
 
 
-def search_records(query, limit=50):
-    """Search and return Record instances, ordered by relevance."""
+def search_records(text, limit=50):
+    """Search and return Record instances, in the order of `search`."""
     from catalog.models import Record
 
-    results = search(query, limit)
-    if not results:
-        return Record.objects.none()
+    record_ids = [record_id for record_id, _ in search(text, limit)]
+    records = Record.objects.in_bulk(record_ids, field_name="record_id")
+    return [records[each] for each in record_ids if each in records]
 
-    record_ids = [r[0] for r in results]
-    records = Record.objects.filter(record_id__in=record_ids)
 
-    id_to_rank = {r[0]: r[1] for r in results}
-    return sorted(records, key=lambda r: id_to_rank.get(r.record_id, 0))
+def _read_alike(written):
+    """*written* as it is compared: without capitals, marks and ties."""
+    return "".join(letters.words(written))
+
+
+def words_heard(expression, places):
+    """For each record *expression* matches, the words in it that are in
+    *places*: yields (record_id, {word: the word as written})."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT record_id, sounds, written
+            FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH %s
+            """,
+            [expression],
+        )
+        for record_id, heard, written in cursor:
+            yield (
+                record_id,
+                {
+                    _read_alike(word): word
+                    for place, word in zip(
+                        (heard or "").split(" "), (written or "").split(" ")
+                    )
+                    if place in places
+                },
+            )
+
+
+def _as_headed(word):
+    """*word* with a capital, as a name or a title has it."""
+    return word[:1].upper() + word[1:]
+
+
+class Spellings:
+    """Spellings met in records: how many records have each, and the way
+    each is written most often."""
+
+    def __init__(self):
+        self._records = Counter()
+        self._written = defaultdict(Counter)
+
+    def add(self, word, written):
+        self._records[word] += 1
+        self._written[word][_as_headed(written)] += 1
+
+    def commonest(self):
+        """Each as written, the one in most records first."""
+        ordered = sorted(self._records.items(), key=lambda n: (-n[1], n[0]))
+        return [
+            self._written[word].most_common(1)[0][0] for word, _ in ordered
+        ]
+
+
+def other_spellings(query, record_ids):
+    """The spellings other than the typed ones that *query* found in the
+    records *record_ids*, the commonest first."""
+    met = Spellings()
+    wanted = set(record_ids)
+    if wanted and query.has_others:
+        others = f"({query.every}) NOT ({query.typed})"
+        for record_id, words in words_heard(others, query.places):
+            if record_id not in wanted:
+                continue
+            for word, written in words.items():
+                if word not in query.words:
+                    met.add(word, written)
+    return met.commonest()
 
 
 def reindex_all():

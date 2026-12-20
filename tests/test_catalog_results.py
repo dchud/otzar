@@ -5,7 +5,14 @@ import pytest
 from django.test import Client, RequestFactory
 
 from catalog import results
-from catalog.models import Author, Location, Publisher, Record, Subject
+from catalog.models import (
+    Author,
+    Location,
+    Publisher,
+    Record,
+    SpellingGroup,
+    Subject,
+)
 from catalog.search import ensure_fts_table, index_record, reindex_all
 
 
@@ -320,3 +327,162 @@ class TestBlankLanguages:
         record = Record.objects.create(title="Six", language="   ")
         page = client.get(f"/catalog/{record.record_id}/{record.slug}/")
         assert page.context["description"] == []
+
+
+class TestOtherSpellings:
+    """The records with the word as typed come first, whatever the order
+    and the page, and the rest follow under a line that names theirs."""
+
+    TYPED, OTHERS = 30, 24
+
+    @pytest.fixture
+    def names(self, db):
+        """Chaim in 30 records and Ḥayim or Haim in 24, which are newer,
+        by year and by when they were added, and have the name twice."""
+        ensure_fts_table()
+        Record.objects.bulk_create(
+            [
+                *(
+                    Record(
+                        record_id=f"typed-{n}",
+                        title=f"Chaim {n}",
+                        date_of_publication=1900 + n,
+                        language="yid",
+                    )
+                    for n in range(self.TYPED)
+                ),
+                *(
+                    Record(
+                        record_id=f"other-{n}",
+                        title=f"{name} {name} {n}",
+                        date_of_publication=(1800, 1950)[n % 2] + n,
+                        language="heb" if n % 2 else "yid",
+                    )
+                    for n, name in enumerate(
+                        ["Ḥayim"] * 20 + ["Haim"] * (self.OTHERS - 20)
+                    )
+                ),
+                Record(title="Filler"),
+            ]
+        )
+        reindex_all()
+
+    @pytest.mark.parametrize("sort", list(results.SORTS))
+    def test_the_word_as_typed_comes_first_in_every_order(self, names, sort):
+        listed = []
+        for page in ("1", "2", "3"):
+            found = results.find(_selection(q="Chaim", sort=sort, page=page))
+            assert [*found.typed_rows, *found.other_rows] == found.rows
+            assert {row.record_id[:5] for row in found.typed_rows} <= {"typed"}
+            assert {row.record_id[:5] for row in found.other_rows} <= {"other"}
+            listed += [row.record_id for row in found.rows]
+        assert len(set(listed)) == len(listed) == self.TYPED + self.OTHERS
+        assert all(each.startswith("typed") for each in listed[: self.TYPED])
+
+    @pytest.mark.parametrize("sort, sign", [("year", -1), ("year-asc", 1)])
+    def test_the_order_holds_inside_each_group(self, names, sort, sign):
+        rows = [
+            row
+            for page in ("1", "2", "3")
+            for row in results.find(
+                _selection(q="Chaim", sort=sort, page=page)
+            ).rows
+        ]
+        years = [sign * row.record.date_of_publication for row in rows]
+        for group in (years[: self.TYPED], years[self.TYPED :]):
+            assert group == sorted(group)
+        assert years != sorted(years)
+
+    def test_the_heading_counts_both_and_links_to_the_line(
+        self, names, client
+    ):
+        found = results.find(_selection(q="Chaim"))
+        assert (found.typed_count, found.other_count) == (30, 24)
+        assert found.others_url.endswith("page=2#other-spellings")
+        assert found.spellings == []
+
+        second = results.find(_selection(q="Chaim", page="2"))
+        assert second.others_url == "#other-spellings"
+        assert second.spellings == ["Ḥayim", "Haim"]
+        assert len(second.typed_rows) == 5
+
+        html = client.get("/search/?q=Chaim&page=2").content.decode()
+        assert html.count('id="other-spellings"') == 1
+
+    def test_the_line_is_repeated_on_every_page_it_covers(self, names, client):
+        third = client.get("/search/?q=Chaim&page=3")
+        assert third.context["results"].typed_rows == []
+        assert 'id="other-spellings"' in third.content.decode()
+        first = client.get("/search/?q=Chaim")
+        assert 'id="other-spellings"' not in first.content.decode()
+
+    def test_filters_and_their_counts_cover_both(self, names):
+        found = results.find(_selection(q="Chaim"))
+        languages = _facet(found, "language")
+        assert languages["Yiddish"].count == 42
+        assert languages["Hebrew"].count == 12
+
+        hebrew = results.find(_selection(q="Chaim", language="heb"))
+        assert (hebrew.typed_count, hebrew.other_count) == (0, 12)
+        assert hebrew.others_url == "#other-spellings"
+
+    def test_the_line_names_only_spellings_left_by_the_filters(self, names):
+        found = results.find(_selection(q="Chaim", decade="1820"))
+        assert found.spellings == ["Haim"]
+
+    def test_a_full_page_of_the_typed_word_puts_the_rest_on_the_next(
+        self, names
+    ):
+        Record.objects.filter(
+            record_id__in=[f"typed-{n}" for n in range(5)]
+        ).delete()
+        found = results.find(_selection(q="Chaim"))
+        assert found.typed_count == results.PAGE_SIZE
+        assert found.others_url.endswith("page=2#other-spellings")
+        assert found.other_rows == []
+
+    def test_a_search_with_no_other_spelling_is_as_it_was(
+        self, catalog, client
+    ):
+        response = client.get("/search/?q=Manuscript")
+        found = response.context["results"]
+        assert (found.typed_count, found.other_count) == (1, 0)
+        assert "other spelling" not in response.content.decode().lower()
+
+    def test_only_the_commonest_few_are_named(self, db, client):
+        ensure_fts_table()
+        SpellingGroup.objects.create(
+            spellings="\n".join(f"Nam{a}" for a in "abcdefghijkl")
+        )
+        for letter in "bcdefghijkl":
+            _record(f"Nam{letter}")
+        response = client.get("/search/?q=Nama")
+        found = response.context["results"]
+        assert len(found.first_spellings) == results.MOST_SPELLINGS
+        assert found.more_spellings == 3
+        assert "and 3 more" in response.content.decode()
+
+
+class TestNothingFound:
+    def test_the_nearest_words_are_offered_as_searches(self, db, client):
+        ensure_fts_table()
+        _record("Bialystok yizkor book", language="eng")
+        response = client.get("/search/?q=Bialistok")
+        ((offer, url),) = response.context["results"].offers
+        assert (offer.query, offer.count, url) == (
+            "Bialystok",
+            1,
+            "/search/?q=Bialystok",
+        )
+        html = response.content.decode()
+        assert "Nothing has" in html
+        assert "The catalog has:" in html
+
+    def test_filters_that_leave_nothing_get_no_offer(self, catalog):
+        found = results.find(_selection(q="Sefer", language="yid"))
+        assert (found.count, found.offers) == (0, [])
+
+    def test_a_word_like_no_other_gets_the_plain_page(self, catalog, client):
+        html = client.get("/search/?q=xylophone").content.decode()
+        assert "No records match" in html
+        assert "The catalog has:" not in html

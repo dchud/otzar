@@ -180,6 +180,41 @@ Three paths are exempt: `/health/` for the uptime check, `/robots.txt`, and
 `/ingest/phone-auth/`, the URL in the QR code a phone scans. Every other ingest
 page requires a login.
 
+### The list of other spellings
+
+A search finds other spellings of a word: those that differ only by letters
+that sound alike, which it tells by a rule, and those in a list. The user guide
+describes [both](user-guide.md#other-spellings). To change the list, log in at
+`/admin/` and open **Other spellings**. A superuser can do this, and so can a
+staff account that has been given the permissions for "group of spellings".
+
+Each row is a group of spellings of one word. A search for any of them finds
+all of them. A change holds from the next search on, and the search index does
+not have to be rebuilt.
+
+- **Find a group** by typing any spelling in it, or pick one kind, or the
+  groups that are on or off, at the side.
+- **Turn a group on or off** with the box in the **On** column, then press
+  **Save** at the foot of the list. For several at once, tick the boxes at the
+  start of their rows and choose **Turn on** or **Turn off** in the **Action**
+  menu. A group that is off stays in the list and does nothing.
+- **Add a group** with **Add group of spellings**. Type one spelling to a line,
+  each a single word. The order makes no difference.
+- **Change or delete a group** by opening it.
+
+The form lists what the search joins by itself, which needs no line in a group.
+If you type a spelling that adds nothing, the form names it after saving. It
+also says when a spelling is in another group. That is allowed: a search for a
+word that is in two groups finds both, and a search for another word in one of
+them finds only that one. With Moshe in one group with Moyshe and in another
+with Moses, Moshe finds all three, and Moses does not find Moyshe.
+
+The list starts with spellings, which are on, and with English forms of first
+names (Moshe, Moses), Passover, Messiah and a few last names (Cohen, Cohn),
+which are off. These groups can be changed and deleted like any other. They are
+added once, when the list is created, and an upgrade does not put back what was
+changed or deleted.
+
 ### Phones signed in with the QR code
 
 The code on the scanning pages holds a link that signs a phone in as the user

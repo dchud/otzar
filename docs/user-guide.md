@@ -15,11 +15,11 @@ records.
   both forms.
 - **A word matches every word that begins with it, in every field.**
   Searching for "Ramb" finds records carrying "Rambam" anywhere: titles, the
-  titles of parts and series, any form of an author's name, subjects,
-  publishers, places, notes. The match runs from the start of a word: "amba"
-  does not find "Rambam". A whole-word match counts for more than a prefix
-  match in the ranking, so records carrying the word itself are usually listed
-  before records carrying only a longer one.
+  titles of parts and series, any form of an author's name, the statement of
+  responsibility, subjects, publishers, places, notes. The match runs from the
+  start of a word: "amba" does not find "Rambam". A whole-word match counts for
+  more than a prefix match in the ranking, so records carrying the word itself
+  are usually listed before records carrying only a longer one.
 - **Accents, vowel points and marks inside a word make no difference.**
   "Yisrael" finds "Yiśraʼel", "Ivrit" finds "ʻIvrit", and "בראשית" finds
   "בְּרֵאשִׁית". An abbreviation can be typed with or without its mark:
@@ -46,12 +46,43 @@ records.
   is never reduced to "ר". Construct forms and plurals that change the end
   of the word ("תורת", "תורות") are not covered: search for the form as
   written.
-- **Try alternate spellings.** Hebrew transliteration varies. If
-  "Soloveitchik" returns nothing, try "Solovetchik" or search by the Hebrew
-  form.
 - **Combine terms to narrow results.** Searching "Maimonides philosophy"
   finds records matching both words, wherever each one is. Quotation marks do
   not make a phrase. A search uses the first 32 words typed.
+
+### Other spellings
+
+Hebrew and Yiddish are written in Latin letters in many ways. A search finds
+the other spellings of each word along with the one you typed:
+
+- Records with the word as you typed it come first, in whatever order the
+  results are sorted. The heading counts them, and then those with other
+  spellings: "26 results for “Chaim”, and 33 with other spellings".
+- Records found by another spelling come after them, sorted the same way,
+  under a line that names the commonest of those spellings: "Other spellings:
+  Ḥayim, Haim, Hayyim". The count in the heading is a link to that line.
+- Filters, and the numbers beside them, cover both.
+- With several words, a record that has another spelling of any one of them
+  comes after the line.
+
+Two things make a spelling another spelling of the same word:
+
+- **A rule for letters that sound alike**, in words of four letters or more:
+  ch, kh, ḥ and h; ts, tz and z; sh and sch; f and ph; t and th; v and w; y
+  and j; k, q and a hard c; one letter or two; with or without a silent h at
+  the end; y or i after a vowel; and the endings -sky, -ski and -skii. In
+  Hebrew letters, one vav or yod is the same as two.
+- **A list of words**, for differences the rule does not cover, such as
+  Shabbat, Shabbos and Sabbath, Moshe and Moyshe, or חכמה and חוכמה. Whoever
+  runs the catalog can change it: see
+  [The list of other spellings](administration.md#the-list-of-other-spellings).
+
+A word in Latin letters does not find the same word in Hebrew letters unless
+the record has both.
+
+When nothing in the catalog has a word, in any of its spellings, the page
+offers the nearest words the catalog does have, each as a search: "Bialistok"
+offers "Bialystok".
 
 ## Browsing the catalog
 
@@ -72,7 +103,8 @@ opens on the authors. Each entry shows how many records it has.
 - **Find a heading** by typing any part of any of its names. An author is found
   by the Hebrew name, the romanized name or a variant spelling, and the list
   shows the name that matched. Accents, marks and hyphens make no difference,
-  as in search.
+  and letters that sound alike are the same, as in search: "chaim" finds
+  "Ḥayim". The list of words with other spellings is not used here.
 - **Jump to a letter**, Latin or Hebrew, on a long list.
 
 Lists file by the letters of each heading. Accents, quotation marks and the
@@ -293,7 +325,10 @@ matches one author with certainty goes under that author. Any other becomes a
 new author.
 
 When you enter or edit a record by hand, the form offers people, publishers,
-subjects and shelves the catalog already has as you type.
+subjects and shelves the catalog already has as you type. Those spelled with
+letters that sound alike come last in the list: typing "Grade, Chaim" offers
+"Grade, Ḥayim". It is only an offer. The name as you typed it can still be
+added as a new one.
 
 ### Editing a record
 

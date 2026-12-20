@@ -2,11 +2,14 @@ from collections.abc import Callable
 from typing import ClassVar
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db.models import Count
+from django.utils.html import format_html, format_html_join
 
+from catalog import letters, sounds
 from catalog.forms import (
     RolesField,
+    SpellingGroupForm,
     refuse_unlisted_language,
     refuse_unlisted_roles,
 )
@@ -20,10 +23,12 @@ from catalog.models import (
     Record,
     Series,
     SeriesVolume,
+    SpellingGroup,
     Subject,
     TitlePageImage,
 )
 from catalog.search import reindex_records
+from catalog.templatetags.bidi import bdi
 
 
 def delete_orphans(modeladmin, request, queryset):
@@ -346,3 +351,189 @@ class LocationAdmin(admin.ModelAdmin):
     @admin.display(ordering="_record_count", description="Records")
     def record_count(self, obj):
         return obj._record_count
+
+
+# What the form says the search joins without a group: the letters, and
+# spellings that show it.
+ALREADY_JOINED = (
+    ("ch, kh, ḥ, h", ("Chaim", "Khayim", "Ḥayim", "Haim")),
+    ("ts, tz, z", ("Tsion", "Tzion", "Zion")),
+    ("sh, sch", ("Shalom", "Schalom")),
+    ("y, j and f, ph", ("Yosef", "Joseph")),
+    ("t, th and v, w", ("Nativ", "Nathiw")),
+    ("k, q, ck, a hard c", ("Kabala", "Cabala")),
+    ("one letter or two", ("Kabala", "Kabbala")),
+    ("a silent h at the end", ("Tora", "Torah")),
+    ("y, i after a vowel", ("Leyb", "Leib")),
+    ("-sky, -ski, -skii", ("Twersky", "Twerski", "Twerskii")),
+    ("one vav or yod, or two", ("ספריה", "ספרייה")),
+    ("accents and vowel points", ("Śimḥah", "Simchah")),
+    ("a hyphen", ("ha-Leṿi", "Halevi")),
+)
+
+
+def _quoted(words):
+    return ", ".join(f"“{word}”" for word in words)
+
+
+class OnForm(forms.ModelForm):
+    """The box in a row of the list, which says whose it is: the heading
+    of its column is not read out with it."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["is_on"].widget.attrs["aria-label"] = (
+            f"On: {self.instance}"
+        )
+
+
+class OnOffFilter(admin.SimpleListFilter):
+    title = "on or off"
+    parameter_name = "on"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "On"), ("no", "Off")]
+
+    def queryset(self, request, queryset):
+        if self.value() in ("yes", "no"):
+            return queryset.filter(is_on=self.value() == "yes")
+        return queryset
+
+
+@admin.register(SpellingGroup)
+class SpellingGroupAdmin(admin.ModelAdmin):
+    """The list of other spellings, kept by whoever runs the catalog.
+
+    A search reads the groups from the database each time, so nothing
+    here has to be reindexed.
+    """
+
+    form = SpellingGroupForm
+    list_display: ClassVar[list[str]] = ["group", "kind", "is_on", "note"]
+    list_editable: ClassVar[list[str]] = ["is_on"]
+    list_filter: ClassVar[list] = ["kind", OnOffFilter]
+    list_per_page = 200
+    search_fields: ClassVar[list[str]] = ["spellings"]
+    search_help_text = (
+        "Finds a group by any spelling in it. A search of the catalog for "
+        "one spelling in a group finds them all."
+    )
+    actions: ClassVar[list[str]] = ["turn_on", "turn_off"]
+    fieldsets = (
+        (
+            None,
+            {
+                "description": (
+                    "A search for any of these finds all of them. A change "
+                    "holds from the next search on."
+                ),
+                "fields": ("spellings", "kind", "is_on", "note"),
+            },
+        ),
+        (
+            "Already joined",
+            {
+                "description": format_html(
+                    "<p>The search joins these by itself, in words of four "
+                    "letters or more. They need no line.</p>"
+                    '<ul style="columns: 20rem; max-width: 64rem">{}</ul>'
+                    "<p>These do need one: other vowels (Moshe, Moyshe), s "
+                    "and t (Shabbos, Shabbat), and h for ch at the end of a "
+                    "word (Noah, Noach).</p>",
+                    format_html_join(
+                        "",
+                        "<li><b>{}:</b> {}</li>",
+                        (
+                            (what, ", ".join(spellings))
+                            for what, spellings in ALREADY_JOINED
+                        ),
+                    ),
+                ),
+                "fields": (),
+            },
+        ),
+    )
+
+    @admin.display(ordering="spellings", description="Spellings")
+    def group(self, obj):
+        return format_html_join(", ", "{}", ((bdi(x),) for x in obj.lines))
+
+    def changelist_view(self, request, extra_context=None):
+        context = {"title": "Other spellings", **(extra_context or {})}
+        return super().changelist_view(request, context)
+
+    def get_changelist_form(self, request, **kwargs):
+        return super().get_changelist_form(request, form=OnForm, **kwargs)
+
+    def get_search_results(self, request, queryset, search_term):
+        """The groups with a spelling that has the words typed in it, or
+        that the search joins to them."""
+        wanted = letters.spellings(search_term)
+        if not wanted:
+            return queryset, False
+        place = sounds.place(search_term)
+        found = [
+            group.pk
+            for group in queryset
+            if any(
+                (place and sounds.place(line) == place)
+                or any(
+                    each in reading
+                    for each in wanted
+                    for reading in letters.spellings(line)
+                )
+                for line in group.lines
+            )
+        ]
+        return queryset.filter(pk__in=found), False
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "spellings" in form.changed_data:
+            self._say_what_adds_nothing(request, obj)
+            self._say_what_is_in_another_group(request, obj)
+
+    def _say_what_adds_nothing(self, request, obj):
+        first = {}
+        for line in obj.lines:
+            joined_to = first.setdefault(sounds.place(line), line)
+            if joined_to != line:
+                self.message_user(
+                    request,
+                    f"“{line}” adds nothing: the search already joins it to "
+                    f"“{joined_to}”. You can take it out.",
+                    messages.WARNING,
+                )
+
+    def _say_what_is_in_another_group(self, request, obj):
+        here = {sounds.place(line): line for line in obj.lines}
+        for group in SpellingGroup.objects.exclude(pk=obj.pk):
+            there = {sounds.place(line) for line in group.lines}
+            both = [line for place, line in here.items() if place in there]
+            if both:
+                are = "is" if len(both) == 1 else "are"
+                also = (
+                    ". A search finds both groups."
+                    if group.is_on
+                    else ", which is off."
+                )
+                self.message_user(
+                    request,
+                    f"{_quoted(both)} {are} also in the group {group}{also}",
+                    messages.WARNING,
+                )
+
+    def _turn(self, request, queryset, is_on):
+        count = queryset.update(is_on=is_on)
+        groups = "group" if count == 1 else "groups"
+        self.message_user(
+            request, f"Turned {'on' if is_on else 'off'} {count} {groups}."
+        )
+
+    @admin.action(description="Turn on", permissions=["change"])
+    def turn_on(self, request, queryset):
+        self._turn(request, queryset, True)
+
+    @admin.action(description="Turn off", permissions=["change"])
+    def turn_off(self, request, queryset):
+        self._turn(request, queryset, False)

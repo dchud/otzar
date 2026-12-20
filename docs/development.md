@@ -91,14 +91,18 @@ The project has three Django apps plus the `otzar` project package.
 ### `catalog`
 
 The core app. Holds all bibliographic models (`Record`, `Author`, `Subject`,
-`Publisher`, `Series`, `Location`, `ExternalIdentifier`, `TitlePageImage`),
-full-text search (FTS5), browse views, and record detail/edit views.
+`Publisher`, `Series`, `Location`, `ExternalIdentifier`, `TitlePageImage`), the
+list of other spellings (`SpellingGroup`), full-text search (FTS5), browse
+views, and record detail/edit views.
 
 Key files:
 
 - `catalog/models.py` -- all catalog data models
 - `catalog/letters.py` -- what counts as a letter when text is compared
+- `catalog/sounds.py` -- the rule for spellings that sound the same
+- `catalog/spellings.py` -- the other spellings that are listed
 - `catalog/search.py` -- FTS5 virtual table management and search functions
+- `catalog/nearby.py` -- the nearest words, for a search that finds nothing
 - `catalog/results.py` -- search results, filters and the order they are in
 - `catalog/browse.py`, `catalog/filing.py` -- the browse lists and their order
 - `catalog/sets.py` -- the volumes of a set, and which are missing
@@ -244,6 +248,13 @@ An uploaded image of a book's title page, linked to a Record and deleted with
 it. Has a `staged` flag for images not yet associated with a confirmed record.
 Images are stored under `title-pages/` in the media storage: `DATA_DIR/media/`
 locally, or the media bucket when one is configured.
+
+### SpellingGroup
+
+Spellings of one word, one to a line, that a search joins. `is_on` says whether
+the search uses the group. `kind` (spelling, translation or last name) and
+`note` are for whoever edits the list in the admin. A data migration adds the
+first groups.
 
 ### ScanResult (ingest app)
 
@@ -411,20 +422,42 @@ browse lists' find box and the record form's suggestions
 - A hyphen, maqaf or full stop between two letters ties them. `words()` takes
   tied words separately, `closed_up()` takes them as one, and `pieces()` keeps
   them together in a list.
+- `as_written()` gives the same words with their capitals, accents and marks.
+
+### Other spellings
+
+`catalog/sounds.py` has the one rule for spellings that sound the same. `key()`
+turns a word into a key that all of them share, so Chaim, Ḥayim, Haim and
+Hayyim have one key. It covers words of four Latin letters or more, and doubled
+vav and yod in Hebrew. A word without a key stands for itself, with a 0 in
+front. The rule covers only differences that do not also join different words
+often. A difference of vowel, or of s for t, is left to the list.
+
+`catalog/spellings.py` reads that list, the `SpellingGroup` rows that are on,
+at each search. Nothing of it is in the index, so changing it needs no
+`reindex`. A word is searched by the other words in its own groups and by what
+the rule joins to those, and groups that share a word are not merged.
+
+The browse lists' find box and the record form's suggestions use the rule and
+not the list. In the form, a name that only sounds the same is offered last and
+does not count as the name typed, so that one can still be added.
 
 ### FTS5 setup
 
 `catalog/search.py` manages a SQLite FTS5 virtual table (`catalog_fts`). Its
-columns, listed in `FTS_COLUMNS`, are of four kinds:
+columns, listed in `FTS_COLUMNS`, are of five kinds:
 
 - `record_id`, not indexed, which is the key
 - text fields of the record, in `FTS_TEXT_COLUMNS`, such as `title`,
-  `part_title`, `place` and `notes`
+  `part_title`, `responsibility`, `place` and `notes`
 - text from related objects: `authors` (with every variant name), `subjects`,
   `publishers`, `series` and `identifiers`
 - `other_forms`, the other ways the words of those columns are found: Hebrew
   words without their prefix letters, tied words closed up, and what follows an
   apostrophe ("Israël" in "d'Israël"). A match here counts for half.
+- `sounds`, the key of each word of those columns, in their order, and
+  `written`, the same words as the record writes them, place for place.
+  `written` is not indexed. It is how a page names the spellings it found.
 
 ### Indexing
 
@@ -435,16 +468,27 @@ they draw on changes. `reindex_all()` rebuilds the index, and
 `remove_from_index()` deletes a single entry.
 
 The container's entrypoint rebuilds the index at every start, so a deploy
-applies a change to the columns or to the rule for letters. In a local checkout
-`ensure_fts_table()` rebuilds a table whose columns are out of date. It does
-not notice a change to the rule for letters: run `manage.py reindex` after one.
+applies a change to the columns, to the rule for letters or to the rule for
+sounds. `ensure_fts_table()`, which runs before each search, rebuilds a table
+whose columns are out of date. It does not notice a change to either rule: run
+`manage.py reindex` after one in a local checkout.
 
 ### Searching
 
-`search()` runs an FTS5 MATCH query and returns `(record_id, rank)` tuples
-ordered by relevance. `filter_matching()` narrows a `Record` queryset to the
-records a query matches. `search_records()` returns `Record` instances in rank
-order.
+`read_query()` turns what was typed into two FTS5 expressions: `typed`, for
+records with every word as typed, and `every`, which also takes another
+spelling of any of them. `find()` runs both and returns `(record_id, rank)`
+tuples in two groups, the records with the words as typed and the rest.
+`search()` gives the two as one list, and `search_records()` gives it as
+`Record` instances. `filter_matching()` narrows a `Record` queryset to both
+groups. `other_spellings()` names the spellings that found the second group.
+
+`catalog/results.py` keeps the two groups apart in every sort order and across
+pages. The **Previous** and **Next** links of a record follow the same order.
+
+When a search finds nothing, `catalog/nearby.py` looks for words in the index
+whose keys differ from the typed one's mostly by vowels, and offers up to five
+that find something.
 
 Every word typed has to match, as a whole word or as the start of one. Each is
 also tried closed up, without Hebrew prefix letters, and, for an ISBN, in its

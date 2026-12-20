@@ -444,6 +444,23 @@ class TestPlaceInTheList:
         assert place.next_url == rows[4].url
         assert place.previous_url == rows[2].url
 
+    @pytest.mark.parametrize("sort", ["relevance", "year", "added"])
+    def test_next_goes_on_into_the_other_spellings(self, client, db, sort):
+        ensure_fts_table()
+        for title, year in (("Ḥayim", 2020), ("Chaim", 1950), ("Haim", 1990)):
+            index_record(_record(title, date_of_publication=year))
+        rows = (
+            client.get("/search/", {"q": "Chaim", "sort": sort})
+            .context["results"]
+            .rows
+        )
+        assert rows[0].record.title == "Chaim"
+        for at, row in enumerate(rows):
+            place = client.get(row.url).context["place"]
+            assert (place.position, place.total) == (at + 1, 3)
+            assert place.next_url == (rows[at + 1].url if at < 2 else "")
+            assert place.previous_url == (rows[at - 1].url if at else "")
+
     def test_a_record_no_longer_in_the_list_keeps_the_way_back(
         self, client, found
     ):

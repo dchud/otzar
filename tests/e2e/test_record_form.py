@@ -95,6 +95,22 @@ class TestRecordForm:
         _save(page)
         assert record.authors.get() == Author.objects.get(name="Duguid, Paul")
 
+    def test_another_spelling_is_offered_and_the_one_typed_can_be_added(
+        self, page, live_server, staff_user
+    ):
+        Record.objects.create(title="Poems").authors.add(
+            Author.objects.create(name="Grade, Ḥayim")
+        )
+        record = Record.objects.create(title="Another book")
+        _open(page, live_server, record)
+        _box(page, "Add a person").fill("Grade, Chaim")
+        expect(
+            page.get_by_role("option", name="Grade, Ḥayim")
+        ).to_contain_text("1 record")
+        add_new(page, "Add a person", "Grade, Chaim")
+        _save(page)
+        assert record.authors.get().name == "Grade, Chaim"
+
     def test_a_new_person_can_be_given_a_name_in_latin_letters(
         self, page, live_server, staff_user
     ):

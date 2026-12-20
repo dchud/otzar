@@ -1,6 +1,11 @@
+import re
+from typing import ClassVar
+
 from django import forms
 
+from catalog import sounds
 from catalog.marc_languages import MARC_LANGUAGES
+from catalog.models import SpellingGroup
 from catalog.relators import (
     CHOICES,
     SEPARATOR,
@@ -60,3 +65,53 @@ class RolesField(forms.CharField):
 
     def has_changed(self, initial, data):
         return self.to_python(data) != (initial or [])
+
+
+class SpellingGroupForm(forms.ModelForm):
+    """A group of spellings, typed one to a line."""
+
+    # A comma between two spellings means what a new line does.
+    _BETWEEN_RE = re.compile(r"[\n,;]")
+
+    class Meta:
+        model = SpellingGroup
+        fields = ("spellings", "kind", "is_on", "note")
+        labels: ClassVar[dict] = {"is_on": "On"}
+        widgets: ClassVar[dict] = {
+            "spellings": forms.Textarea(
+                attrs={"rows": 7, "cols": 30, "dir": "auto"}
+            ),
+            "note": forms.TextInput(attrs={"size": 60}),
+        }
+        help_texts: ClassVar[dict] = {
+            "spellings": (
+                "One to a line. For example:<br>Shabbat<br>Shabbos<br>Sabbath"
+            ),
+            "kind": (
+                "To help you sort the list. It makes no difference to a "
+                "search."
+            ),
+            "is_on": "Untick it to stop using the group and still keep it.",
+            "note": "For yourself, such as why the group is here.",
+        }
+
+    def clean_spellings(self):
+        """The spellings without blank lines, stray spaces or repeats."""
+        lines = {}
+        for line in self._BETWEEN_RE.split(self.cleaned_data["spellings"]):
+            line = " ".join(line.split())
+            if line:
+                lines.setdefault(line.casefold(), line)
+        lines = list(lines.values())
+        for line in lines:
+            if not sounds.place(line):
+                raise forms.ValidationError(
+                    f"“{line}” is not one word. A group joins single words, "
+                    "so put one word on each line."
+                )
+        if len(lines) < 2:
+            raise forms.ValidationError(
+                "Give two spellings or more, one to a line. A group of one "
+                "joins nothing."
+            )
+        return "\n".join(lines)
