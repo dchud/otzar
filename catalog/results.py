@@ -116,14 +116,21 @@ PUBLISHERS_IN_ORDER = Prefetch(
 _PREFETCH = ("contributions__author", PUBLISHERS_IN_ORDER, "locations")
 
 
+# SQLite's integers have 64 bits, and it refuses to compare one with a
+# number past them. No id or decade is near this.
+_LARGEST = 10**18
+
+
 def _ints(values):
+    """The ids and decades in *values*. Anything that cannot be one is
+    passed over."""
     out = []
     for value in values:
         try:
             number = int(value)
         except (TypeError, ValueError):
             continue
-        if number not in out:
+        if abs(number) < _LARGEST and number not in out:
             out.append(number)
     return tuple(out)
 
@@ -284,13 +291,16 @@ def _narrow(records, selection, skip=None):
 
 
 def _language_counts(records):
+    """(code, count) for *records*, the most common first. Some records
+    have blanks where the code goes, which name no language."""
     rows = (
-        records.exclude(language="")
-        .values("language")
+        records.values("language")
         .annotate(n=Count("pk"))
         .order_by("-n", "language")
     )
-    return [(row["language"], row["n"]) for row in rows]
+    return [
+        (row["language"], row["n"]) for row in rows if row["language"].strip()
+    ]
 
 
 def decade_counts(records):
@@ -413,6 +423,14 @@ def record_url(record, selection=None):
         kwargs={"record_id": record.record_id, "slug": record.slug or "-"},
     )
     return f"{url}?{selection.record_query()}" if selection else url
+
+
+def series_url(series):
+    """Where *series* opens: a set at its volumes, and a publisher's
+    series at its records in the catalog."""
+    if series.is_work_set:
+        return reverse("browse-set", args=[series.pk])
+    return Selection(path=reverse("home"), series=(series.pk,)).url()
 
 
 def _row(record, selection):
@@ -649,8 +667,5 @@ def catalog_totals():
     return {
         "records": Record.objects.count(),
         "authors": Contribution.objects.values("author").distinct().count(),
-        "languages": Record.objects.exclude(language="")
-        .values("language")
-        .distinct()
-        .count(),
+        "languages": len(_language_counts(Record.objects.all())),
     }

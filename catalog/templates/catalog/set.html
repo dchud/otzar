@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load bidi %}
+
+{% block title %}{{ series.title }} — otzar{% endblock %}
+
+{% block main_class %}record-page{% endblock %}
+
+{% block content %}
+<nav aria-label="Set" class="record-bar">
+  <a href="{% url 'browse-list' key='series' %}" class="record-bar-link text-link font-medium">
+    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+    Series
+  </a>
+  {% if user.is_authenticated %}
+  <a href="{% url 'series_manage' series_id=series.pk %}" class="btn btn-secondary record-bar-action ms-auto">Edit</a>
+  {% endif %}
+</nav>
+
+<div class="set-page">
+  <article class="record-card" aria-labelledby="set-title">
+    <header>
+      <h1 id="set-title" class="text-xl md:text-2xl font-semibold"{{ series.title|text_attrs }}>{{ series.title }}</h1>
+      {% if series.title_romanized and series.title_romanized != series.title %}
+      <p class="text-muted"{{ series.title_romanized|dir_attr }}>{{ series.title_romanized|romanized_bdi:series.title }}</p>
+      {% endif %}
+      <p class="text-muted">Set{% if series.total_volumes %} of {{ series.total_volumes }}{% endif %} · {{ volumes.count }} volume{{ volumes.count|pluralize }} in the catalog</p>
+    </header>
+    {% include "catalog/_set_volumes.html" %}
+  </article>
+</div>
+{% endblock %}

@@ -17,7 +17,7 @@ from django.urls import reverse
 from catalog.language_codes import language_name
 from catalog.models import Record, Series
 from catalog.relators import role_names
-from catalog.results import Selection
+from catalog.results import Selection, series_url
 
 # A summary or a set of notes longer than this, in characters, opens
 # folded, so that a long list of contents does not push the subjects and
@@ -125,17 +125,22 @@ _NO_LANGUAGE = {"und", "zxx"}
 
 def language_note(code):
     """The language as a note says it: "In Hebrew"."""
-    if not code or code in _NO_LANGUAGE:
+    if code in _NO_LANGUAGE:
         return ""
     if code == "mul":
         return "In several languages"
-    return f"In {language_name(code)}"
+    name = language_name(code)
+    return f"In {name}" if name else ""
 
 
 @dataclass
 class SeriesStatement:
     series: Series
     volume: str = ""
+
+    @property
+    def url(self):
+        return series_url(self.series)
 
 
 def description(record, sets):
@@ -170,6 +175,10 @@ class SetPosition:
     volume: str
     volumes: list
     unnumbered: int
+
+    @property
+    def url(self):
+        return series_url(self.series)
 
     @property
     def has_others(self):
@@ -250,18 +259,20 @@ def identifiers(record):
 
 @dataclass
 class Related:
-    """Some other records, what they share with this one, how many there
-    are, and where the rest is: "By" somebody, "On" the same subjects."""
+    """Some other records and what they share with this one: "by"
+    somebody, "on" the same subjects. When there are more of them, the
+    page links to every record that shares it, this one among them, and
+    *total* counts those."""
 
     how: str
     what: str
     records: list
-    count: int
+    total: int
     all_url: str
 
     @property
     def has_more(self):
-        return self.count > len(self.records)
+        return self.total - 1 > len(self.records)
 
 
 def same_people(record):
@@ -279,7 +290,7 @@ def same_people(record):
     return _related(
         others,
         SAME_PEOPLE_SHOWN,
-        "By",
+        "by",
         whom,
         author=ids,
     )
@@ -300,7 +311,7 @@ def same_subjects(record):
     return _related(
         others,
         SAME_SUBJECTS_SHOWN,
-        "On",
+        "on",
         what,
         subject=ids,
     )
@@ -314,7 +325,7 @@ def _related(others, shown, how, what, **filters):
         how=how,
         what=what,
         records=records,
-        count=others.count(),
+        total=others.count() + 1,
         all_url=Selection(path=reverse("home"), **filters).url(),
     )
 

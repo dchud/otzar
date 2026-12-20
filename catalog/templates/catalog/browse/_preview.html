@@ -8,26 +8,26 @@
 {% else %}
 <article class="preview" aria-labelledby="preview-title">
   <p class="text-xs text-muted">{{ list.one|capfirst }}</p>
-  <h2 id="preview-title" class="text-xl font-semibold"{{ entry.heading|dir_attr }}>{{ entry.heading }}</h2>
+  <h2 id="preview-title" tabindex="-1" class="text-xl font-semibold"{{ entry.heading|text_attrs }}>{{ entry.heading }}</h2>
   {% for name in entry.others %}
-  <p class="text-sm text-muted"{{ name|dir_attr }}>{{ name }}</p>
+  <p class="text-sm text-muted"{{ name|text_attrs }}>{{ name }}</p>
   {% endfor %}
   <ul class="entry-records" aria-label="Records">
     {% for row in records %}
     <li>
-      <a href="{{ row.url }}" class="block font-semibold text-link hover:underline"{{ row.record.title|dir_attr }}>{{ row.record.title }}</a>
-      {% if row.romanized_title %}<p{{ row.romanized_title|dir_attr }}>{{ row.romanized_title }}</p>{% endif %}
+      <a href="{{ row.url }}" class="block font-semibold text-link hover:underline"{{ row.record.title|text_attrs:row.record.language }}>{{ row.record.title }}</a>
+      {% if row.romanized_title %}<p{{ row.romanized_title|text_attrs:row.record.language }}>{{ row.romanized_title }}</p>{% endif %}
       {% if row.byline %}<p class="text-muted"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>{% endif %}
       {% if row.record.year_display or row.shelves %}<p class="text-muted">{{ row.record.year_display }}{% if row.record.year_display and row.shelves %} · {% endif %}{{ row.shelves|bdi }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>
   <div class="flex flex-wrap gap-2 pt-2">
+    {% if entry.page_url %}<a href="{{ entry.page_url }}" class="btn btn-primary">Open the set</a>{% endif %}
     {% if entry.count %}
-    <a href="{{ records_url }}" class="btn btn-primary">{% if entry.count == 1 %}Open in the catalog{% else %}Show all {{ entry.count|intcomma }} records{% endif %}</a>
+    <a href="{{ records_url }}" class="btn {% if entry.page_url %}btn-secondary{% else %}btn-primary{% endif %}">{% if entry.count == 1 %}Open in the catalog{% else %}Show all {{ entry.count|intcomma }} records{% endif %}</a>
     {% endif %}
-    {% if set_url %}<a href="{{ set_url }}" class="btn btn-secondary">Open the series</a>{% endif %}
-    {% if edit_url and staff_session %}<a href="{{ edit_url }}" class="btn btn-secondary">Edit the {{ list.one }}</a>{% endif %}
+    {% if edit_url and staff_session or edit_url and list.key == "series" and user.is_authenticated %}<a href="{{ edit_url }}" class="btn btn-secondary">Edit the {{ list.one }}</a>{% endif %}
   </div>
 </article>
 {% endif %}

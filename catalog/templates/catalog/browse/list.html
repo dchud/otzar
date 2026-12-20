@@ -82,11 +82,11 @@
          data-value="{{ row.entry.value }}" data-preview-url="{{ row.preview_url }}"
          @click="show($event, $el)" :aria-current="isPicked($el) ? 'true' : null">
         <span class="entry-text">
-          <span class="entry-heading"{{ row.entry.heading|dir_attr }}>{{ row.entry.heading }}</span>
-          {% if row.entry.subtitle %}<span class="entry-line"{{ row.entry.subtitle|dir_attr }}>{{ row.entry.subtitle }}</span>{% endif %}
+          <span class="entry-heading"{{ row.entry.heading|text_attrs:row.entry.language }}>{{ row.entry.heading }}</span>
+          {% if row.entry.subtitle %}<span class="entry-line"{{ row.entry.subtitle|text_attrs:row.entry.language }}>{{ row.entry.subtitle }}</span>{% endif %}
           {% comment %}Another form of a name lines up under it. A
           romanized title keeps its own side, as in search results.{% endcomment %}
-          {% if row.also %}<span class="entry-line"{% if list.is_counted %}{{ row.entry.heading|dir_attr }}{% else %}{{ row.also|dir_attr }}{% endif %}>{{ row.also|bdi }}</span>{% endif %}
+          {% if row.also %}<span class="entry-line"{% if list.is_counted %}{{ row.entry.heading|dir_attr }}{% else %}{{ row.also|dir_attr }}{% endif %}>{{ row.also|bdi:row.entry.language }}</span>{% endif %}
           {% if row.entry.missing is not None %}<span class="entry-line">Set{% if row.entry.missing %}, {{ row.entry.missing }} volume{{ row.entry.missing|pluralize }} missing{% endif %}</span>{% endif %}
         </span>
         <span class="entry-count">{% if list.is_counted %}{{ row.entry.count|intcomma }}<span class="sr-only"> record{{ row.entry.count|pluralize }}</span>{% else %}{{ row.entry.year }}{% endif %}</span>

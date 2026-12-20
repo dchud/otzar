@@ -65,24 +65,24 @@
     and form already give; each part is named for a screen reader.
   {% endcomment %}
   <article class="record-card" aria-labelledby="record-title">
-    <header class="flex items-start justify-between gap-4 text-left rtl:text-right"{{ record.title|dir_attr }}>
+    <header class="flex items-start justify-between gap-4 text-left rtl:text-right"{{ record.title|text_attrs:record.language }}>
       <div class="min-w-0">
         <h1 id="record-title" class="text-xl md:text-2xl font-semibold">{{ record.title }}</h1>
         {% if record.subtitle %}
-        <p class="text-lg"{{ record.subtitle|dir_attr }}>{{ record.subtitle }}</p>
+        <p class="text-lg"{{ record.subtitle|text_attrs:record.language }}>{{ record.subtitle }}</p>
         {% endif %}
         {% comment %}The part of a multi-part title: its number and its
         title are two values, each isolated, on a line in the part
         title's direction, so a Hebrew reader meets the number
         first.{% endcomment %}
         {% if record.volume_part_number or record.volume_part_title %}
-        <p class="text-lg font-medium"{{ record.volume_part_title|dir_attr }}>{{ record.volume_part_number|bdi }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi }}</p>
+        <p class="text-lg font-medium"{{ record.volume_part_title|dir_attr }}>{{ record.volume_part_number|bdi:record.language }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi:record.language }}</p>
         {% endif %}
         {% if record.title_romanized and record.title_romanized != record.title %}
-        <p class="text-muted"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</p>
+        <p class="text-muted"{{ record.title_romanized|text_attrs:record.language }}>{{ record.title_romanized }}</p>
         {% endif %}
         {% if record.statement_of_responsibility %}
-        <p class="mt-1"{{ record.statement_of_responsibility|dir_attr }}>{{ record.statement_of_responsibility }}</p>
+        <p class="mt-1"{{ record.statement_of_responsibility|text_attrs:record.language }}>{{ record.statement_of_responsibility }}</p>
         {% endif %}
       </div>
       {% if record.cover %}
@@ -97,18 +97,18 @@
       {% if people %}
       <dt class="sr-only">People</dt>
       <dd>
-        {% for group in people %}{% if not forloop.first %}; {% endif %}{% for author in group.authors %}{% if not forloop.first %}; {% endif %}<a href="{% url 'home' %}?author={{ author.pk }}" class="text-link hover:underline">{{ author.name|bdi }}</a>{% if author.name_romanized and author.name_romanized != author.name %} <span class="text-muted">/ {{ author.name_romanized|bdi }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}
+        {% for group in people %}{% if not forloop.first %}; {% endif %}{% for author in group.authors %}{% if not forloop.first %}; {% endif %}<a href="{% url 'home' %}?author={{ author.pk }}" class="text-link hover:underline">{{ author.name|bdi }}</a>{% if author.name_romanized and author.name_romanized != author.name %} <span class="text-muted">/ {{ author.name_romanized|romanized_bdi:author.name }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}
       </dd>
       {% endif %}
 
       {% if description or record.publication_statement %}
       <dt class="sr-only">Published</dt>
       <dd>
-        {% if record.publication_statement %}<span class="block">{{ record.publication_statement|bdi }}</span>{% endif %}
+        {% if record.publication_statement %}<span class="block">{{ record.publication_statement|bdi:record.language }}</span>{% endif %}
         {% for kind, part in description %}
         {% if not forloop.first %}<span class="text-muted">—</span>{% endif %}
-        {% if kind == "imprint" %}<span{% if record.publication_statement %} class="text-muted"{% endif %}>{{ part.place|bdi }}{% for publisher in part.publishers %}{% if part.place or not forloop.first %} : {% endif %}{{ publisher|bdi }}{% endfor %}{% if part.date %}{% if part.place or part.publishers %}, {% endif %}{{ part.date|bdi }}{% endif %}{% if part.year %} [{{ part.year }}]{% endif %}.</span>
-        {% elif kind == "series" %}(<a href="{% url 'series_manage' series_id=part.series.pk %}" class="text-link hover:underline">{{ part.series.title|bdi }}</a>{% if part.series.title_romanized and part.series.title_romanized != part.series.title %} <span class="text-muted">/ {{ part.series.title_romanized|bdi }}</span>{% endif %}{% if part.volume %} ; {{ part.volume|bdi }}{% endif %})
+        {% if kind == "imprint" %}<span{% if record.publication_statement %} class="text-muted"{% endif %}>{{ part.place|bdi:record.language }}{% for publisher in part.publishers %}{% if part.place or not forloop.first %} : {% endif %}{{ publisher|bdi:record.language }}{% endfor %}{% if part.date %}{% if part.place or part.publishers %}, {% endif %}{{ part.date|bdi }}{% endif %}{% if part.year %} [{{ part.year }}]{% endif %}.</span>
+        {% elif kind == "series" %}(<a href="{{ part.url }}" class="text-link hover:underline">{{ part.series.title|bdi:record.language }}</a>{% if part.series.title_romanized and part.series.title_romanized != part.series.title %} <span class="text-muted">/ {{ part.series.title_romanized|bdi:record.language }}</span>{% endif %}{% if part.volume %} ; {{ part.volume|bdi }}{% endif %})
         {% else %}{{ part|bdi }}.
         {% endif %}
         {% endfor %}
@@ -129,7 +129,7 @@
         <span class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
         {% endif %}
         {% endfor %}
-        {% if set.unnumbered %}<a href="{% url 'series_manage' series_id=set.series.pk %}#unnumbered" class="text-sm text-link hover:underline">{{ set.unnumbered }}{% if set.volumes %} more{% endif %} without a number</a>{% endif %}
+        {% if set.unnumbered %}<a href="{{ set.url }}#unnumbered" class="text-sm text-link hover:underline">{{ set.unnumbered }}{% if set.volumes %} more{% endif %} without a number</a>{% endif %}
         {% if set.has_gaps %}<span class="text-xs text-muted" aria-hidden="true">dashed: not held</span>{% endif %}
       </dd>
       {% endif %}
@@ -204,15 +204,15 @@
     </figure>
     {% endfor %}
     {% if record.notes %}
-    <p class="whitespace-pre-line" dir="auto">{{ record.notes }}</p>
+    <p class="whitespace-pre-line" dir="auto"{{ record.notes|lang_attr }}>{{ record.notes }}</p>
     {% endif %}
     {% if record.provenance or record.bookplate_text or record.dedication_text or record.stamp_text %}
     <h3 class="sr-only">Provenance</h3>
     <dl class="record-marks">
-      {% if record.provenance %}<dt>Ownership</dt><dd dir="auto">{{ record.provenance }}</dd>{% endif %}
-      {% if record.bookplate_text %}<dt>Bookplate</dt><dd dir="auto">{{ record.bookplate_text }}</dd>{% endif %}
-      {% if record.dedication_text %}<dt>Dedication</dt><dd dir="auto">{{ record.dedication_text }}</dd>{% endif %}
-      {% if record.stamp_text %}<dt>Stamp</dt><dd dir="auto">{{ record.stamp_text }}</dd>{% endif %}
+      {% if record.provenance %}<dt>Ownership</dt><dd dir="auto"{{ record.provenance|lang_attr }}>{{ record.provenance }}</dd>{% endif %}
+      {% if record.bookplate_text %}<dt>Bookplate</dt><dd dir="auto"{{ record.bookplate_text|lang_attr }}>{{ record.bookplate_text }}</dd>{% endif %}
+      {% if record.dedication_text %}<dt>Dedication</dt><dd dir="auto"{{ record.dedication_text|lang_attr }}>{{ record.dedication_text }}</dd>{% endif %}
+      {% if record.stamp_text %}<dt>Stamp</dt><dd dir="auto"{{ record.stamp_text|lang_attr }}>{{ record.stamp_text }}</dd>{% endif %}
     </dl>
     {% endif %}
     <p class="text-muted"><span class="font-mono">{{ record.record_id }}</span> · added {{ record.created_at|date:"j M Y" }}</p>

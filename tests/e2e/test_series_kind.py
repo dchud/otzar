@@ -11,11 +11,11 @@ it on, and the fix has to survive the next record that disagrees.
 import pytest
 from playwright.sync_api import expect
 
-from catalog.models import Record, Series
+from catalog.models import Record, Series, SeriesVolume
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from tests.candidates import named, published_by
-from tests.e2e.conftest import login
+from tests.e2e.conftest import login, search_results
 
 # A publisher's label: nothing in the record names it as a work.
 ARTSCROLL_CANDIDATE = {
@@ -150,8 +150,8 @@ class TestConfirmingAWorkInParts:
         page.get_by_label("Volume specification").fill("1-4")
         page.get_by_role("button", name="Add volumes").click()
 
-        expect(page.get_by_role("cell", name="Gap")).to_have_count(3)
-        expect(page.get_by_role("link", name="Pesahim")).to_be_visible()
+        expect(page.get_by_text("Missing: 1–2, 4")).to_be_visible()
+        expect(page.get_by_role("link", name="3 Pesahim")).to_be_visible()
 
     def test_every_volume_without_a_number_is_on_the_series_page(
         self, page, live_server, talmud_scan, staff_user
@@ -186,7 +186,103 @@ class TestConfirmingAWorkInParts:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestReadingWithoutAnAccount:
+    """The links to a series from a record lead to pages anyone can
+    open."""
+
+    @pytest.fixture
+    def set_of_three(self, db):
+        ensure_fts_table()
+        series = Series.objects.create(
+            title="Talmud Bavli", kind=Series.KIND_WORK
+        )
+        for number, part in (("1", "Berakhot"), ("3", "Pesahim")):
+            SeriesVolume.objects.create(
+                series=series,
+                volume_number=number,
+                record=Record.objects.create(
+                    title="Talmud Bavli", volume_part_title=part
+                ),
+            )
+        Record.objects.create(title="Index").series.add(series)
+        return series
+
+    def test_a_set_from_one_of_its_volumes(
+        self, page, live_server, set_of_three
+    ):
+        record = Record.objects.get(volume_part_title="Berakhot")
+        page.goto(record_url(live_server, record))
+        page.get_by_role("link", name="Talmud Bavli").first.click()
+
+        expect(page.get_by_role("heading", level=1)).to_have_text(
+            "Talmud Bavli"
+        )
+        expect(page.get_by_text("Missing: 2")).to_be_visible()
+        expect(page.get_by_role("link", name="Edit")).to_have_count(0)
+        volumes = page.get_by_role("list", name="Volumes", exact=True)
+        expect(volumes.get_by_role("link")).to_have_text(
+            ["1 Berakhot", "3 Pesahim"], use_inner_text=True
+        )
+        expect(page.get_by_role("link", name="Index")).to_be_visible()
+
+        page.get_by_role("link", name="3 Pesahim").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(
+            "Talmud Bavli"
+        )
+        expect(page.get_by_text("Pesahim")).to_be_visible()
+
+    def test_a_set_from_the_browse_list(self, page, live_server, set_of_three):
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(f"{live_server.url}/browse/series/")
+        page.get_by_role("link", name="Talmud Bavli").click()
+        expect(
+            page.get_by_text("Set · 3 volumes in the catalog")
+        ).to_be_visible()
+        page.get_by_role("link", name="Series", exact=True).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Series")
+
+    def test_a_publishers_series_from_a_record(self, page, live_server, db):
+        ensure_fts_table()
+        series = Series.objects.create(title="ArtScroll series")
+        for title in ("Bereshit", "Shemot"):
+            Record.objects.create(title=title).series.add(series)
+        page.goto(record_url(live_server, Record.objects.get(title="Shemot")))
+        page.get_by_role("link", name="ArtScroll series").click()
+        expect(
+            page.get_by_role(
+                "link", name="Remove filter: Series, ArtScroll series"
+            )
+        ).to_be_visible()
+        expect(search_results(page).get_by_role("listitem")).to_have_count(2)
+
+
+@pytest.mark.django_db(transaction=True)
 class TestCorrectingTheReading:
+    def test_a_series_filed_wrongly_is_refiled_from_its_records(
+        self, page, live_server, staff_user
+    ):
+        """A record's series link opens its records, and the page that
+        corrects the series is a link away."""
+        ensure_fts_table()
+        series = Series.objects.create(title="Talmud Bavli")
+        record = Record.objects.create(title="Pesahim")
+        record.series.add(series)
+
+        login(page, live_server)
+        page.goto(record_url(live_server, record))
+        page.get_by_role("link", name="Talmud Bavli").click()
+        page.get_by_role("link", name="Edit series").click()
+        page.get_by_label("Multi-volume work").check()
+        page.get_by_role("button", name="Save kind").click()
+        page.get_by_role("link", name="Open the set’s page").click()
+
+        expect(
+            page.get_by_role("heading", name="Volumes without a number")
+        ).to_be_visible()
+        expect(page.get_by_role("link", name="Pesahim")).to_be_visible()
+        page.get_by_role("link", name="Edit").click()
+        expect(page.get_by_label("Multi-volume work")).to_be_checked()
+
     def test_a_person_can_refile_a_series_and_the_fix_holds(
         self, page, live_server, talmud_scan, staff_user
     ):

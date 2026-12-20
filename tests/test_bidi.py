@@ -1,6 +1,13 @@
 import pytest
 
-from catalog.templatetags.bidi import bdi, dir_attr, text_direction
+from catalog.templatetags.bidi import (
+    bdi,
+    dir_attr,
+    lang_attr,
+    romanized_bdi,
+    text_attrs,
+    text_direction,
+)
 
 
 class TestTextDirection:
@@ -64,7 +71,7 @@ class TestDirAttr:
 
 class TestBdi:
     def test_isolates_with_the_direction(self):
-        assert bdi("משנה תורה") == '<bdi dir="rtl">משנה תורה</bdi>'
+        assert bdi("משנה תורה") == ('<bdi dir="rtl" lang="he">משנה תורה</bdi>')
 
     def test_latin(self):
         assert bdi("Weber, Max") == '<bdi dir="ltr">Weber, Max</bdi>'
@@ -81,3 +88,45 @@ class TestBdi:
 
     def test_not_a_string(self):
         assert bdi(2012) == "<bdi>2012</bdi>"
+
+    def test_takes_the_language_of_its_record(self):
+        assert bdi("Hanser", "ger") == '<bdi dir="ltr" lang="de">Hanser</bdi>'
+
+
+class TestTextAttrs:
+    def test_both(self):
+        assert text_attrs("Der Zauberberg", "ger") == ' dir="ltr" lang="de"'
+
+    def test_a_language_nothing_tells_is_left_out(self):
+        assert text_attrs("Weber, Max") == ' dir="ltr"'
+
+    def test_nothing_to_mark(self):
+        assert text_attrs("1984", "eng") == ""
+        assert text_attrs("", "heb") == ""
+        assert text_attrs(None, "heb") == ""
+
+    def test_the_language_alone(self):
+        assert lang_attr("הערה") == ' lang="he"'
+
+
+class TestRomanizedBdi:
+    """A name carries no language of its own, so its romanized form is
+    in the one the name is written in."""
+
+    def test_a_hebrew_name(self):
+        assert romanized_bdi("Ḳitos", "קיטוס") == (
+            '<bdi dir="ltr" lang="he-Latn">Ḳitos</bdi>'
+        )
+
+    def test_a_name_in_latin_letters(self):
+        assert romanized_bdi("Weber", "Weber, M.") == (
+            '<bdi dir="ltr">Weber</bdi>'
+        )
+
+    def test_a_form_that_is_not_romanized(self):
+        assert romanized_bdi("קיטוס", "קיטוס") == (
+            '<bdi dir="rtl" lang="he">קיטוס</bdi>'
+        )
+
+    def test_missing(self):
+        assert romanized_bdi("", "קיטוס") == ""

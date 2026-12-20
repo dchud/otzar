@@ -1,17 +1,21 @@
 {% extends "base.html" %}
 {% load bidi %}
 
-{% block title %}{{ series.title }} -- series -- otzar{% endblock %}
+{% block title %}Edit {{ series.title }} — otzar{% endblock %}
 
 {% block content %}
-<h1 class="text-2xl font-semibold mb-6"{{ series.title|dir_attr }}>{{ series.title }}</h1>
+<h1 class="text-2xl font-semibold mb-6"{{ series.title|text_attrs }}>{{ series.title }}</h1>
 
 {% if series.title_romanized %}
-<p class="text-muted mb-4"{{ series.title_romanized|dir_attr }}>{{ series.title_romanized }}</p>
+<p class="text-muted mb-4"{{ series.title_romanized|dir_attr }}>{{ series.title_romanized|romanized_bdi:series.title }}</p>
 {% endif %}
 
 {% if series.total_volumes %}
 <p class="text-sm text-muted mb-4">Total volumes: {{ series.total_volumes }}</p>
+{% endif %}
+
+{% if staff_session %}
+<p class="text-sm mb-4"><a href="{% url 'admin:catalog_series_change' series.pk %}" class="text-link hover:underline">Open in the admin</a> to change its title or total.</p>
 {% endif %}
 
 {% if message %}
@@ -49,74 +53,11 @@
 </section>
 
 {% if series.is_work_set %}
-<section class="mb-8">
-  <h2 class="text-lg font-medium mb-4">Existing volumes</h2>
-
-  {% if volumes %}
-  <table class="w-full text-sm">
-    <thead>
-      <tr class="border-b border-line">
-        <th scope="col" class="text-left py-2 pr-4">Volume</th>
-        <th scope="col" class="text-left py-2 pr-4">Held</th>
-        <th scope="col" class="text-left py-2">Record</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for vol in volumes %}
-      <tr class="border-b border-line">
-        <td class="py-2 pr-4">{{ vol.volume_number|bdi }}</td>
-        <td class="py-2 pr-4">
-          {% if vol.held %}
-          <span class="text-success">Yes</span>
-          {% else %}
-          <span class="text-warning">Gap</span>
-          {% endif %}
-        </td>
-        <td class="py-2">
-          {% if vol.record %}
-          <a href="/catalog/{{ vol.record.record_id }}/{{ vol.record.slug }}/"
-             class="text-link hover:underline">
-            {{ vol.record.title }}
-          </a>
-          {% include "ingest/_volume_part.html" with record=vol.record %}
-          {% else %}
-          <span class="text-muted">--</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% elif not unnumbered %}
-  <p class="text-muted">No volumes recorded yet.</p>
-  {% endif %}
-
-  {% if gaps %}
-  <div class="notice notice-warning mt-4">
-    <strong>Missing volumes:</strong> {{ gaps|join:", " }}
-  </div>
-  {% endif %}
+<section class="mb-8 max-w-3xl space-y-3" aria-labelledby="volumes-heading">
+  <h2 id="volumes-heading" class="text-lg font-medium">Volumes in the catalog</h2>
+  {% include "catalog/_set_volumes.html" %}
+  <a href="{{ series_url }}" class="text-link hover:underline min-h-[44px] inline-flex items-center">Open the set’s page</a>
 </section>
-
-{% if unnumbered %}
-<section class="mb-8 scroll-mt-32" id="unnumbered">
-  <h2 class="text-lg font-medium mb-2">Volumes without a number</h2>
-  <p class="text-sm text-muted mb-4">
-    These belong to the set, but which volume each one is has not been recorded.
-  </p>
-  <ul class="divide-y divide-line">
-    {% for record in unnumbered %}
-    <li class="py-2"{{ record.title|dir_attr }}>
-      <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
-         class="text-link hover:underline">
-        {{ record.title }}
-      </a>
-      {% include "ingest/_volume_part.html" %}
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
 
 <section>
   <h2 class="text-lg font-medium mb-4">Add volumes</h2>
@@ -147,17 +88,8 @@
     A publisher's series keeps no volume numbering, so there is nothing here to complete.
   </p>
 
-  {% if records %}
-  <ul class="divide-y divide-line">
-    {% for record in records %}
-    <li class="py-2"{{ record.title|dir_attr }}>
-      <a href="/catalog/{{ record.record_id }}/{{ record.slug }}/"
-         class="text-link hover:underline">
-        {{ record.title }}
-      </a>
-    </li>
-    {% endfor %}
-  </ul>
+  {% if record_count %}
+  <a href="{{ series_url }}" class="text-link hover:underline min-h-[44px] inline-flex items-center">{% if record_count == 1 %}Open its record in the catalog{% else %}Show its {{ record_count }} records in the catalog{% endif %}</a>
   {% else %}
   <p class="text-muted">No records in this series yet.</p>
   {% endif %}

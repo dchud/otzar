@@ -1,0 +1,25 @@
+{% load bidi %}{% comment %}
+  The volumes of a set the catalog has, and the numbers of those it
+  lacks. Takes "series" and "volumes". The columns start on the side the
+  set's title does, and each line on the side its own does, with the
+  number beside it.
+{% endcomment %}
+{% if volumes.missing.count %}
+<p class="text-warning">Missing: {{ volumes.missing }}</p>
+{% endif %}
+{% if volumes.numbered %}
+<ol class="set-volumes" aria-label="Volumes"{{ series.title|dir_attr }}>
+  {% for volume in volumes.numbered %}{% include "catalog/_set_volume.html" %}{% endfor %}
+</ol>
+{% elif not volumes.unnumbered %}
+<p class="text-muted">No volumes recorded yet.</p>
+{% endif %}
+{% if volumes.unnumbered %}
+<section id="unnumbered" class="scroll-mt-32" aria-labelledby="unnumbered-heading">
+  <h2 id="unnumbered-heading" class="text-base font-semibold">Volumes without a number</h2>
+  <p class="text-sm text-muted">These belong to the set, but which volume each one is has not been recorded.</p>
+  <ul class="set-volumes mt-2" aria-labelledby="unnumbered-heading"{{ series.title|dir_attr }}>
+    {% for volume in volumes.unnumbered %}{% include "catalog/_set_volume.html" %}{% endfor %}
+  </ul>
+</section>
+{% endif %}

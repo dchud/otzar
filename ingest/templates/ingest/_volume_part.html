@@ -1,1 +1,0 @@
-{% load bidi %}{% if record.volume_part_number or record.volume_part_title %}<span class="text-muted">{{ record.volume_part_number|bdi }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi }}</span>{% endif %}

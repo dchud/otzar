@@ -178,7 +178,19 @@ class TestSets:
         self, client, talmud
     ):
         row = _rows(client, "/browse/series/")[0]
-        assert row.url == f"/ingest/series/{talmud.pk}/"
+        assert row.url == f"/browse/series/{talmud.pk}/"
+
+    def test_a_number_left_out_is_missing_as_on_the_sets_page(
+        self, client, talmud
+    ):
+        SeriesVolume.objects.create(
+            series=talmud,
+            volume_number="9",
+            record=Record.objects.create(title="Ninth"),
+        )
+        entry = _rows(client, "/browse/series/")[0].entry
+        page = client.get(f"/browse/series/{talmud.pk}/")
+        assert entry.missing == page.context["volumes"].missing.count
 
     def test_a_publishers_series_has_nothing_missing(self, client, library):
         html = client.get("/browse/series/").content.decode()

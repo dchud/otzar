@@ -16,10 +16,10 @@ from functools import cached_property
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.urls import reverse
 
-from catalog import filing, letters, results
+from catalog import filing, letters, results, sets
 from catalog.models import (
     Author,
     Contribution,
@@ -37,8 +37,8 @@ PREVIEW_RECORDS = 5
 @dataclass
 class Entry:
     """One heading: what names it in a URL, how it reads, what else it
-    is called, how many records are under it, and the page it has of
-    its own."""
+    is called, how many records are under it, the page it has of its
+    own, and the language a title is in."""
 
     value: object
     heading: str
@@ -48,6 +48,7 @@ class Entry:
     year: str = ""
     missing: int | None = None
     page_url: str = ""
+    language: str = ""
 
     @cached_property
     def words(self):
@@ -92,6 +93,7 @@ def _titles():
         "title",
         "subtitle",
         "title_romanized",
+        "language",
         "date_of_publication",
         "date_of_publication_precision",
     )
@@ -103,6 +105,7 @@ def _titles():
             subtitle=record.subtitle,
             year=record.year_display,
             page_url=results.record_url(record),
+            language=record.language,
         )
         for record in records
     ]
@@ -123,9 +126,8 @@ def _headings(model, name):
 
 
 def _series():
-    rows = Series.objects.annotate(
-        n=Count("records", distinct=True),
-        gaps=Count("volumes", filter=Q(volumes__held=False), distinct=True),
+    rows = Series.objects.annotate(n=Count("records")).prefetch_related(
+        "volumes"
     )
     return [
         Entry(
@@ -133,12 +135,8 @@ def _series():
             series.title,
             series.n,
             _other_names(series.title, series.title_romanized),
-            missing=series.gaps if series.is_work_set else None,
-            page_url=(
-                reverse("series_manage", args=[series.pk])
-                if series.is_work_set
-                else ""
-            ),
+            missing=sets.missing(series).count if series.is_work_set else None,
+            page_url=results.series_url(series) if series.is_work_set else "",
         )
         for series in rows
     ]
@@ -206,6 +204,11 @@ class BrowseList:
         return f"{reverse('browse-preview', args=[self.key])}?{query}"
 
     def edit_url(self, entry):
+        """Where *entry* is corrected: in the admin, for the lists that
+        have a model there. A series has a page of its own for it, which
+        does not need a staff account."""
+        if self.key == "series":
+            return reverse("series_manage", args=[entry.value])
         if not self.model:
             return ""
         return reverse(
@@ -471,9 +474,4 @@ def preview(shown, entry):
         "records": results.first_rows(selection, PREVIEW_RECORDS),
         "records_url": selection.url(),
         "edit_url": shown.edit_url(entry),
-        "set_url": (
-            reverse("series_manage", args=[entry.value])
-            if shown.key == "series"
-            else ""
-        ),
     }

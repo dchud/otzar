@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from catalog import sets
 from catalog.isbn import compact, has_check_digit
 from catalog.models import (
     Location,
@@ -31,7 +32,7 @@ from catalog.models import (
     Series,
     TitlePageImage,
 )
-from catalog.results import list_opened_from, record_url
+from catalog.results import list_opened_from, record_url, series_url
 from catalog.search import ensure_fts_table, index_record
 from catalog.utils import (
     description_text,
@@ -948,10 +949,10 @@ def _set_series_kind(series, kind):
 
 @login_required
 def series_manage(request, series_id):
-    """Manage an existing Series.
+    """Change an existing Series: its kind, and the volumes of a set.
 
-    GET: show what kind of series it is and the records in it, with
-    volume positions and gaps where it is a work-set.
+    GET: show what kind of series it is, with the volumes of a work-set
+    laid out as on the set's own page.
     POST: set the kind, or add volume positions from a volume spec.
 
     A publisher's line gets no add-volumes form, because a gap
@@ -975,30 +976,14 @@ def series_manage(request, series_id):
                 else "No new volumes added (already exist)."
             )
 
-    volumes = series.volumes.select_related("record")
-
-    # Detect gaps: find missing integers in the numeric range
-    numeric_vols = []
-    for v in volumes:
-        try:
-            numeric_vols.append(int(v.volume_number))
-        except (ValueError, TypeError):
-            pass
-
-    gaps = []
-    if numeric_vols:
-        full_range = set(range(min(numeric_vols), max(numeric_vols) + 1))
-        gaps = sorted(full_range - set(numeric_vols))
-
     return render(
         request,
         "ingest/series_manage.html",
         {
             "series": series,
-            "volumes": volumes,
-            "unnumbered": series.unnumbered(),
-            "gaps": gaps,
-            "records": series.records.all(),
+            "series_url": series_url(series),
+            "volumes": sets.volumes(series) if series.is_work_set else None,
+            "record_count": series.records.count(),
             "kind_choices": Series.KIND_CHOICES,
             "message": message,
         },

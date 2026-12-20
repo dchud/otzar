@@ -73,12 +73,11 @@ class LanguageFilter(admin.SimpleListFilter):
     def lookups(self, request, model_admin):
         codes = (
             model_admin.get_queryset(request)
-            .exclude(language="")
             .values_list("language", flat=True)
             .distinct()
         )
         return sorted(
-            ((code, language_name(code)) for code in codes),
+            ((code, language_name(code)) for code in codes if code.strip()),
             key=lambda pair: pair[1].lower(),
         )
 

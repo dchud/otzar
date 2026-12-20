@@ -1,15 +1,15 @@
-{% load bidi humanize %}{% comment %}A few related records under their heading, with a link to all of them in search. Takes "related".{% endcomment %}
+{% load bidi humanize %}{% comment %}A few related records under their heading, with a link to all of them in search, where the one being read is listed too. Takes "related".{% endcomment %}
 <section class="min-w-0">
-  <h3 class="text-sm font-semibold text-muted">{{ related.how }} {{ related.what|bdi }} · {{ related.count|intcomma }}</h3>
+  <h3 class="text-sm font-semibold text-muted">Also {{ related.how }} {{ related.what|bdi }}</h3>
   <ul class="mt-1 text-sm">
     {% for other in related.records %}
-    <li class="border-t border-line py-2"{{ other.title|dir_attr }}>
-      <a href="{% url 'catalog:record_detail' record_id=other.record_id slug=other.slug|default:'-' %}" class="text-link hover:underline">{{ other.title }}{% if other.subtitle %} : {{ other.subtitle|bdi }}{% endif %}</a>
+    <li class="border-t border-line py-2"{{ other.title|text_attrs:other.language }}>
+      <a href="{% url 'catalog:record_detail' record_id=other.record_id slug=other.slug|default:'-' %}" class="text-link hover:underline">{{ other.title }}{% if other.subtitle %} : {{ other.subtitle|bdi:other.language }}{% endif %}</a>
       {% if other.year_display %}<span class="text-muted">{{ other.year_display }}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>
   {% if related.has_more %}
-  <a href="{{ related.all_url }}" class="text-link text-sm hover:underline min-h-[44px] inline-flex items-center gap-1">All {{ related.how|lower }} {{ related.what|bdi }}</a>
+  <a href="{{ related.all_url }}" class="text-link text-sm hover:underline min-h-[44px] inline-flex items-center gap-1">All {{ related.total|intcomma }} {{ related.how }} {{ related.what|bdi }}</a>
   {% endif %}
 </section>

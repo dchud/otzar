@@ -61,11 +61,14 @@ opens on the authors. Each entry shows how many records it has.
 
 - **Open an entry** to see its records in the catalog, narrowed to that entry.
   From there you can add filters or search within them. On a wide screen, the
-  records of the entry you pick appear beside the list first.
+  records of the entry you pick appear beside the list first. Picked with the
+  keyboard, they take the focus as well, and Escape goes back to the list.
+  Search results work the same way.
 - A **title** opens its record.
-- A **set** in the series list opens a page that lays out its volumes, and the
-  list says how many are missing. A publisher's series has no missing volumes,
-  since it is not something to complete.
+- A **set** in the series list opens a page that lists its volumes and the
+  numbers of any that are missing, and the list says how many those are. A
+  publisher's series has no missing volumes, since it is not something to
+  complete.
 - **Find a heading** by typing any part of any of its names. An author is found
   by the Hebrew name, the romanized name or a variant spelling, and the list
   shows the name that matched. Accents, marks and hyphens make no difference,
@@ -86,16 +89,16 @@ A record's page has three parts.
 title, the people who made it with their roles, the publisher, place and date,
 the size, series and language, then the summary, notes and subjects, and last
 the call numbers, ISBN and other numbers. People and subjects are links to the
-catalog's other records under them, and a series is a link to its own page. A
-book in a set shows the set's volumes, with the ones not held marked. The last
-line says which library's catalog the record came from and opens the MARC
-record it sent.
+catalog's other records under them. A series is a link to its records too, or,
+when it is a set, to the page that lists its volumes. A book in a set shows the
+set's volumes, with the ones not held marked. The last line says which
+library's catalog the record came from and opens the MARC record it sent.
 
 **This copy**: the shelf, the photograph of the title page, your notes, and
 marks of ownership such as a bookplate or a dedication.
 
 **In the catalog**: a few other records by the same people and on the same
-subjects, with a link to all of them.
+subjects. When there are more, a link opens all of them, this record included.
 
 Record URLs include a stable identifier and a human-readable slug, e.g.
 `/catalog/otzar-3f8a/mishneh-torah-rambam/`. The identifier is the permanent
@@ -219,8 +222,15 @@ Typical workflow:
 
 ### Series
 
-When a record is part of a multi-volume series, you can manage the series at
-`/ingest/series/<id>/`.
+A series is either a set, which is one work in several volumes, or a
+publisher's series, which is a name on separate books. The app decides which
+from the catalog record, and you can correct it. Log in, then:
+
+- On a set's page, choose **Edit**.
+- When the catalog is showing the records of a publisher's series, choose
+  **Edit series**.
+
+The same page adds volumes to a set.
 
 After cataloging one volume, you can indicate which other volumes you hold
 without repeating the full search for each. For example, after finding volume 1
@@ -228,8 +238,9 @@ of a 13-volume set, mark "I have volumes 1, 3, 5, 7" or "I have all 13." The
 app uses known series metadata (title, publisher, total volumes) to streamline
 lookup of additional volumes.
 
-Series can be represented with gaps. Browse views show how many volumes are
-held out of the total.
+A volume is missing when you have entered it without having it, when its
+number falls between two volumes you have, or when the set's total says there
+are more. An administrator sets the total, in the admin.
 
 ### Names already in the catalog
 

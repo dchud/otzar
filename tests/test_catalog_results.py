@@ -285,3 +285,38 @@ def test_a_result_names_people_and_publishers_in_the_records_order(db):
         "Zunz, Leopold; American Academy for Jewish Research",
         "Yerushalayim : Mosad Byaliḳ, Magnes",
     ]
+
+
+class TestNumbersThatCannotBeAnId:
+    """SQLite refuses to compare a number past 64 bits."""
+
+    @pytest.mark.parametrize(
+        "key",
+        ["author", "publisher", "series", "decade", "subject", "shelf"],
+    )
+    @pytest.mark.parametrize("value", [2**63 - 1, 2**63, -(2**63) - 1, 10**30])
+    def test_one_too_large_is_passed_over(self, client, catalog, key, value):
+        response = client.get("/", {key: value})
+        assert response.status_code == 200
+        assert response.context["results"].count == len(catalog)
+
+    def test_the_rest_still_filter(self, client, catalog):
+        author = Author.objects.create(name="Peretz, I. L.")
+        catalog["yid_1950"].authors.add(author)
+        response = client.get("/", {"author": [author.pk, 10**30]})
+        assert _titles(response.context["results"]) == ["Bukh two"]
+
+
+class TestBlankLanguages:
+    def test_blanks_are_no_language(self, client, catalog):
+        _record("Six", language="   ")
+        response = client.get("/")
+        found = response.context["results"]
+        assert found.count == len(catalog) + 1
+        assert "" not in _facet(found, "language")
+        assert response.context["totals"]["languages"] == 3
+
+    def test_the_record_page_gives_none(self, client, db):
+        record = Record.objects.create(title="Six", language="   ")
+        page = client.get(f"/catalog/{record.record_id}/{record.slug}/")
+        assert page.context["description"] == []

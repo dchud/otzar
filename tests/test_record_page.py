@@ -315,13 +315,16 @@ class TestRelated:
         for record in records:
             record.authors.add(author)
         related = record_page.same_people(records[0])
-        assert (related.how, related.what) == ("By", "Brown, John Seely")
-        assert related.count == 4
+        assert (related.how, related.what) == ("by", "Brown, John Seely")
+        assert related.has_more
         assert len(related.records) == record_page.SAME_PEOPLE_SHOWN
         assert records[0] not in related.records
 
+        # The link counts what it opens, which has this record in it.
         found = client.get(related.all_url).context["results"]
-        assert found.count == 5
+        assert found.count == related.total == 5
+        text = strip_tags(client.get(_url(records[0])).content.decode())
+        assert "All 5 by Brown, John Seely" in text
 
     def test_several_people_are_not_named(self, db):
         record, other = _record("One"), _record("Two")
@@ -331,8 +334,10 @@ class TestRelated:
             other.authors.add(author)
         related = record_page.same_people(record)
         assert related.what == "the same people"
-        # Sharing both people does not count a book twice.
-        assert related.count == 1
+        # Sharing both people does not count a book twice, and with
+        # every one of them listed there is nothing to link to.
+        assert related.total == 2
+        assert not related.has_more
 
     def test_those_sharing_most_subjects_come_first(self, client):
         both, one, record = _record("Both"), _record("One"), _record("This")
