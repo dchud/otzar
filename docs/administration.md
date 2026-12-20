@@ -72,6 +72,7 @@ endpoint and credentials of the media bucket above.
 |---|---|---|---|
 | `SRU_NLI_URL` | No | `https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST` | National Library of Israel SRU endpoint. |
 | `SRU_LC_URL` | No | `http://lx2.loc.gov:210/LCDB` | Library of Congress SRU endpoint. |
+| `SRU_DNB_URL` | No | `https://services.dnb.de/sru/dnb` | Deutsche Nationalbibliothek SRU endpoint. |
 | `SRU_VIAF_URL` | No | `https://viaf.org/viaf/search` | VIAF authority search endpoint. |
 | `SRU_REQUEST_DELAY` | No | `3` | Seconds to wait between requests to external catalogs. Respects rate limits on public endpoints. |
 
@@ -319,8 +320,8 @@ What is worth keeping:
   search index.
 - Uploaded images -- in `DATA_DIR/media/`, or in the media bucket when
   `AWS_S3_MEDIA_BUCKET` is set.
-- `DATA_DIR/cache/` -- the file-based cache. Derived from the database; no
-  need to back it up.
+- `DATA_DIR/cache/` -- the file-based cache of catalog responses. They are
+  fetched again when needed; no need to back it up.
 
 Static files are built into the container image and are not backed up either.
 
@@ -558,9 +559,12 @@ ISBN barcode scanning and manual entry do not require an API key.
 ### SRU endpoint failures
 
 External catalog lookups may fail if upstream services are down or have changed
-their URLs.
+their URLs. The results and the review queue then say "Could not search", with
+the name of the catalog. A failed lookup is not cached, so "Search again" in
+the review queue asks the catalog again.
 
-- Check the logs for connection errors or unexpected response codes.
+- Check the logs for lines that begin "No answer to". Each gives the query and
+  the reason: a timeout, an HTTP status, or the catalog's own error message.
 - Test the endpoint directly:
   `curl "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST?version=1.2&operation=searchRetrieve&query=alma.isbn=0123456789"`
 - If an endpoint URL has changed, update the corresponding `SRU_*_URL`
