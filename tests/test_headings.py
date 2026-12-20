@@ -10,8 +10,9 @@ part, and the last leaves it to be supplied.
 import pytest
 from django.contrib.auth.models import User
 
-from catalog.models import Author
+from catalog.models import Author, Publisher, Series, Subject
 from catalog.search import ensure_fts_table, index_record, search
+from catalog.utils import strip_marc_punctuation
 from ingest.authority import resolve_author
 from ingest.views import _create_record_from_candidate
 from sources.marc import parse_record
@@ -269,6 +270,21 @@ class TestSubjects:
     def test_each_kind_of_heading(self, tag, field, heading):
         assert _parsed((tag, field))["subjects"] == [heading]
 
+    @pytest.mark.parametrize(
+        "period",
+        [
+            ":z Geschichte",
+            ":z Geschichte 1870 - 1938",
+            ":z Geschichte 1985-1995",
+        ],
+    )
+    def test_a_period_from_a_chain_of_subjects_is_not_one(self, period):
+        assert _parsed(
+            ("650 7", "$86\\p$0(DE-588)4061963-1$aUnternehmen$2gnd"),
+            ("650 7", f"$818\\p$a{period}$2gnd"),
+            ("650 7", "$aGeschichte$2gnd"),
+        )["subjects"] == ["Unternehmen", "Geschichte"]
+
     def test_they_keep_the_catalogs_order(self):
         assert _parsed(
             ("650", "$aJewish law."),
@@ -350,6 +366,206 @@ class TestPublication:
         assert parsed["place"] is parsed["date"] is None
 
 
+class TestPlaceOrPublisherNotKnown:
+    @pytest.mark.parametrize(
+        "publisher",
+        [
+            "[s.n.],",
+            "s.n.,",
+            "s.n.],",
+            ": s.n.],",
+            "[S. n],",
+            "[s. n.] @",
+            "[s.n.?],",
+            "[publisher not identified],",
+            "Publisher not identified,",
+            "[Name of publisher not identified],",
+            "[publisher unknown],",
+            "Unknown.",
+            "[Verlag nicht ermittelbar]",
+            "[o.V.]",
+            "ohne Verlagsangabe",
+            "[מוציא לאור לא ידוע],",
+            "[חסר מוציא לאור].",
+            "חסר.",
+            "[חמו״ל],",
+            'חמו"ל,',
+            "[חמו/ל],",
+            "\u200f[חמו״ל], \u200f",
+            "[ḥ. mo. l.],",
+            "[Ḥ. mo. l.],",
+            "בלי שם המדפיס,",
+            "[אפ״ג],",
+            "[o. fg.],",
+            "[S.l.]",
+        ],
+    )
+    def test_no_publisher_is_read(self, publisher):
+        parsed = _parsed(("260", f"$aHaifa :$b{publisher}$c1965."))
+        assert parsed["publishers"] == []
+        assert parsed["place"] == "Haifa :"
+
+    @pytest.mark.parametrize(
+        "place",
+        [
+            "[S.l.] :",
+            "s.l.",
+            "[s. l.] @",
+            "[S.l. :",
+            "[Place of publication not identified] :",
+            "[place of production unknown],",
+            "[Erscheinungsort nicht ermittelbar]",
+            "[Entstehungsort nicht ermittelbar]",
+            "ohne Ortsangabe",
+            "[o.O.]",
+            "[מקום ההוצאה לא ידוע] :",
+            "[חסר מקום] :",
+            'ח"מ :',
+            "[ח.מ.],",
+        ],
+    )
+    def test_no_place_is_read(self, place):
+        parsed = _parsed(("264 1", f"$a{place}$bAMACOM$c1995"))
+        assert parsed["place"] is None
+        assert parsed["publishers"] == [published_by("AMACOM")]
+
+    @pytest.mark.parametrize(
+        "publisher",
+        [
+            "S.N. Adler",
+            "T.S.N",
+            "S.N.E.D",
+            "O.V. Böhmert",
+            "SN",
+            "Memorial to the Unknown Jewish Martyr",
+            "Orient & Okzident",
+            "חמול",
+            'שרון מו"ל למוסיקה',
+            '[המו"ל]',
+            "ח. מ. רבינוביץ",
+            '[ח"מ]',
+            "הוצאת ללא מילים",
+            "[Yidish-bukh]",
+        ],
+    )
+    def test_a_name_with_some_of_the_same_letters_is_kept(self, publisher):
+        assert _parsed(("260", f"$aHaifa :$b{publisher},$c1965."))[
+            "publishers"
+        ] == [published_by(publisher, "Haifa")]
+
+    @pytest.mark.parametrize(
+        "place",
+        [
+            '[חמ"ד]',
+            "[Israel?]",
+            "San Luis Potosí, S.L.P.",
+            "Oslo",
+            "[New York]",
+        ],
+    )
+    def test_a_place_with_some_of_the_same_letters_is_kept(self, place):
+        assert _parsed(("260", f"$a{place} :$bKtav"))["publishers"] == [
+            published_by("Ktav", place)
+        ]
+
+    def test_none_is_taken_from_the_manufacturer(self):
+        parsed = _parsed(
+            ("264 1", "$a[s. l.] @$b[s. n.] @$c1950"),
+            ("264 3", "$aHeidelberg$bSchnellpressenfabrik"),
+        )
+        assert parsed["publishers"] == []
+        assert parsed["place"] is None
+        assert parsed["date"] == "1950"
+
+    def test_the_rest_of_the_field_keeps_its_places(self):
+        parsed = _parsed(
+            (
+                "260",
+                (
+                    "$aDimashq :$bDār al-Nibrās ;$a[S.l.] :$bDār Quṭaybah ;"
+                    "$aParis :$b[s.n.] ;$aLondon :$bKtav,$c1980."
+                ),
+            )
+        )
+        assert parsed["place"] == "Dimashq ; Paris ; London :"
+        assert parsed["publishers"] == [
+            published_by("Dār al-Nibrās", "Dimashq"),
+            published_by("Dār Quṭaybah"),
+            published_by("Ktav", "London"),
+        ]
+
+    @pytest.mark.parametrize(
+        "fields, statement",
+        [
+            (
+                [("260", "$a[S.l. :$bs.n.],$c1980$e(Bogotá :$fColombia)")],
+                "[S.l. : s.n.], 1980",
+            ),
+            (
+                [("264 1", "$a[ישראל] :$b[מוציא לאור לא ידוע],$c2022.")],
+                "[ישראל] : [מוציא לאור לא ידוע], 2022.",
+            ),
+            (
+                [
+                    ("260", "$6880-03$aBerlin :$b[ḥ. mo. l.],$c1925."),
+                    ("880", "$6260-03/(2/r$aבערלין :$b[חמו״ל],$c1925."),
+                ],
+                "בערלין : [חמו״ל], 1925.",
+            ),
+        ],
+        ids=["latin", "hebrew", "in both scripts"],
+    )
+    def test_the_statement_is_kept_as_the_catalog_gives_it(
+        self, fields, statement
+    ):
+        assert _parsed(*fields)["publication_statement"] == statement
+
+
+class TestBracketsAroundSeveralSubfields:
+    @pytest.mark.parametrize(
+        "field, place, publisher",
+        [
+            (
+                "$a[London,$bBritons Pub. Co.]$c1965.",
+                "[London]",
+                "[Britons Pub. Co.]",
+            ),
+            (
+                "$aCharlottenburg [Leipzig,$bDruck von C.W. Vollrath]$c1900.",
+                "Charlottenburg [Leipzig]",
+                "[Druck von C.W. Vollrath]",
+            ),
+            (
+                "$a[Brooklyn, N.Y. :$bHaMafitz],$c1965.",
+                "[Brooklyn, N.Y.]",
+                "[HaMafitz]",
+            ),
+            (
+                "$a(ירושלים :$bהמוסד לביטוח לאומי),$c[1980].",
+                "ירושלים",
+                "המוסד לביטוח לאומי",
+            ),
+            (
+                "$aירושלים ; (תל אביב :$bדפוס עבודה),$c1925.",
+                "ירושלים ; (תל אביב)",
+                "דפוס עבודה",
+            ),
+            ("$a[תל-אביב] :$b(ראולי,$c1965).", "[תל-אביב]", "ראולי"),
+            (
+                "$aScranton (Pa.) :$bTemple [Israel],$c1965.",
+                "Scranton (Pa.)",
+                "Temple [Israel]",
+            ),
+        ],
+    )
+    def test_each_value_has_both_halves_or_neither(
+        self, field, place, publisher
+    ):
+        parsed = _parsed(("260", field))
+        assert parsed["publishers"] == [published_by(publisher, place)]
+        assert strip_marc_punctuation(parsed["place"]) == place
+
+
 @pytest.mark.django_db
 class TestOnARecord:
     @pytest.fixture(autouse=True)
@@ -379,6 +595,17 @@ class TestOnARecord:
             ("Magnes", "Jerusalem"),
             ("World Union", "Jerusalem"),
         ]
+
+    def test_what_is_not_known_is_no_heading(self):
+        record = self._added(
+            ("260", "$a[S.l. :$bs.n.],$c1980"),
+            ("490 0", "$a ; 134"),
+            ("650 7", "$a:z Geschichte$2gnd"),
+        )
+        assert record.place_of_publication == ""
+        assert record.publication_statement == "[S.l. : s.n.], 1980"
+        for model in (Publisher, Series, Subject):
+            assert not model.objects.exists()
 
     def test_an_added_name_is_found_by_its_other_script(self):
         levin = Author.objects.create(

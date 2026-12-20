@@ -37,7 +37,13 @@ def answers(found, failed=()):
 def marc_record(*fields):
     """A MARC record of data fields, each a pair such as
     ("100", "$aHalevi, Judah,$eauthor.") or, with its two indicators,
-    ("264 1", "$aBoston :$bBeacon Press")."""
+    ("264 1", "$aBoston :$bBeacon Press"), and of control fields, such as
+    ("001", "990020132960205171")."""
+    controlfields = "".join(
+        f'<controlfield tag="{tag}">{escape(content)}</controlfield>'
+        for tag, content in fields
+        if tag < "010"
+    )
     datafields = "".join(
         f'<datafield tag="{tag[:3]}" ind1="{tag[3:4] or " "}"'
         f' ind2="{tag[4:5] or " "}">'
@@ -47,9 +53,10 @@ def marc_record(*fields):
         )
         + "</datafield>"
         for tag, content in fields
+        if tag >= "010"
     )
     return mrrc.xml_to_record(
         '<record xmlns="http://www.loc.gov/MARC21/slim">'
         "<leader>00000nam a2200000 i 4500</leader>"
-        f"{datafields}</record>"
+        f"{controlfields}{datafields}</record>"
     )

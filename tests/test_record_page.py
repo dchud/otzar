@@ -111,6 +111,39 @@ class TestDescription:
         assert record_page.imprint(record).year == year
 
     @pytest.mark.parametrize(
+        ("statement", "place", "published"),
+        [
+            (
+                "[S.l. : s.n.], 1980",
+                "",
+                "Published [S.l. : s.n.], 1980 96 p.",
+            ),
+            (
+                "[London : s.n.], 1980",
+                "[London]",
+                "Published [London : s.n.], 1980 96 p.",
+            ),
+            (
+                "בערלין : [חמו״ל], 1980",
+                "Berlin",
+                "Published בערלין : [חמו״ל], 1980 Berlin, 1980. — 96 p.",
+            ),
+        ],
+        ids=["nothing more", "its own brackets", "another script"],
+    )
+    def test_the_statement_as_printed_is_not_repeated(
+        self, client, statement, place, published
+    ):
+        record = _record(
+            publication_statement=statement,
+            place_of_publication=place,
+            date_of_publication=1980,
+            date_of_publication_display="1980",
+            physical_description="96 p.",
+        )
+        assert published in _text(client, record)
+
+    @pytest.mark.parametrize(
         ("code", "note"),
         [
             ("heb", "In Hebrew"),

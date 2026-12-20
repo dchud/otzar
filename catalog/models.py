@@ -73,7 +73,7 @@ class Record(models.Model):
         blank=True,
         help_text=(
             "Place, publisher and date as printed, when the fields above "
-            "romanize them."
+            "romanize them or leave out one that is not known."
         ),
     )
     # One statement to a line in each of these: a catalog can give
