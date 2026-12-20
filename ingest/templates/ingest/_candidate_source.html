@@ -1,0 +1,12 @@
+{% comment %}What a card leaves closed: a record's summary, its notes and
+its MARC.
+
+Context:
+  card  an ingest.cards.Card
+{% endcomment %}
+{% load bidi %}
+{% if card.record.summary %}{% include "catalog/_long_text.html" with text=card.record.summary %}{% endif %}
+{% if card.record.catalog_notes %}<div class="text-sm">{% include "catalog/_long_text.html" with text=card.record.catalog_notes %}</div>{% endif %}
+{% with fields=card.marc_fields %}
+{% if fields %}{% include "catalog/_marc.html" %}{% else %}<p class="text-sm text-muted">The catalog sent no MARC for this record.</p>{% endif %}
+{% endwith %}

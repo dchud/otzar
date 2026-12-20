@@ -12,7 +12,7 @@ from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from sources.marc import extract_marc_records, parse_record
 from tests import test_marc as marc_fixtures
-from tests.e2e.conftest import login, search_results
+from tests.e2e.conftest import add_from_queue, login, search_results
 
 HEBREW = "איש ההלכה / מסה פילוסופי"
 ROMANIZED = "Halakhic man / a philosophical essay"
@@ -26,17 +26,14 @@ def import_record(page, live_server, staff_user):
     def confirm(sru_xml):
         ensure_fts_table()
         candidate = parse_record(extract_marc_records(sru_xml)[1][0])
-        scan = ScanResult.objects.create(
+        ScanResult.objects.create(
             scan_type="isbn",
             isbn="9789650716745",
             candidate_records=[candidate],
             scanned_by=staff_user,
         )
         login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-        page.locator(f"#scan-{scan.pk}-row-0").click()
-        page.get_by_role("button", name="Confirm").click()
-        expect(page.locator(f"#scan-{scan.pk}-row-0")).to_have_count(0)
+        add_from_queue(page, live_server)
         return Record.objects.get()
 
     return confirm

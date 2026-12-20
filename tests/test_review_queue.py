@@ -144,7 +144,7 @@ class TestReviewQueue:
     def test_page_loads(self, client_logged_in):
         response = client_logged_in.get("/ingest/queue/")
         assert response.status_code == 200
-        assert b"Review Queue" in response.content
+        assert b"Review queue" in response.content
 
     def test_shows_pending_scans(self, client_logged_in, pending_isbn_scan):
         response = client_logged_in.get("/ingest/queue/")
@@ -171,7 +171,7 @@ class TestReviewQueue:
     ):
         response = client_logged_in.get("/ingest/")
         assert response.status_code == 200
-        assert b"Review Queue" in response.content
+        assert b"Review queue" in response.content
         assert b"978-0-13-110362-7" in response.content
 
 
@@ -247,7 +247,7 @@ class TestConfirmScan:
         self, client_logged_in, pending_isbn_scan
     ):
         response = client_logged_in.post(
-            confirm_url(pending_isbn_scan), {"from": "queue", "age": "old"}
+            confirm_url(pending_isbn_scan), {"from": "old"}
         )
         assert response.url == "/ingest/queue/?age=old"
 
@@ -290,13 +290,50 @@ def _queue_html(client):
     return response.content.decode()
 
 
+def _queue_text(client):
+    """The queue as it reads, without its markup."""
+    return " ".join(strip_tags(_queue_html(client)).split())
+
+
 @pytest.mark.django_db
 class TestQueueRows:
-    """Every column a cataloger needs to judge a match reads in the row.
+    """A scan's row says what was found, and opens to the records, each
+    with what a cataloger needs to judge a match."""
 
-    The queue used to show a candidate count and nothing else, so
-    telling a right match from a wrong one meant opening each scan.
-    """
+    def test_the_row_says_what_was_found_and_who_scanned_it(
+        self, client_logged_in, rich_scan
+    ):
+        text = _queue_text(client_logged_in)
+        assert (
+            "Biblia Hebraica Stuttgartensia 1 record from the National "
+            "Library of Israel ISBN 978-3-438-05228-5 · cataloger, "
+        ) in text
+
+    def test_the_newest_is_open(
+        self, client_logged_in, pending_isbn_scan, rich_scan
+    ):
+        page = client_logged_in.get("/ingest/queue/")
+        assert [(s.pk, s.is_open) for s in page.context["scans"]] == [
+            (rich_scan.pk, True),
+            (pending_isbn_scan.pk, False),
+        ]
+
+    def test_the_one_asked_for_is_open(
+        self, client_logged_in, pending_isbn_scan, rich_scan
+    ):
+        page = client_logged_in.get(
+            "/ingest/queue/", {"open": pending_isbn_scan.pk}
+        )
+        assert [s.pk for s in page.context["scans"] if s.is_open] == [
+            pending_isbn_scan.pk
+        ]
+
+    @pytest.mark.parametrize("opened", ["", "x", "999999"])
+    def test_the_newest_is_open_when_the_one_asked_for_is_gone(
+        self, client_logged_in, rich_scan, opened
+    ):
+        page = client_logged_in.get("/ingest/queue/", {"open": opened})
+        assert page.context["scans"][0].is_open
 
     def test_row_names_title_and_author(self, client_logged_in, rich_scan):
         html = _queue_html(client_logged_in)
@@ -312,61 +349,41 @@ class TestQueueRows:
         assert "Stuttgart" in html
 
     def test_row_shows_series_and_volume(self, client_logged_in, rich_scan):
-        html = _queue_html(client_logged_in)
-        assert "Biblia Hebraica" in html
-        # The volume is a value of its own, isolated in a <bdi>.
-        assert "vol. 4" in strip_tags(html)
+        assert "(Biblia Hebraica ; 4)" in _queue_text(client_logged_in)
 
     def test_row_shows_identifiers_and_source(
         self, client_logged_in, rich_scan
     ):
-        html = _queue_html(client_logged_in)
-        assert "ISBN 9783438052285" in html
-        assert "LCCN 75950123" in html
-        assert "OCLC 12345678" in html
-        assert "NLI" in html
-
-    def test_row_no_longer_leads_with_a_bare_count(
-        self, client_logged_in, rich_scan
-    ):
-        html = _queue_html(client_logged_in)
-        assert "1 candidate" not in html
+        text = _queue_text(client_logged_in)
+        assert "ISBN 9783438052285" in text
+        assert "LCCN 75950123" in text
+        assert "OCLC 12345678" in text
+        assert "National Library of Israel" in text
 
 
 @pytest.mark.django_db
-class TestExpandedRow:
-    """The expanded row carries the field set the record would receive."""
+class TestCards:
+    """A card carries the field set the record would receive."""
 
-    def test_expansion_lists_additional_authors(
-        self, client_logged_in, rich_scan
-    ):
+    def test_a_card_lists_every_author(self, client_logged_in, rich_scan):
         assert "Rudolph, Wilhelm" in _queue_html(client_logged_in)
 
-    def test_expansion_lists_subjects(self, client_logged_in, rich_scan):
+    def test_a_card_lists_subjects(self, client_logged_in, rich_scan):
         html = _queue_html(client_logged_in)
         assert "Bible. Old Testament -- Criticism" in html
 
-    def test_expansion_names_the_language(self, client_logged_in, rich_scan):
+    def test_a_card_names_the_language(self, client_logged_in, rich_scan):
         assert "German" in _queue_html(client_logged_in)
 
-    def test_expansion_shows_every_identifier(
-        self, client_logged_in, rich_scan
-    ):
+    def test_a_card_shows_every_identifier(self, client_logged_in, rich_scan):
         html = _queue_html(client_logged_in)
         assert "BS715 1994" in html
         assert "221.44" in html
 
-    def test_confirm_sits_inside_the_expansion(
+    def test_a_card_opens_the_page_that_adds_it(
         self, client_logged_in, rich_scan
     ):
-        html = _queue_html(client_logged_in)
-        assert f'action="{confirm_url(rich_scan)}"' in html
-        assert "Confirm" in html
-
-    def test_see_full_record_opens_the_candidate(
-        self, client_logged_in, rich_scan
-    ):
-        assert f'href="{confirm_url(rich_scan)}"' in _queue_html(
+        assert f'href="{confirm_url(rich_scan)}?from=queue"' in _queue_html(
             client_logged_in
         )
         page = client_logged_in.get(confirm_url(rich_scan))
@@ -379,12 +396,10 @@ class TestZeroCandidateScans:
     """A scan that matched nothing says so where the user is looking."""
 
     def test_says_so_at_the_top_level(self, client_logged_in, empty_isbn_scan):
-        assert "No matching records found" in _queue_html(client_logged_in)
+        assert "No records found" in _queue_text(client_logged_in)
 
-    def test_shows_no_candidate_table(self, client_logged_in, empty_isbn_scan):
-        html = _queue_html(client_logged_in)
-        assert "Publisher · place" not in html
-        assert "Title / author" not in html
+    def test_shows_no_card(self, client_logged_in, empty_isbn_scan):
+        assert "Use this record" not in _queue_html(client_logged_in)
 
     def test_isbn_scan_offers_the_search_again(
         self, client_logged_in, empty_isbn_scan
@@ -445,6 +460,24 @@ class TestRepeatIsbnSearch:
             empty_isbn_scan.candidate_records[0]["title"]
             == "Found on the second pass"
         )
+
+    @patch("ingest.views.isbn_lookup")
+    def test_shows_the_row_again_with_what_was_found(
+        self, mock_lookup, client_logged_in, empty_isbn_scan
+    ):
+        mock_lookup.return_value = answers(self.RESULT)
+        response = client_logged_in.post(
+            "/ingest/isbn-lookup/",
+            {
+                "isbn": empty_isbn_scan.isbn,
+                "scan_id": str(empty_isbn_scan.pk),
+                "from": "old",
+            },
+        )
+        html = response.content.decode()
+        assert f'id="scan-{empty_isbn_scan.pk}"' in html
+        assert "<details open>" in html
+        assert "?from=old" in html
 
     @patch("ingest.views.isbn_lookup")
     def test_lookup_without_a_scan_still_creates_one(
@@ -612,7 +645,7 @@ class TestLongPendingFilter:
         old = _backdated_scan(user, LONG_PENDING_DAYS + 1)
 
         response = client_logged_in.post(
-            f"/ingest/discard/{old.pk}/", {"age": "old"}
+            f"/ingest/discard/{old.pk}/", {"from": "old"}
         )
         assert response.status_code == 302
         assert response.url == "/ingest/queue/?age=old"
@@ -624,7 +657,7 @@ class TestLongPendingFilter:
         self, client_logged_in, user
     ):
         old = _backdated_scan(user, LONG_PENDING_DAYS + 1)
-        client_logged_in.post(f"/ingest/discard/{old.pk}/", {"age": "old"})
+        client_logged_in.post(f"/ingest/discard/{old.pk}/", {"from": "old"})
 
         response = client_logged_in.get("/ingest/queue/", {"age": "old"})
         assert old.isbn not in response.content.decode()

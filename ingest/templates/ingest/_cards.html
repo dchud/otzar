@@ -1,0 +1,17 @@
+{% comment %}The records a search found, those that may be one book
+together under a line that says how they differ.
+
+Context:
+  found      an ingest.cards.Found
+  scan       the ScanResult they are on
+  came_from  the list they are in
+{% endcomment %}
+{% for group in found %}
+<section class="candidate-group">
+  {% if group.cards|length > 1 %}
+  <p class="candidate-note"><b class="font-semibold">These {{ group.cards|length }} may be the same book.</b>
+    {% if group.differs %}They differ in <mark class="differs">{{ group.differs }}</mark>.{% else %}They agree on every fact they share.{% endif %}</p>
+  {% endif %}
+  {% for card in group.cards %}{% include "ingest/_card.html" %}{% endfor %}
+</section>
+{% endfor %}

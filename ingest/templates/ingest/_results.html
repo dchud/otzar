@@ -1,0 +1,55 @@
+{% comment %}What a search just found, under the box it was made from.
+
+Context:
+  scan          the ScanResult
+  found         its records, an ingest.cards.Found
+  reading       what was read off the title page, as (label, value) pairs
+  held          the records already here under the ISBN
+  cascade_info  how each catalog was searched for the title page
+  came_from     the page this is on
+{% endcomment %}
+{% load bidi %}
+<div class="space-y-3">
+  {% comment %}Keeps this scan out of the list of scans on the same
+  page.{% endcomment %}
+  <input type="hidden" name="shown" value="{{ scan.pk }}">
+  {% if reading %}
+  <p class="text-sm text-muted">
+    Searched for {% for label, value in reading %}{% if not forloop.first %} · {% endif %}{{ value|bdi }}{% endfor %}
+    <button type="button" class="text-link hover:underline min-h-[44px] px-2"
+            hx-post="{% url 'edit_title_metadata' scan.pk %}"
+            hx-target="#title-page-metadata"
+            hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>Change</button>
+  </p>
+  {% endif %}
+  {% with count=found.cards|length %}
+  <h2 class="text-xl font-semibold">
+    {% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %}{% if scan.isbn %} for ISBN {{ scan.isbn }}{% elif count > 1 %}, most like the title page first{% endif %}
+  </h2>
+  {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs %}
+  {% if count %}
+  {% include "ingest/_cards.html" %}
+  {% else %}
+  {% include "ingest/_held.html" %}
+  <p>
+    {% if scan.isbn %}Many books are not listed under their ISBN. <a href="{% url 'title_page_scan' %}" class="text-link underline">Photograph the title page</a>{% else %}Change what was searched for, above{% endif %},
+    or <a href="{% url 'manual_entry' %}" class="text-link underline">enter the book by hand</a>.
+  </p>
+  {% endif %}
+  {% endwith %}
+  {% if cascade_info %}
+  <details class="text-sm">
+    <summary class="cursor-pointer text-muted rounded-control min-h-[44px] content-center">How each catalog was searched</summary>
+    <ul class="space-y-1">
+      {% for info in cascade_info %}
+      <li>
+        <b class="font-semibold">{{ info.source }}</b>:
+        {% if info.failed %}could not be searched
+        {% elif info.step %}matched on {{ info.step }}, with <code class="break-all">{{ info.query_used|bdi }}</code>
+        {% else %}nothing matched{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>

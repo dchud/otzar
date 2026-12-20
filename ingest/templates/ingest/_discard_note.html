@@ -1,0 +1,6 @@
+{% comment %}What becomes of a discarded scan, under a list of scans. The
+Discard buttons carry it as their description.{% endcomment %}
+<p id="discard-retention" class="text-sm text-muted">
+  A discarded scan leaves the queue at once. It and its photograph are
+  deleted {{ staging_retention_days }} day{{ staging_retention_days|pluralize }} later.
+</p>

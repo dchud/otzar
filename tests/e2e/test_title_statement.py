@@ -118,65 +118,36 @@ class TestRecordPage:
 
 
 @pytest.mark.django_db(transaction=True)
-class TestQueueRow:
-    def test_the_part_reads_off_the_row_beside_the_title(
-        self, page, live_server, multivolume_scan
+class TestCard:
+    """The queue and the barcode page show the same card."""
+
+    @pytest.mark.parametrize("path", ["queue", "scan"])
+    def test_the_part_and_the_statement_read_under_the_title(
+        self, page, live_server, multivolume_scan, path
     ):
         login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        row = page.locator(f"#scan-{multivolume_scan.pk}-row-0")
-        expect(row).to_contain_text("Volume 2, Sefer Mishpatim /")
+        page.goto(f"{live_server.url}/ingest/{path}/")
+        card = page.get_by_role("article", name=", from the ").first
+        expect(card).to_contain_text("Volume 2 : Sefer Mishpatim")
+        expect(card).to_contain_text(STATEMENT.removesuffix("."))
 
     def test_the_series_statement_keeps_its_own_volume_number(
         self, page, live_server, multivolume_scan
     ):
-        # 245 $n numbers the part within the title and 490 $v numbers the
-        # item within a set. They can disagree, so neither stands in for
-        # the other.
+        """245 $n numbers the part within the title and 490 $v numbers
+        the item within a set. They can disagree, so neither stands in
+        for the other."""
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
+        expect(
+            page.get_by_role("article", name=", from the ").first
+        ).to_contain_text("ArtScroll series ; v. 2)")
 
-        row = page.locator(f"#scan-{multivolume_scan.pk}-row-0")
-        expect(row).to_contain_text("ArtScroll series")
-        expect(row).to_contain_text("v. 2")
-
-    def test_enough_of_the_responsibility_to_tell_editions_apart(
-        self, page, live_server, multivolume_scan
-    ):
-        login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        row = page.locator(f"#scan-{multivolume_scan.pk}-row-0")
-        expect(row).to_contain_text("translated, annotated, and elucidated by")
-
-    def test_a_candidate_with_neither_adds_no_empty_lines(
+    def test_a_record_with_neither_adds_no_placeholder(
         self, page, live_server, multivolume_scan
     ):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-
-        row = page.locator(f"#scan-{multivolume_scan.pk}-row-1")
-        expect(row).to_contain_text("Halakhic man")
-        assert "None" not in row.inner_text()
-
-
-@pytest.mark.django_db(transaction=True)
-class TestScanPollCard:
-    def test_the_card_carries_the_part_and_the_whole_statement(
-        self, page, live_server, multivolume_scan
-    ):
-        login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/scan/poll/")
-
-        body = page.locator("body")
-        expect(body).to_contain_text("Volume 2, Sefer Mishpatim /")
-        expect(body).to_contain_text(STATEMENT)
-
-    def test_a_candidate_without_them_renders_no_placeholder(
-        self, page, live_server, multivolume_scan
-    ):
-        login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/scan/poll/")
-
-        assert "None" not in page.locator("body").inner_text()
+        card = page.get_by_role("article", name="Halakhic man, from the ")
+        expect(card).to_be_visible()
+        assert "None" not in card.inner_text()

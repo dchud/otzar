@@ -70,19 +70,22 @@ load-test-data:
 # Start dev server on LAN with HTTPS (for phone barcode scanning via QR code)
 lan: tailwind
     #!/usr/bin/env bash
-    IP=$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')
+    set -euo pipefail
+    IP=$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)
+    if [ -z "$IP" ]; then
+        echo "No network address found. Is this computer on the network?" >&2
+        exit 1
+    fi
     CERT=tmp/cert.pem
     KEY=tmp/key.pem
-    if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
-        echo "Generating local SSL certs with mkcert..."
-        mkdir -p tmp
-        mkcert -cert-file "$CERT" -key-file "$KEY" localhost 127.0.0.1 "$IP"
-    fi
-    echo "Starting on https://$IP:8000"
-    echo "Open this URL or scan the QR code from the scan page on your phone."
-    ALLOWED_HOSTS="localhost,127.0.0.1,$IP" \
-    CSRF_TRUSTED_ORIGINS="https://$IP:8000" \
-    uv run python manage.py runserver_plus 0.0.0.0:8000 --cert-file "$CERT" --key-file "$KEY"
+    mkdir -p tmp
+    # Made each time, since the address can change from one network to the next.
+    mkcert -cert-file "$CERT" -key-file "$KEY" "$IP"
+    # The server listens on this one address, so every address it prints is
+    # one that opens, here and on a phone.
+    echo "Open https://$IP:8000/ here, then scan the QR code on the barcode or title page screen with your phone."
+    ALLOWED_HOSTS="$IP" CSRF_TRUSTED_ORIGINS="https://$IP:8000" \
+    uv run python manage.py runserver_plus "$IP:8000" --cert-file "$CERT" --key-file "$KEY"
 
 # Report what cleaning up old discarded scans would remove; --days N for another period
 [positional-arguments]

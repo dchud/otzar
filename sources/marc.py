@@ -339,8 +339,11 @@ def _unwrap(text: str) -> str:
     it. The square brackets inside are not: in cataloging they mark a
     value the cataloger supplied rather than transcribed, so ``v. [1]``
     says something ``v. 1`` does not and both are kept as written.
+
+    A colon at the end goes too. It is the mark ISBD puts before the
+    price, which is in the next subfield: ``0156724006 :``.
     """
-    text = text.strip()
+    text = text.rstrip(" :").strip()
     pairs = {"(": ")", "[": "]", "{": "}"}
     while len(text) >= 2 and pairs.get(text[0]) == text[-1]:
         text = text[1:-1].strip()
@@ -528,8 +531,10 @@ def _isbns(record: mrrc.Record) -> tuple[list[dict], list[str]]:
             number, inline = _split_isbn(raw)
             if number is None:
                 continue
-            qualifier = " ".join(_subfield_values(field, ["q"])) or inline
-            valid.append({"value": number, "qualifier": qualifier.strip()})
+            stated = " ".join(_subfield_values(field, ["q"])).rstrip(" :")
+            valid.append(
+                {"value": number, "qualifier": (stated or inline).strip()}
+            )
         for raw in _subfield_values(field, ["z"]):
             number, _ = _split_isbn(raw)
             if number is not None:

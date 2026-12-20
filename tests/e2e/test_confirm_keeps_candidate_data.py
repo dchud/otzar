@@ -1,6 +1,6 @@
 """End-to-end tests for what confirming a candidate keeps.
 
-Two kinds of data reached the candidate card and got no further. The
+Two kinds of data reached a page that showed a candidate and got no further. The
 rest of the title statement -- which part of a set this is (245 $n and
 $p) and who did what (245 $c) -- was shown and then dropped. So was the
 series statement (490/830), so a set catalogued one volume at a time
@@ -17,7 +17,7 @@ from catalog.models import Record
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from tests.candidates import named, published_by
-from tests.e2e.conftest import login
+from tests.e2e.conftest import add_from_queue, login
 
 STATEMENT = (
     "translated, annotated, and elucidated by Yisrael Isser Zvi Herczeg ; "
@@ -91,15 +91,6 @@ def record_url(live_server, record):
     return f"{live_server.url}/catalog/{record.record_id}/{record.slug}/"
 
 
-def confirm_in_queue(page, live_server, scan, index):
-    """Expand a queue row and take the confirm inside it."""
-    page.goto(f"{live_server.url}/ingest/queue/")
-    page.click(f"#scan-{scan.pk}-row-{index}")
-    detail = page.locator(f"#scan-{scan.pk}-candidate-{index}")
-    detail.get_by_role("button", name="Confirm").click()
-    page.wait_for_url("**/ingest/queue/", timeout=10000)
-
-
 @pytest.mark.django_db(transaction=True)
 class TestReviewPageConfirm:
     """The route that ends on the new record's own page."""
@@ -107,17 +98,10 @@ class TestReviewPageConfirm:
     def test_the_part_and_the_responsibility_reach_the_record_page(
         self, page, live_server, staff_user
     ):
-        scan = scan_for(staff_user, VOLUME_TWO)
+        scan_for(staff_user, VOLUME_TWO)
         login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        page.click(f"#scan-{scan.pk}-row-0")
-        detail = page.locator(f"#scan-{scan.pk}-candidate-0")
-        detail.get_by_role("link", name="See full record").click()
-        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
-
-        page.get_by_role("button", name="Add to catalog").click()
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        add_from_queue(page, live_server)
+        page.get_by_role("status").get_by_role("link").click()
 
         header = page.locator("article header")
         expect(header).to_contain_text("Volume 2 : Sefer Mishpatim")
@@ -128,17 +112,10 @@ class TestReviewPageConfirm:
     def test_the_series_statement_reaches_the_record_page(
         self, page, live_server, staff_user
     ):
-        scan = scan_for(staff_user, VOLUME_TWO)
+        scan_for(staff_user, VOLUME_TWO)
         login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        page.click(f"#scan-{scan.pk}-row-0")
-        detail = page.locator(f"#scan-{scan.pk}-candidate-0")
-        detail.get_by_role("link", name="See full record").click()
-        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
-
-        page.get_by_role("button", name="Add to catalog").click()
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        add_from_queue(page, live_server)
+        page.get_by_role("status").get_by_role("link").click()
 
         article = page.locator("article")
         expect(article).to_contain_text("(Perush Rashi ʻal ha-Torah ; 2)")
@@ -158,14 +135,12 @@ class TestSecondVolumeJoinsTheSet:
 
         # Confirming closes the scan it came from, so each volume
         # arrives as its own scan, the way a second book would.
-        confirm_in_queue(
-            page, live_server, scan_for(staff_user, VOLUME_TWO), 0
-        )
+        scan_for(staff_user, VOLUME_TWO)
+        add_from_queue(page, live_server)
         first = Record.objects.get(volume_part_number="Volume 2")
 
-        confirm_in_queue(
-            page, live_server, scan_for(staff_user, VOLUME_THREE), 0
-        )
+        scan_for(staff_user, VOLUME_THREE)
+        add_from_queue(page, live_server)
         second = Record.objects.get(volume_part_number="Volume 3")
 
         page.goto(record_url(live_server, second))
@@ -192,10 +167,10 @@ class TestCandidateWithoutSeries:
     def test_it_confirms_and_the_page_offers_no_empty_series(
         self, page, live_server, staff_user
     ):
-        scan = scan_for(staff_user, NO_SERIES)
+        scan_for(staff_user, NO_SERIES)
         login(page, live_server)
 
-        confirm_in_queue(page, live_server, scan, 0)
+        add_from_queue(page, live_server)
 
         record = Record.objects.get(title="Halakhic man")
         page.goto(record_url(live_server, record))

@@ -114,6 +114,40 @@ def _items(things):
     ]
 
 
+def _posted(field):
+    """The items a picker was sent with, for the page to show again."""
+    try:
+        return json.loads(field.value() or "[]")
+    except ValueError:
+        return []
+
+
+class CopyForm(forms.Form):
+    """What a person says of their own copy, when adding a record found
+    in another catalog."""
+
+    shelves = PickedField(Location)
+    notes = forms.CharField(
+        required=False,
+        widget=forms.Textarea(
+            attrs={"class": INPUT_CLASSES, "rows": 2, "dir": "auto"}
+        ),
+    )
+
+    @property
+    def chosen(self):
+        """What the shelf picker holds, for the page to start from."""
+        return {"shelves": _posted(self["shelves"])}
+
+    def save_to(self, record):
+        """Keep what the form says on *record*."""
+        record.notes = self.cleaned_data["notes"]
+        record.save(update_fields=["notes", "updated_at"])
+        record.locations.set(
+            self.fields["shelves"].find_or_add(self.cleaned_data["shelves"])
+        )
+
+
 class RecordForm(forms.ModelForm):
     """Form for manual entry and editing of bibliographic records.
 
@@ -158,7 +192,7 @@ class RecordForm(forms.ModelForm):
         """What every picker holds, for the page to start from."""
         code = self["language"].value()
         held = {
-            name: self._read(name)
+            name: _posted(self[name])
             for name in ("people", "publishers", "subjects", "shelves")
         }
         held["language"] = (
@@ -167,12 +201,6 @@ class RecordForm(forms.ModelForm):
             else []
         )
         return held
-
-    def _read(self, name):
-        try:
-            return json.loads(self[name].value() or "[]")
-        except ValueError:
-            return []
 
     def clean_date_of_publication_precision(self):
         return (

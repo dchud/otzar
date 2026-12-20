@@ -1,163 +1,82 @@
 {% extends "base.html" %}
-{% load bidi %}
-{% load language_names %}
+{% load bidi static_version %}
 
-{% block title %}Confirm record — otzar{% endblock %}
+{% block title %}Add {{ card.record.title }} — otzar{% endblock %}
+
+{% block main_class %}record-page{% endblock %}
 
 {% block content %}
-<h1 class="text-2xl font-semibold mb-6">Confirm record</h1>
+{{ form.chosen|json_script:"chosen" }}
+<script src="{% versioned_static 'js/picker.js' %}"></script>
 
-<div class="max-w-3xl">
-  {% if held %}
-  <div class="notice notice-warning mb-6">
-    {% include "ingest/_held.html" %}
-    <p class="text-sm">Adding this makes a record for another copy.</p>
-  </div>
-  {% endif %}
+<nav aria-label="Record" class="record-bar">
+  <a href="{{ back_url }}" class="record-bar-link text-link font-medium">
+    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+    The records found
+  </a>
+</nav>
 
-  <div class="border border-line rounded-panel p-6 space-y-4 mb-6">
-
-    <div>
-      <h2 class="text-xl font-medium"{{ candidate.title|text_attrs }}>{{ candidate.title }}</h2>
-      {% if candidate.title_romanized %}
-      <p class="text-muted mt-1"{{ candidate.title_romanized|text_attrs }}>{{ candidate.title_romanized }}</p>
-      {% endif %}
-    </div>
-
-    {% if candidate.authors %}
-    <div>
-      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Author{{ candidate.authors|pluralize }}</h3>
-      <p>{% include "ingest/_names.html" with names=candidate.authors %}</p>
-    </div>
-    {% endif %}
-
-    <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
-      {% if candidate.date %}
-      <div>
-        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Date</h3>
-        <p>{{ candidate.date|bdi }}</p>
-      </div>
-      {% endif %}
-      {% if candidate.place %}
-      <div>
-        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Place</h3>
-        <p>{{ candidate.place|bdi }}</p>
-      </div>
-      {% endif %}
-      {% if candidate.publishers %}
-      <div>
-        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Publisher{{ candidate.publishers|pluralize }}</h3>
-        {% for publisher in candidate.publishers %}
-        <p>{{ publisher.name|bdi }}</p>
-        {% endfor %}
-      </div>
-      {% endif %}
-      {% if candidate.language %}
-      <div>
-        <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Language</h3>
-        <p>{{ candidate.language|language_name }}</p>
-      </div>
-      {% endif %}
-    </div>
-
-    {% if candidate.subjects %}
-    <div>
-      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Subjects</h3>
-      <ul class="text-sm space-y-0.5">
-        {% for heading in candidate.subjects %}
-        <li>{{ heading|bdi }}</li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
-
-    <div class="flex flex-wrap gap-3 text-sm">
-      {% if candidate.isbn %}<span class="badge">ISBN: {{ candidate.isbn }}</span>{% endif %}
-      {% if candidate.lccn %}<span class="badge">LCCN: {{ candidate.lccn }}</span>{% endif %}
-      {% if candidate.oclc %}<span class="badge">OCLC: {{ candidate.oclc }}</span>{% endif %}
-      {% if candidate.lc_classification %}<span class="badge">LC: {{ candidate.lc_classification }}</span>{% endif %}
-      {% if candidate.dewey_classification %}<span class="badge">DDC: {{ candidate.dewey_classification }}</span>{% endif %}
-      {% if candidate.source_catalog %}
-      <span class="badge">
-        {{ candidate.source_catalog }}
-      </span>
-      {% endif %}
-    </div>
-
-    {% if candidate.series_title %}
-    <div>
-      <h3 class="text-xs font-medium text-muted uppercase tracking-wide mb-1">Series</h3>
-      <p>{{ candidate.series_title|bdi }}{% if candidate.series_volume %}, vol. {{ candidate.series_volume|bdi }}{% endif %}</p>
-    </div>
-    {% endif %}
+<form method="post" class="record-columns">
+  {% csrf_token %}
+  <input type="hidden" name="from" value="{{ came_from }}">
+  <div class="record-card">
+    {% include "ingest/_card.html" with alone=True %}
   </div>
 
-  <form method="post" class="space-y-4">
-    {% csrf_token %}
+  <section class="record-copy" aria-labelledby="copy-heading">
+    <h2 id="copy-heading" class="text-base font-semibold">This copy</h2>
+    <div x-data="picker({ items: chosenNow('shelves'), url: '{% url 'suggestions' 'shelf' %}', adds: 'shelf' })">
+      {{ form.shelves }}
+      {% include "ingest/_picker.html" with label="Shelf" adds="shelf" %}
+      {% if form.shelves.errors %}<p class="text-danger text-sm mt-1">{{ form.shelves.errors.0 }}</p>{% endif %}
+      {% if shelves_last_used %}
+      <p class="mt-2 flex flex-wrap items-center gap-2" x-show="!items.length" x-cloak>
+        <span class="text-muted">Last used</span>
+        {% for shelf in shelves_last_used %}
+        <button type="button" class="chip" data-shelf="{{ shelf.pk }}" data-label="{{ shelf.label }}"
+                @click="choose({ value: Number($el.dataset.shelf), label: $el.dataset.label })">{{ shelf.label|bdi }}</button>
+        {% endfor %}
+      </p>
+      {% endif %}
+    </div>
 
     {% if author_matches %}
-    <fieldset class="rounded-control border p-4
-                     {% if author_match_default %}border-line{% else %}border-warning-line bg-warning-soft{% endif %}">
-      <legend class="text-sm font-medium px-1">Author</legend>
-      <p class="text-sm text-muted mb-2">
-        {% if author_match_default %}
-        The catalog already has this author. Confirming files the book under the existing record.
-        {% else %}
-        The catalog has {{ author_matches|length }} author record{{ author_matches|length|pluralize }} that may be the same person. Choose one, or add a new record.
-        {% endif %}
+    <fieldset>
+      <legend class="text-sm font-medium">Is this the same person?</legend>
+      <p class="text-muted mb-1">
+        {% if author_match_default %}{{ candidate_author|bdi }} is in the catalog.{% else %}The catalog has {{ author_matches|length|pluralize:"a person,people" }} who may be {{ candidate_author|bdi }}.{% endif %}
       </p>
-      <div class="space-y-1">
-        {% for author, match_type in author_matches %}
-        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded-control cursor-pointer hover:bg-hover">
-          <input type="radio" name="author_choice" value="{{ author.pk }}"
-                 class="mt-1 h-4 w-4 shrink-0"
-                 {% if author.pk == author_match_default %}checked{% endif %}>
-          <span class="text-sm">
-            <span class="font-medium">{{ author.name|bdi }}</span>
-            {% if author.name_romanized %}<span class="text-muted"> / {{ author.name_romanized|bdi }}</span>{% endif %}
-            <span class="block text-xs text-muted">
-              {% if match_type == "exact" %}same name{% elif match_type == "romanized" %}same romanized name{% else %}listed as a variant name{% endif %}
-              &middot; {{ author.records.count }} record{{ author.records.count|pluralize }}
-              {% if author.variant_names %}&middot; also {{ author.variant_names|join:", "|truncatechars:80|bdi }}{% endif %}
-            </span>
+      {% for author, match_type in author_matches %}
+      <label class="flex items-start gap-2 min-h-[44px] py-2 rounded-control cursor-pointer hover:bg-hover">
+        <input type="radio" name="author_choice" value="{{ author.pk }}"
+               class="mt-1 h-4 w-4 shrink-0"
+               {% if author.pk == author_match_default %}checked{% endif %}>
+        <span>
+          <span class="font-medium">{{ author.name|bdi }}</span>{% if author.name_romanized %}<span class="text-muted"> / {{ author.name_romanized|romanized_bdi:author.name }}</span>{% endif %}
+          <span class="block text-muted">
+            {% if match_type == "exact" %}Same name{% elif match_type == "romanized" %}Same romanized name{% else %}Listed under another name{% endif %}
+            &middot; {{ author.records.count }} record{{ author.records.count|pluralize }}
+            {% if author.variant_names %}&middot; also {{ author.variant_names|join:", "|truncatechars:80|bdi }}{% endif %}
           </span>
-        </label>
-        {% endfor %}
-        <label class="flex items-start gap-3 min-h-[44px] px-2 py-2 rounded-control cursor-pointer hover:bg-hover">
-          <input type="radio" name="author_choice" value="new"
-                 class="mt-1 h-4 w-4 shrink-0"
-                 {% if not author_match_default %}checked{% endif %}>
-          <span class="text-sm">
-            None of these &mdash; add <span class="font-medium">{{ candidate_author|bdi }}</span> as a new author
-          </span>
-        </label>
-      </div>
+        </span>
+      </label>
+      {% endfor %}
+      <label class="flex items-start gap-2 min-h-[44px] py-2 rounded-control cursor-pointer hover:bg-hover">
+        <input type="radio" name="author_choice" value="new"
+               class="mt-1 h-4 w-4 shrink-0"
+               {% if not author_match_default %}checked{% endif %}>
+        <span>No, somebody else: add {{ candidate_author|bdi }} as a new person</span>
+      </label>
     </fieldset>
     {% endif %}
 
     <div>
-      <label for="id_location_label" class="block text-sm font-medium mb-1">Physical location</label>
-      <input type="text" name="location_label" id="id_location_label"
-             class="input w-full max-w-md"
-             placeholder="e.g. Floor 1, Room B, Shelf 4a">
+      <label for="{{ form.notes.id_for_label }}" class="block text-sm font-medium mb-1">Notes on this copy</label>
+      {{ form.notes }}
     </div>
 
-    <div>
-      <label for="id_notes" class="block text-sm font-medium mb-1">Notes</label>
-      <textarea name="notes" id="id_notes" rows="2"
-                class="input w-full max-w-md"></textarea>
-    </div>
-
-    <div class="flex gap-4 pt-2">
-      <button type="submit"
-              class="btn btn-primary">
-        Add to catalog
-      </button>
-      <a href="{% url 'ingest' %}"
-         class="btn btn-secondary">
-        Cancel
-      </a>
-    </div>
-  </form>
-</div>
+    <button type="submit" class="btn btn-primary w-full">Add to catalog</button>
+    {% if card.held %}<p class="text-muted">This makes a record for another copy.</p>{% endif %}
+  </section>
+</form>
 {% endblock %}

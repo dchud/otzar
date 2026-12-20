@@ -131,6 +131,11 @@ pipeline from raw input to catalog records.
 Key files:
 
 - `ingest/ocr.py` -- Title page OCR for metadata extraction
+- `ingest/candidates.py` -- what a candidate would be in this catalog: the
+  unsaved `Record`, its numbers, and the records already here under them
+- `ingest/comparison.py` -- which candidates may be one book, and the facts on
+  which they disagree
+- `ingest/cards.py` -- lays candidates out as the cards a person chooses from
 - `ingest/photographs.py` -- checks an uploaded photograph before it is stored
 - `ingest/phone.py` -- the session of a phone signed in with the QR code
 - `ingest/models.py` -- `ScanResult`, `APIUsageLog` and `PhoneLink` models
@@ -170,8 +175,13 @@ Data flows through the system in this sequence:
    (Hebrew in primary fields) and the LC pattern (Hebrew in linked 880 fields).
 
 5. **Candidate review** -- Parsed records from catalog searches are stored as
-   candidates on a `ScanResult`. The user picks the best match or edits the
-   data.
+   candidates on a `ScanResult`. `ingest/cards.py` sets each out with the code
+   that sets out a record's page (`catalog/record_page.py`), so a card shows
+   what adding it makes. Candidates that share an ISBN, or a title and a year,
+   are grouped, and the facts they disagree on are marked. A card's notes and
+   MARC load when they are opened. The user chooses one and adds it on a page
+   of its own (`confirm_candidate`). The links to that page carry the list they
+   are in as `from`, and adding or discarding leads back there.
 
 6. **Record creation** -- The selected candidate becomes a `Record` in the
    catalog, with related `Author`, `Subject`, `Publisher`,

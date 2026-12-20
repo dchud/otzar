@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, search
+from ingest.forms import CopyForm
 from ingest.views import _create_record_from_candidate
 from sources.marc import (
     parse_record,
@@ -182,10 +183,10 @@ class TestImport:
     @pytest.fixture
     def record(self):
         ensure_fts_table()
+        copy = CopyForm({"notes": "Gift of a friend"})
+        assert copy.is_valid()
         return _create_record_from_candidate(
-            parse_record(marc_record(*FIELDS)),
-            user=None,
-            notes="Gift of a friend",
+            parse_record(marc_record(*FIELDS)), user=None, copy=copy
         )
 
     def test_the_description_is_stored(self, record):

@@ -11,7 +11,7 @@ from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from sources.marc import parse_record
 from tests.candidates import marc_record
-from tests.e2e.conftest import login
+from tests.e2e.conftest import add_from_queue, login
 
 # The fields as the Library of Congress, the National Library of Israel
 # and the Deutsche Nationalbibliothek send them.
@@ -39,8 +39,8 @@ WITH_A_PERIOD = (
 )
 
 
-def add_from_queue(page, live_server, staff_user, *records):
-    """Confirm each of *records* in the review queue, one scan apiece."""
+def add_each(page, live_server, staff_user, *records):
+    """Add each of *records* from the review queue, one scan apiece."""
     ensure_fts_table()
     for fields in records:
         ScanResult.objects.create(
@@ -50,12 +50,8 @@ def add_from_queue(page, live_server, staff_user, *records):
             scanned_by=staff_user,
         )
     login(page, live_server)
-    page.goto(f"{live_server.url}/ingest/queue/")
-    details = page.get_by_role("button", name="Details")
-    for left in range(len(records) - 1, -1, -1):
-        details.first.click()
-        page.get_by_role("button", name="Confirm").click()
-        expect(details).to_have_count(left)
+    for _ in records:
+        add_from_queue(page, live_server)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -71,7 +67,7 @@ class TestNotKnown:
     def test_the_browse_lists_hold_names_only(
         self, page, live_server, staff_user
     ):
-        add_from_queue(
+        add_each(
             page,
             live_server,
             staff_user,
@@ -108,7 +104,7 @@ class TestNotKnown:
     def test_the_record_page_gives_the_catalogs_own_statement(
         self, page, live_server, staff_user, fields, statement
     ):
-        add_from_queue(page, live_server, staff_user, fields)
+        add_each(page, live_server, staff_user, fields)
         record = Record.objects.get()
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")
         expect(
@@ -118,7 +114,7 @@ class TestNotKnown:
     def test_a_language_that_is_not_coded_is_not_named(
         self, page, live_server, staff_user
     ):
-        add_from_queue(page, live_server, staff_user, NOT_KNOWN)
+        add_each(page, live_server, staff_user, NOT_KNOWN)
         record = Record.objects.get()
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")
         expect(
@@ -128,7 +124,7 @@ class TestNotKnown:
     def test_a_language_coded_in_041_is_named(
         self, page, live_server, staff_user
     ):
-        add_from_queue(page, live_server, staff_user, WITH_A_PERIOD)
+        add_each(page, live_server, staff_user, WITH_A_PERIOD)
         record = Record.objects.get()
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")
         expect(
@@ -138,7 +134,7 @@ class TestNotKnown:
     def test_the_edit_form_leaves_the_publisher_to_be_filled(
         self, page, live_server, staff_user
     ):
-        add_from_queue(page, live_server, staff_user, NOT_KNOWN)
+        add_each(page, live_server, staff_user, NOT_KNOWN)
         record = Record.objects.get()
         page.goto(f"{live_server.url}/ingest/edit/{record.record_id}/")
         expect(page.get_by_label("Place of publication")).to_have_value("")

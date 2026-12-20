@@ -15,7 +15,7 @@ from catalog.models import Record, Series, SeriesVolume
 from catalog.search import ensure_fts_table
 from ingest.models import ScanResult
 from tests.candidates import named, published_by
-from tests.e2e.conftest import login, search_results
+from tests.e2e.conftest import add_from_queue, login, search_results
 
 # A publisher's label: nothing in the record names it as a work.
 ARTSCROLL_CANDIDATE = {
@@ -68,14 +68,6 @@ def talmud_scan(db, staff_user):
     )
 
 
-def confirm_first_candidate(page, live_server, scan):
-    page.goto(f"{live_server.url}/ingest/queue/")
-    page.click(f"#scan-{scan.pk}-row-0")
-    detail = page.locator(f"#scan-{scan.pk}-candidate-0")
-    detail.get_by_role("button", name="Confirm").click()
-    page.wait_for_url("**/ingest/queue/", timeout=10000)
-
-
 def record_url(live_server, record):
     return f"{live_server.url}/catalog/{record.record_id}/{record.slug}/"
 
@@ -86,7 +78,7 @@ class TestConfirmingAPublishersSeries:
         self, page, live_server, artscroll_scan
     ):
         login(page, live_server)
-        confirm_first_candidate(page, live_server, artscroll_scan)
+        add_from_queue(page, live_server)
 
         record = Record.objects.get(title="Bereshit")
         page.goto(record_url(live_server, record))
@@ -100,7 +92,7 @@ class TestConfirmingAPublishersSeries:
         self, page, live_server, artscroll_scan
     ):
         login(page, live_server)
-        confirm_first_candidate(page, live_server, artscroll_scan)
+        add_from_queue(page, live_server)
 
         series = Series.objects.get(title="ArtScroll series")
         page.goto(f"{live_server.url}/ingest/series/{series.pk}/")
@@ -115,7 +107,7 @@ class TestConfirmingAPublishersSeries:
         self, page, live_server, artscroll_scan
     ):
         login(page, live_server)
-        confirm_first_candidate(page, live_server, artscroll_scan)
+        add_from_queue(page, live_server)
 
         page.goto(f"{live_server.url}/browse/series/")
 
@@ -130,7 +122,7 @@ class TestConfirmingAWorkInParts:
         self, page, live_server, talmud_scan
     ):
         login(page, live_server)
-        confirm_first_candidate(page, live_server, talmud_scan)
+        add_from_queue(page, live_server)
 
         series = Series.objects.get(title="Talmud Bavli")
         page.goto(f"{live_server.url}/ingest/series/{series.pk}/")
@@ -143,7 +135,7 @@ class TestConfirmingAWorkInParts:
     ):
         """A set of four with one in hand leaves three to look for."""
         login(page, live_server)
-        confirm_first_candidate(page, live_server, talmud_scan)
+        add_from_queue(page, live_server)
 
         series = Series.objects.get(title="Talmud Bavli")
         page.goto(f"{live_server.url}/ingest/series/{series.pk}/")
@@ -160,7 +152,7 @@ class TestConfirmingAWorkInParts:
         talmud_scan.delete()
         login(page, live_server)
         for part in ("Pesahim", "Sukkah"):
-            scan = ScanResult.objects.create(
+            ScanResult.objects.create(
                 scan_type="isbn",
                 isbn="9781422617893",
                 candidate_records=[
@@ -172,7 +164,7 @@ class TestConfirmingAWorkInParts:
                 ],
                 scanned_by=staff_user,
             )
-            confirm_first_candidate(page, live_server, scan)
+            add_from_queue(page, live_server)
 
         record = Record.objects.get(title="Sukkah")
         page.goto(record_url(live_server, record))
@@ -307,7 +299,7 @@ class TestCorrectingTheReading:
             page.get_by_text("Recorded as a publisher's series")
         ).to_be_visible()
 
-        confirm_first_candidate(page, live_server, talmud_scan)
+        add_from_queue(page, live_server)
 
         series.refresh_from_db()
         assert series.kind == Series.KIND_IMPRINT

@@ -99,7 +99,7 @@ _AUTHOR_NOISE = frozenset(
 # catalogs, that one side carries and the other drops: הוצאת (published
 # by), דפוס (press), "Publications". :func:`normalize_publisher` removes
 # the legal suffixes; these are the trade words that survive it.
-_PUBLISHER_NOISE = frozenset(
+PUBLISHER_NOISE = frozenset(
     {
         "הוצאת",
         "הוצאה",
@@ -226,7 +226,7 @@ def _overlap(a: frozenset[str], b: frozenset[str]) -> float:
     return max(_containment(a, b), _containment(b, a))
 
 
-def _agreement(
+def agreement(
     page_forms: list[str | None],
     record_forms: list[str | None],
     noise: frozenset[str] = frozenset(),
@@ -351,25 +351,25 @@ def score_candidate(metadata: dict, record: dict) -> Match:
     metadata = metadata or {}
     record = record or {}
     similarities = {
-        "title": _agreement(
+        "title": agreement(
             [metadata.get("title"), metadata.get("title_romanized")],
             _title_forms(record),
         ),
-        "author": _agreement(
+        "author": agreement(
             [metadata.get("author"), metadata.get("author_romanized")],
             _author_forms(record),
             _AUTHOR_NOISE,
         ),
         "date": _date_agreement(metadata.get("date"), record.get("date")),
-        "publisher": _agreement(
+        "publisher": agreement(
             [normalize_publisher(metadata.get("publisher"))],
             [
                 normalize_publisher(publisher["name"])
                 for publisher in record.get("publishers") or []
             ],
-            _PUBLISHER_NOISE,
+            PUBLISHER_NOISE,
         ),
-        "place": _agreement([metadata.get("place")], [record.get("place")]),
+        "place": agreement([metadata.get("place")], [record.get("place")]),
     }
 
     verdicts = []

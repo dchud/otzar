@@ -1,4 +1,5 @@
-"""The records a scan found in other catalogs, and what is already here.
+"""The records a scan found in other catalogs: what each would be in this
+one, and what is already here.
 
 A candidate is the dict ``sources.marc.parse_record`` makes of a
 catalog's record. It stays on its ``ScanResult``; a page names one by its
@@ -10,8 +11,9 @@ import json
 from collections import defaultdict
 
 from catalog.isbn import both_forms
-from catalog.models import ExternalIdentifier
-from sources.marc import stored_control_field
+from catalog.models import ExternalIdentifier, Record
+from catalog.utils import description_text, strip_marc_punctuation
+from sources.marc import coded_year, stored_control_field
 
 # The catalogs whose own number for a record is kept with it. LC's is
 # the LCCN, which every candidate carries in a field of its own.
@@ -39,6 +41,47 @@ def find_candidate(scan, key):
     return None, None
 
 
+def candidate_year(candidate):
+    """The year a candidate's record files by, and how much of it is
+    known, from 008 Date 1 in its MARC."""
+    return coded_year(
+        stored_control_field(candidate.get("source_marc"), "008")
+    )
+
+
+def as_record(candidate):
+    """The Record that adding *candidate* makes, not saved: its own
+    columns, without the people, headings and numbers that go with it.
+
+    The year comes from 008 Date 1 in the candidate's MARC, with how
+    much of it is known; the date as printed (260/264 $c) is kept as the
+    displayed date. Reading a year out of $c is never safe: it carries
+    Hebrew-calendar years, brackets, ranges and corrections.
+    """
+    year, precision = candidate_year(candidate)
+
+    def without_punctuation(name):
+        return strip_marc_punctuation(candidate.get(name))
+
+    return Record(
+        title=without_punctuation("title"),
+        title_romanized=without_punctuation("title_romanized"),
+        volume_part_number=without_punctuation("volume_part_number"),
+        volume_part_title=without_punctuation("volume_part_title"),
+        statement_of_responsibility=without_punctuation(
+            "statement_of_responsibility"
+        ),
+        date_of_publication=year,
+        date_of_publication_precision=precision,
+        date_of_publication_display=without_punctuation("date"),
+        place_of_publication=without_punctuation("place"),
+        language=candidate.get("language") or "",
+        source_marc=candidate.get("source_marc"),
+        source_catalog=candidate.get("source_catalog") or "",
+        **description_text(candidate),
+    )
+
+
 def control_number(candidate):
     """The type and value of the number its own catalog files this
     record under, or None."""
@@ -49,31 +92,57 @@ def control_number(candidate):
     return kind, number.strip()
 
 
-def isbns(candidate):
-    """Every ISBN on *candidate*. One record can stand for a whole set
-    and carry one for each volume."""
+def isbn_entries(candidate):
+    """Every ISBN on *candidate*, each with the note the catalog gave of
+    what it is for, if any. One record can stand for a whole set and
+    carry one for each volume."""
     entries = candidate.get("isbns")
     if entries is None:
         entries = [{"value": candidate.get("isbn")}]
-    values = ((entry.get("value") or "").strip() for entry in entries)
-    return [value for value in values if value]
+    values = [
+        ((entry.get("value") or "").strip(), entry.get("qualifier") or "")
+        for entry in entries
+    ]
+    return [(value, note) for value, note in values if value]
+
+
+def isbns(candidate):
+    """Every ISBN on *candidate*."""
+    return [value for value, _ in isbn_entries(candidate)]
+
+
+# The numbers a candidate has one of, by the key each is under.
+_SINGLE_NUMBERS = (
+    ("LCCN", "lccn"),
+    ("OCLC", "oclc"),
+    ("LCC", "lc_classification"),
+    ("DDC", "dewey_classification"),
+)
+# Numbers that say what a book is about, and not which book it is.
+_CLASSIFICATION = {"LCC", "DDC"}
+
+
+def identifiers(candidate):
+    """The numbers the record keeps, as ``(type, value)``."""
+    numbers = [("ISBN", value) for value in isbns(candidate)]
+    own = control_number(candidate)
+    if own:
+        numbers.append(own)
+    for kind, key in _SINGLE_NUMBERS:
+        value = (candidate.get(key) or "").strip()
+        if value:
+            numbers.append((kind, value))
+    return numbers
 
 
 def _numbers(candidate):
-    """The numbers that name this edition, as ``(type, value)``."""
-    numbers = {
-        ("ISBN", form)
-        for value in isbns(candidate)
-        for form in both_forms(value)
+    """The numbers that name this edition, an ISBN in both lengths."""
+    return {
+        (kind, form)
+        for kind, value in identifiers(candidate)
+        if kind not in _CLASSIFICATION
+        for form in (both_forms(value) if kind == "ISBN" else [value])
     }
-    for kind, key in (("LCCN", "lccn"), ("OCLC", "oclc")):
-        value = (candidate.get(key) or "").strip()
-        if value:
-            numbers.add((kind, value))
-    own = control_number(candidate)
-    if own:
-        numbers.add(own)
-    return numbers
 
 
 # SQLite limits how many values one query can carry.
@@ -97,33 +166,20 @@ def _records_by_number(numbers):
     return found
 
 
-def for_display(candidates, matches=None):
-    """What the pages show for each of *candidates*: the candidate, its
-    key, and the records already here under one of its numbers.
-
-    *matches*, when given, runs parallel to *candidates* and carries
-    each one's :class:`sources.score.Match`.
-    """
-    candidates = candidates or []
+def already_here(candidates):
+    """For each of *candidates*, the records already here under one of
+    its numbers."""
     numbers = [_numbers(candidate) for candidate in candidates]
     here = _records_by_number(set().union(*numbers))
-    items = []
-    for candidate, its_numbers in zip(candidates, numbers):
-        held = {
+    held = []
+    for its_numbers in numbers:
+        records = {
             record.pk: record
             for number in its_numbers
             for record in here.get(number, ())
         }
-        items.append(
-            {
-                "data": candidate,
-                "key": candidate_key(candidate),
-                "held": [held[pk] for pk in sorted(held)],
-            }
-        )
-    for item, match in zip(items, matches or ()):
-        item["match"] = match
-    return items
+        held.append([records[pk] for pk in sorted(records)])
+    return held
 
 
 def held_under_isbn(isbn):

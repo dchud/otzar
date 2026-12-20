@@ -16,7 +16,7 @@ from catalog.models import Record
 from ingest.models import APIUsageLog, ScanResult
 from ingest.ocr import OCR_FIELDS
 from sources.cascade import CascadeResult
-from tests.e2e.conftest import login
+from tests.e2e.conftest import add_from_queue, login
 from tests.phones import phone_path
 
 FIXTURE_IMAGE = os.path.join(
@@ -760,16 +760,11 @@ class TestTitlePageHandoff:
         expect(page.locator("#upload-btn")).to_be_disabled()
         assert ScanResult.objects.count() == 0
 
-    def test_candidates_table_fits_beside_qr_sidebar(
+    def test_the_records_fit_beside_the_qr_code(
         self, page, live_server, staff_user
     ):
-        """The candidate table stays fully visible next to the QR sidebar.
-
-        The desktop content column shares a row with the QR sidebar. When
-        the column carries a width cap, the table's rightmost column — the
-        Use links — is pushed outside the scroll container and can only
-        be reached by scrolling sideways.
-        """
+        """The results share a row with the code, and take the width that
+        is left rather than run under it or off the screen."""
         page.set_viewport_size({"width": 1280, "height": 800})
 
         with open(FIXTURE_IMAGE, "rb") as fh:
@@ -801,34 +796,15 @@ class TestTitlePageHandoff:
                 timeout=10000
             )
             page.click('#search-controls button[type="submit"]')
-            expect(page.locator("table")).to_be_visible(timeout=10000)
+            use = page.get_by_role("link", name="Use this record")
+            expect(use.first).to_be_visible(timeout=10000)
 
-        # The QR sidebar shares the row, so this asserts the table fits
-        # beside it rather than in a full-width column.
-        expect(page.locator('img[alt*="QR code"]')).to_be_visible()
-
-        overflow = page.evaluate("""() => {
-            const wrap = document.querySelector('.overflow-x-auto');
-            const wrapRight = wrap.getBoundingClientRect().right;
-            const clipped = [...document.querySelectorAll('table tbody tr')]
-                .filter(tr => tr.querySelector('td:last-child a')
-                    .getBoundingClientRect().right > wrapRight + 1).length;
-            return {
-                scrollOverflow: wrap.scrollWidth - wrap.clientWidth,
-                clippedLinks: clipped,
-                pageOverflow: document.documentElement.scrollWidth
-                    - document.documentElement.clientWidth,
-            };
-        }""")
-
-        assert overflow["scrollOverflow"] <= 0, (
-            f"candidate table overflows its container by {overflow['scrollOverflow']}px"
-        )
-        assert overflow["clippedLinks"] == 0, (
-            f"{overflow['clippedLinks']} Use links are outside the "
-            f"visible area of the table"
-        )
-        assert overflow["pageOverflow"] <= 0, "page scrolls horizontally"
+        expect(use).to_have_count(len(WIDE_CANDIDATES))
+        code = page.get_by_alt_text("QR code").bounding_box()
+        for link in use.all():
+            box = link.bounding_box()
+            assert box["x"] + box["width"] <= code["x"]
+        assert page.evaluate("document.documentElement.scrollWidth") == 1280
 
     def test_candidate_results_show_matched_cascade_step(
         self, page, live_server, staff_user
@@ -869,14 +845,15 @@ class TestTitlePageHandoff:
                 timeout=10000
             )
             page.click('#search-controls button[type="submit"]')
-            expect(page.get_by_text("matched on")).to_be_visible(timeout=10000)
+            page.get_by_text("How each catalog was searched").click()
 
-        results = page.locator("#title-page-metadata")
-        expect(results.get_by_text("matched on")).to_contain_text("title")
-        expect(
-            results.get_by_text('alma.title="Mishneh Torah"')
-        ).to_be_visible()
-        expect(results.get_by_text("no step matched")).to_be_visible()
+        searched = page.get_by_role("listitem")
+        expect(searched.filter(has_text="NLI:")).to_contain_text(
+            'matched on title, with alma.title="Mishneh Torah"'
+        )
+        expect(searched.filter(has_text="LC:")).to_contain_text(
+            "nothing matched"
+        )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1006,7 +983,9 @@ class TestSharedOCRProgress:
                 "Querying NLI, then Library of Congress"
             )
 
-            expect(page.locator("table")).to_be_visible(timeout=15000)
+            expect(
+                page.get_by_role("link", name="Use this record").first
+            ).to_be_visible(timeout=15000)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1150,16 +1129,8 @@ class TestTitlePageImageOnRecordPage:
             scan.image.save("blank.jpg", ContentFile(fh.read()))
 
         login(page, live_server)
-        page.goto(f"{live_server.url}/ingest/queue/")
-
-        page.get_by_role("button", name="Details").click()
-        see_full_record = page.get_by_role("link", name="See full record")
-        expect(see_full_record).to_be_visible()
-        see_full_record.click()
-
-        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
-        page.get_by_role("button", name="Add to catalog").click()
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        add_from_queue(page, live_server)
+        page.get_by_role("status").get_by_role("link").click()
 
         record = Record.objects.get(title="Mishneh Torah")
         title_page_image = record.title_page_images.get()

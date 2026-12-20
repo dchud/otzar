@@ -8,7 +8,7 @@ os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
 import pytest
 from django.contrib.auth.models import User
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 from catalog.models import (
     Author,
@@ -159,6 +159,15 @@ def log_out(page: Page):
     """Log out through the account menu."""
     open_account_menu(page)
     page.get_by_role("button", name="Log out").click()
+
+
+def add_from_queue(page, live_server):
+    """Add the first record of the scan that is open in the queue, and
+    wait for the queue to say so."""
+    page.goto(f"{live_server.url}/ingest/queue/")
+    page.get_by_role("link", name="Use this record").first.click()
+    page.get_by_role("button", name="Add to catalog").click()
+    expect(page.get_by_role("status")).to_contain_text("Added ")
 
 
 def choose(page, label, name, typed=None):

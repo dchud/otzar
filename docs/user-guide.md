@@ -123,7 +123,7 @@ Go to `/ingest/new/`. Fill in the bibliographic fields (title, author,
 publisher, date, etc.) directly. Use this when you have the information at hand
 or when barcode and OCR methods do not produce a match.
 
-#### ISBN barcode scan
+#### Scan or enter an ISBN
 
 Go to `/ingest/scan/`. Use your phone or laptop camera to scan the barcode on a
 book. The app reads the ISBN from the camera feed and searches three external
@@ -135,8 +135,10 @@ of an ISBN is calculated from the others, so the app can usually tell when a
 number has been mistyped, and says so without searching. Some books are printed
 with a wrong ISBN. Search for those by title page instead.
 
-If a match is found, review the candidate record and confirm it. If no match is
-found, you can photograph the title page or enter the record manually.
+What the catalogs have appears under the box; see
+[Choosing a record](#choosing-a-record). Books scanned with your phone are
+listed below it. If no catalog has the book, you can photograph the title page
+or enter the record manually.
 
 If a catalog did not answer, the page says which one could not be searched. The
 book may be there: use **Search again** in the review queue later.
@@ -153,6 +155,10 @@ The Library of Congress can be searched in Latin letters only. A book with a
 Hebrew title is looked up there by its romanized title, so check **Title
 (romanized)** before searching. Diacritics make no difference.
 
+The records found are listed with the ones most like the title page first. Each
+says what agrees with the title page and what differs. **Change**, above the
+list, goes back to the details that were searched for.
+
 The photograph leaves your machine to be read. Nothing else about the book
 is sent with it, and the ISBN and manual paths do not use it at all.
 
@@ -167,42 +173,66 @@ If the photograph cannot be read, the page says why. When the reason is the
 photograph, take a sharper one. When it is the reading service, the photograph
 stays on the page: choose **Run OCR** again later.
 
+### Choosing a record
+
+The same cards show what was found after a barcode, after a title page and in
+the review queue. Each is set out like the page of a record in the catalog,
+under the name of the catalog it is from. **Notes and MARC** opens the rest of
+it.
+
+Several records can be for one book, from different catalogs or from one. Those
+are grouped, and a line above them says what they differ in, such as year,
+edition or number of pages. The same facts are underlined in each record, so
+check those against the book in your hand. Only a fact that two records both
+give, and disagree on, is marked. What a record leaves out is listed under it,
+after **Not given**.
+
+A book you already have is marked **Already in the catalog**, with a link to it
+and its shelf. You can still add it, which makes a record for another copy.
+
+**Use this record** opens the record on a page of its own. Nothing is added
+until you press **Add to catalog** there. The page asks for the shelf, offering
+the last three you used, and for notes on your copy. Both can be left empty. It
+may also ask about the author; see
+[Names already in the catalog](#names-already-in-the-catalog). Afterwards you
+are back where you chose the record, with a link to the one just added.
+
 ### The review queue
 
 Scans (both barcode and title page) land in a review queue at `/ingest/queue/`
 rather than being added to the catalog immediately. This supports a workflow
 where one or more people scan books on their phones while another person
-reviews and confirms matches on a laptop.
+reviews the matches on a laptop.
 
-Each item in the queue shows the scanned input alongside candidate matches from
-external catalogs. For each candidate, you can see key fields (title, author,
-date, publisher) and expand to view the full MARC record.
+Each scan is one row: the title, how many records were found and in which
+catalogs, and who scanned it. The newest is open. Press a row to open or close
+it. A title page scan also keeps its photograph and what was read from it,
+under **Read from the title page**.
 
 From the queue, you can:
-- **Confirm** a scan: accept the best candidate match and add it to the
-  catalog.
+- **Use this record**: look over a match and add it to the catalog.
 - **Search again**: repeat the search with the same details. This is offered
   when nothing was found, and when a catalog could not be searched. If a
-  catalog fails again, the candidates it gave before are kept.
+  catalog fails again, the records it gave before are kept.
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
   found.
 
 Discarding a scan in the queue takes it out of the queue at once. Its row and
 its photograph are kept for a retention period, so the queue can tell a scan
 you rejected from one that was never taken, and are then deleted. The queue
-states the period above its list: 30 days unless the site's administrator has
+states the period under its list: 30 days unless the site's administrator has
 set another.
 
 Discarding a title-page photo on the scanning page deletes the photograph at
 once. Only the row recording the scan waits out the retention period.
 
-A scan you photographed but never confirmed or discarded is kept for as
+A scan you photographed but never added or discarded is kept for as
 long as it takes you to come back to it. It is unfinished work rather
 than rejected work, and nothing deletes it.
 
 ### Using your phone
 
-On a computer, the barcode and title page screens each show a QR code. Scan it
+On a computer, the ISBN and title page screens each show a QR code. Scan it
 with your phone to open the same screen there, signed in as you. There is no
 address to type and no password to enter.
 
@@ -214,7 +244,7 @@ The phone stays signed in for 12 hours. It can add and edit records, but not
 delete them.
 
 Typical workflow:
-1. Log in on your laptop and open the barcode or title page screen.
+1. Log in on your laptop and open the ISBN or title page screen.
 2. Scan the QR code with your phone.
 3. Walk to the shelves and scan barcodes or photograph title pages on your
    phone.
@@ -245,9 +275,9 @@ are more. An administrator sets the total, in the admin.
 ### Names already in the catalog
 
 One person can be written many ways, and the catalog keeps one entry for each
-person with every form of the name. When you open a match's full record to
-confirm it, the app compares the name the book is entered under with the
-authors already in the catalog:
+person with every form of the name. On the page that adds a book, the app
+compares the name the book is entered under with the authors already in the
+catalog:
 
 - If one author has the same name or the same romanized name, that author is
   selected.
@@ -258,9 +288,9 @@ authors already in the catalog:
 Filing a book under an existing author adds the form of the name the book came
 with, so the next book with that form is matched too.
 
-The book's other names, and every name when you press **Confirm** in the review
-queue, are matched by the same rule without asking. A name that matches one
-author with certainty goes under that author. Any other becomes a new author.
+The book's other names are matched by the same rule without asking. A name that
+matches one author with certainty goes under that author. Any other becomes a
+new author.
 
 When you enter or edit a record by hand, the form offers people, publishers,
 subjects and shelves the catalog already has as you type.

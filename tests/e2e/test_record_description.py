@@ -10,7 +10,7 @@ from catalog.search import ensure_fts_table, index_record
 from ingest.models import ScanResult
 from sources.marc import parse_record
 from tests.candidates import marc_record
-from tests.e2e.conftest import choose, login, search_results
+from tests.e2e.conftest import add_from_queue, choose, login, search_results
 from tests.test_record_description import FIELDS
 
 STATEMENT = "ירושלים : מוסד ביאליק, 1972"
@@ -22,7 +22,7 @@ class TestRecordDescription:
         self, page, live_server, staff_user
     ):
         ensure_fts_table()
-        scan = ScanResult.objects.create(
+        ScanResult.objects.create(
             scan_type="isbn",
             isbn="9780805200751",
             candidate_records=[parse_record(marc_record(*FIELDS))],
@@ -30,10 +30,10 @@ class TestRecordDescription:
         )
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/queue/")
-        page.locator(f"#scan-{scan.pk}-row-0").click()
-        expect(page.get_by_text("(translator)")).to_be_visible()
-        page.get_by_role("button", name="Confirm").click()
-        expect(page.locator(f"#scan-{scan.pk}-row-0")).to_have_count(0)
+        card = page.get_by_role("article", name=", from the ")
+        for text in ("(translator)", "Rev. ed.", "xv, 322 p.", STATEMENT):
+            expect(card).to_contain_text(text)
+        add_from_queue(page, live_server)
 
         record = Record.objects.get()
         page.goto(f"{live_server.url}/catalog/{record.record_id}/")

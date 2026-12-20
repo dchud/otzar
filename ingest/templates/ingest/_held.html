@@ -10,7 +10,7 @@ Context:
 <p class="text-sm mt-1">
   <strong class="font-semibold text-warning">Already in the catalog:</strong>
   {% for record in held|slice:":3" %}
-  <a href="{% url 'catalog:record_detail_no_slug' record.record_id %}" @click.stop class="text-link">{{ record.title|bdi }}</a>{% for shelf in record.locations.all %}{% if forloop.first %} on {% else %}, {% endif %}{{ shelf.label|bdi }}{% endfor %}{% if not forloop.last %};{% endif %}
+  <a href="{% url 'catalog:record_detail_no_slug' record.record_id %}" class="text-link underline">{{ record.title|bdi }}</a>{% for shelf in record.locations.all %}{% if forloop.first %} on {% else %}, {% endif %}{{ shelf.label|bdi }}{% endfor %}{% if not forloop.last %};{% endif %}
   {% endfor %}
   {% if held|length > 3 %}and {{ held|slice:"3:"|length }} more{% endif %}
 </p>

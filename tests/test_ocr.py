@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
+from django.utils.html import strip_tags
 
 from ingest.models import (
     OCR_LEASE_TIMEOUT,
@@ -957,8 +958,8 @@ class TestTitlePagePoll:
         assert b"1900" in response.content
         assert b"Some Press" in response.content
         assert b"Jerusalem" in response.content
-        assert b"ISBN 123" in response.content
-        assert b"NLI" in response.content
+        assert "ISBN 123" in strip_tags(response.content.decode())
+        assert b"National Library of Israel" in response.content
 
     @patch("ingest.views.search_lc")
     @patch("ingest.views.search_nli")
@@ -1000,9 +1001,10 @@ class TestTitlePagePoll:
         )
 
         assert response.status_code == 200
-        assert b"<strong>title</strong>" in response.content
+        text = " ".join(strip_tags(response.content.decode()).split())
+        assert "NLI: matched on title, with alma.title=" in text
         assert b"alma.title=&quot;Test Book&quot;" in response.content
-        assert b"no step matched" in response.content
+        assert "LC: nothing matched" in text
 
     @patch("ingest.views.search_lc")
     @patch("ingest.views.search_nli")

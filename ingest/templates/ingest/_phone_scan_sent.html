@@ -4,7 +4,7 @@
     Sent ISBN {{ isbn }} to review
   </p>
   <p class="text-sm text-success mt-1">
-    {{ count }} candidate{{ count|pluralize }} found. Check your laptop.
+    {% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %} found. Check your laptop.
   </p>
   {% include "ingest/_unanswered.html" %}
   {% include "ingest/_held.html" %}
