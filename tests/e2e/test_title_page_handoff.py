@@ -857,6 +857,55 @@ class TestTitlePageHandoff:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestTheDetailsRead:
+    """What was read can be corrected, the year above all."""
+
+    @pytest.fixture
+    def form(self, page, live_server, staff_user):
+        ScanResult.objects.create(
+            scan_type="ocr",
+            status="pending",
+            ocr_output={
+                **SAMPLE_OCR_RESPONSE,
+                "date": 'שנת תש"ע לפ"ק',
+                "edition": "הוצאה חדשה",
+            },
+            scanned_by=staff_user,
+        )
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+        page.get_by_role("button", name="Continue editing").click()
+        return page
+
+    def test_a_hebrew_year_is_shown_in_gregorian_years(self, form):
+        date = form.get_by_label("Date, as printed")
+        expect(date).to_have_value('שנת תש"ע לפ"ק')
+        expect(form.get_by_text("2009 or 2010")).to_be_visible()
+
+        date.fill("תשסח")
+        expect(form.get_by_text("2007 or 2008")).to_be_visible()
+        date.fill("1998")
+        expect(form.get_by_text("2007 or 2008")).to_have_count(0)
+
+    def test_what_is_corrected_is_what_is_searched_for(self, form):
+        form.get_by_label("Date, as printed").fill("תשסט")
+        form.get_by_label("Edition").fill("מהדורה שניה")
+        with (
+            patch("ingest.views.search_nli") as nli,
+            patch("ingest.views.search_lc") as lc,
+        ):
+            nli.return_value = CascadeResult(records=WIDE_CANDIDATES[:1])
+            lc.return_value = CascadeResult()
+            form.get_by_role("button", name="Search catalogs").click()
+            searched = form.get_by_text("Searched for")
+            expect(searched).to_contain_text("תשסט (2008 or 2009)")
+            expect(searched).to_contain_text("מהדורה שניה")
+        (metadata,) = nli.call_args.args
+        assert metadata["date"] == "תשסט"
+        assert metadata["edition"] == "מהדורה שניה"
+
+
+@pytest.mark.django_db(transaction=True)
 class TestSharedOCRProgress:
     """A run of OCR must be visible on the device that did not start it."""
 
@@ -980,7 +1029,7 @@ class TestSharedOCRProgress:
             expect(search_btn).to_be_disabled()
             # The detail beside it names what is being queried.
             expect(page.locator("#search-controls")).to_contain_text(
-                "Querying NLI, then Library of Congress"
+                "Asking the National Library of Israel and the Library of Congress"
             )
 
             expect(

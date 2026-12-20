@@ -56,7 +56,11 @@ from ingest.models import (
     PhoneLink,
     ScanResult,
 )
-from ingest.ocr import OCRUnavailable, extract_metadata_from_image
+from ingest.ocr import (
+    OCR_FIELDS,
+    OCRUnavailable,
+    extract_metadata_from_image,
+)
 from ingest.photographs import PhotographRefused, checked
 from ingest.series_workflow import (
     create_series_volumes,
@@ -65,8 +69,9 @@ from ingest.series_workflow import (
 )
 from ingest.suggestions import KINDS, suggest
 from otzar.staff import is_phone_session
-from sources.cascade import isbn_lookup, search_lc, search_nli
+from sources.cascade import at_once, isbn_lookup, search_lc, search_nli
 from sources.covers import fetch_cover
+from sources.normalize import in_gregorian
 from sources.score import rank_candidates, score_candidate
 
 logger = logging.getLogger(__name__)
@@ -394,10 +399,16 @@ def _after_scan_action(request, record=None):
         return redirect(_list_url(came_from))
     if came_from not in _LISTS:
         return redirect(record_url(record))
+    return _say_added(request, record, _list_url(came_from))
+
+
+def _say_added(request, record, url):
+    """Go to *url*, the page *record* was added from, and say there that
+    it was."""
     messages.success(
         request, render_to_string("ingest/_added.html", {"record": record})
     )
-    return redirect(_list_url(came_from))
+    return redirect(url)
 
 
 def _cannot_add(request, scan):
@@ -516,15 +527,19 @@ def candidate_source(request, scan_id, key):
 
 
 def _record_form(request, record=None):
-    """The form for a new record, or for changing *record*."""
+    """The form for a new record, or for changing *record*. Adding one
+    leads back to an empty form, for the next."""
+    adding = record is None
     form = RecordForm(request.POST or None, instance=record)
     if request.method == "POST" and form.is_valid():
-        if record is None:
+        if adding:
             form.instance.created_by = request.user
         ensure_fts_table()
         with transaction.atomic():
             record = form.save()
             index_record(record)
+        if adding:
+            return _say_added(request, record, reverse("manual_entry"))
         return redirect(record_url(record, list_opened_from(request)))
     context = {"form": form, "record": record}
     if record is not None:
@@ -684,6 +699,19 @@ def _results(request, scan, came_from, **context):
     )
 
 
+# How many records a title page search keeps: the ones most like it.
+MOST_FOUND = 20
+
+
+@login_required
+def title_page_years(request):
+    """The date typed for a title page, in Gregorian years: the line
+    under its box."""
+    return HttpResponse(
+        in_gregorian(request.GET.get("date")), content_type="text/plain"
+    )
+
+
 @login_required
 def title_page_upload(request):
     """Receive a title page image; defer OCR until the user confirms.
@@ -713,18 +741,14 @@ def title_page_upload(request):
                 request, "This photo has been added or discarded.", status=409
             )
         metadata = {
-            "title": request.POST.get("title", "").strip(),
-            "subtitle": request.POST.get("subtitle", "").strip(),
-            "author": request.POST.get("author", "").strip(),
-            "publisher": request.POST.get("publisher", "").strip(),
-            "place": request.POST.get("place", "").strip(),
-            "date": request.POST.get("date", "").strip(),
-            "title_romanized": request.POST.get("title_romanized", "").strip(),
-            "author_romanized": request.POST.get(
-                "author_romanized", ""
-            ).strip(),
+            field: request.POST.get(field, "").strip() for field in OCR_FIELDS
         }
-        answers = {"NLI": search_nli(metadata), "LC": search_lc(metadata)}
+        answers = at_once(
+            {
+                "NLI": lambda: search_nli(metadata),
+                "LC": lambda: search_lc(metadata),
+            }
+        )
         candidates, scan.unanswered = _found(scan, answers)
         # cascade_info carries which step matched (or didn't) for each
         # catalog, so the template can tell a precise match from a
@@ -733,11 +757,14 @@ def title_page_upload(request):
         cascade_info = [
             {
                 "source": code,
-                "step": answer.step,
-                "query_used": answer.query_used,
-                "failed": bool(answer.error),
+                "step": search.step,
+                "query_used": search.query_used,
+                "failed": bool(search.error),
+                "given": len(search.records),
+                "total": search.total_hits,
             }
             for code, answer in answers.items()
+            for search in (answer, *answer.also)
         ]
 
         # Order by agreement with what was read off the page, across
@@ -745,9 +772,9 @@ def title_page_upload(request):
         # relevance order, which knows nothing about the photograph, and
         # a title-only fallback query returns every edition of a work
         # in no useful order at all.
-        candidates = [
-            candidate for candidate, _ in rank_candidates(metadata, candidates)
-        ]
+        compared = len(candidates)
+        ranked = rank_candidates(metadata, candidates)[:MOST_FOUND]
+        candidates = [candidate for candidate, _ in ranked]
 
         # Store what the search found, in the order it was shown, and
         # the details it searched with, which may have been corrected
@@ -764,7 +791,11 @@ def title_page_upload(request):
             updated_at=timezone.now(),
         )
         return _results(
-            request, scan, came_from="title", cascade_info=cascade_info
+            request,
+            scan,
+            came_from="title",
+            cascade_info=cascade_info,
+            compared=compared,
         )
 
     # --- Image upload phase (OCR deferred) ---
@@ -1062,6 +1093,7 @@ _READINGS = (
     ("subtitle", "Subtitle"),
     ("author", "Author"),
     ("author_romanized", "Author (romanized)"),
+    ("edition", "Edition"),
     ("publisher", "Publisher"),
     ("place", "Place"),
     ("date", "Date"),
@@ -1070,7 +1102,9 @@ _READINGS = (
 
 def _reading(scan):
     """What was read off *scan*'s title page: (label, value) pairs."""
-    read = scan.ocr_output or {}
+    read = dict(scan.ocr_output or {})
+    if years := in_gregorian(read.get("date")):
+        read["date"] = f"{read['date']} ({years})"
     return [(label, read[key]) for key, label in _READINGS if read.get(key)]
 
 

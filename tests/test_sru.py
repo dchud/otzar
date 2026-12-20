@@ -261,8 +261,7 @@ class TestDelayConfig:
         with patch.dict("os.environ", {}, clear=False):
             os.environ.pop("SRU_REQUEST_DELAY", None)
             client = SRUClient(base_url="https://example.com")
-            # Without env var, default is 3.
-            assert client._get_delay() == 3.0
+            assert client._get_delay() == 1.0
 
 
 # --- Pre-configured instances ---
@@ -373,18 +372,33 @@ class TestSearchCaching:
     @patch("sources.sru.time.sleep")
     @patch("sources.sru.httpx.get")
     def test_cache_hit_skips_the_polite_delay(self, mock_get, mock_sleep):
-        """The delay is politeness to the server; a hit contacts no server.
-
-        This is where nearly all of the saved time is: the delay defaults
-        to three seconds and the request itself is far quicker.
-        """
+        """The delay is politeness to the server; a hit contacts no
+        server."""
         mock_get.return_value = _ok()
         client = self._make_client(request_delay=3)
 
         client.search("dc.title = polite")
         client.search("dc.title = polite")
 
-        mock_sleep.assert_called_once_with(3)
+        mock_sleep.assert_not_called()
+
+    @patch("sources.sru.time.sleep")
+    @patch("sources.sru.httpx.get")
+    def test_requests_are_spaced_from_the_one_before(
+        self, mock_get, mock_sleep
+    ):
+        mock_get.return_value = _ok()
+        client = self._make_client(request_delay=3)
+
+        client.search("dc.title = first")
+        mock_sleep.assert_not_called()
+        client.search("dc.title = second")
+        client.search("dc.title = third")
+
+        # Nothing slept here, so each wait is for all those before it.
+        second, third = (call.args[0] for call in mock_sleep.call_args_list)
+        assert 2 < second <= 3
+        assert 5 < third <= 6
 
     @patch("sources.sru.httpx.get")
     def test_different_query_is_a_separate_entry(self, mock_get):

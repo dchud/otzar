@@ -1,0 +1,60 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:marc="http://www.loc.gov/MARC21/slim">
+  <version>1.2</version>
+  <numberOfRecords>2</numberOfRecords>
+  <records>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>03141nam a2200373 i 4500</marc:leader>
+          <marc:controlfield tag="001">990026474540205171</marc:controlfield>
+          <marc:controlfield tag="008">090505s2000    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">מסכת בבא מציעא מן תלמוד בבלי.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהד' ש"ס-תיק ללמוד ולכתוב, להעיר ולחדש צמוד לדף.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">המכון לעידוד לימוד התורה,</marc:subfield>
+            <marc:subfield code="c">[תשס"-?].</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">[1], ד-קנד, [7] דפים ;</marc:subfield>
+            <marc:subfield code="c">34 ס"מ.</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990026474540205171</recordIdentifier>
+      <recordPosition>2</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>02408nam a2200325Ii 4500</marc:leader>
+          <marc:controlfield tag="001">997011344939305171</marc:controlfield>
+          <marc:controlfield tag="008">220628s1992    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">מסכת בבא מציעא מן תלמוד בבלי :</marc:subfield>
+            <marc:subfield code="b">עם כל המפרשים כאשר נדפס מקדם, ועם הוספות חדשות ...</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2="1" tag="264">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">הוצאת ועד הישיבות בארץ ישראל,</marc:subfield>
+            <marc:subfield code="c">תשנ"ב [1992]</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">1 דף לא ממוספר, קנו, יט דפים ;</marc:subfield>
+            <marc:subfield code="c">32 ס"מ</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>997011344939305171</recordIdentifier>
+      <recordPosition>10</recordPosition>
+    </record>
+    </records>
+  </searchRetrieveResponse>

@@ -17,6 +17,7 @@ from django.contrib.auth.models import User
 from django.utils.html import strip_tags
 
 from ingest.models import ScanResult
+from ingest.views import MOST_FOUND
 from sources.cascade import CascadeResult
 from sources.marc import extract_marc_records, parse_record
 from sources.normalize import (
@@ -26,6 +27,7 @@ from sources.normalize import (
 )
 from sources.score import (
     AGREED,
+    AGREED_AT,
     DISAGREED,
     PARTIAL,
     WEIGHTS,
@@ -247,6 +249,42 @@ class TestTitle:
 # ---------------------------------------------------------------------------
 
 
+class TestWhichTitleIsTheTitle:
+    @staticmethod
+    def _similarity(page, record):
+        match = score_candidate({"title": page}, {"title": record})
+        return _verdicts(match)["title"].similarity
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            "משנה ברורה",
+            "ספר משנה ברורה /",
+            "משנה ברורה : והוא פירוש יפה על שלחן ערוך אורח חיים",
+        ],
+    )
+    @pytest.mark.parametrize("page", ["משנה ברורה", "ספר משנה ברורה"])
+    def test_one_that_runs_on_is_still_the_title(self, page, record):
+        assert self._similarity(page, record) == 1.0
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            "שערי הלכה : על משנה ברורה",
+            "ספר ביאורים ומוספים על משנה ברורה",
+            "דיני שבת במטבח : עיקרי דברי המשנה ברורה",
+        ],
+    )
+    def test_a_book_about_it_is_not_it(self, record):
+        assert self._similarity("ספר משנה ברורה", record) < AGREED_AT
+
+    def test_words_in_front_on_the_page_count_less_than_a_book_about_it(self):
+        page = "חלק חמישי משנה ברורה"
+        assert self._similarity(page, "משנה ברורה") > self._similarity(
+            page, "שערי הלכה על משנה ברורה"
+        )
+
+
 class TestAuthor:
     def test_inverted_catalog_form_against_page_order(self, nli_record):
         match = score_candidate({"author": "יצחק הורוויץ"}, nli_record)
@@ -390,10 +428,15 @@ PAGE_FOR_LC = {
     "date": "2007",
     "title_romanized": "Halakhic man",
     "author_romanized": "Joseph Dov Soloveitchik",
+    "edition": "First edition",
 }
 
 
 class TestScore:
+    @pytest.fixture
+    def lc_record(self, lc_record):
+        return {**lc_record, "edition": ["First edition."]}
+
     def test_full_agreement_scores_one(self, lc_record):
         match = score_candidate(PAGE_FOR_LC, lc_record)
         assert match.score == 1.0
@@ -402,6 +445,7 @@ class TestScore:
             "author",
             "date",
             "publisher",
+            "edition",
             "place",
         )
 
@@ -558,6 +602,23 @@ class TestSearchOrdersCandidatesByScore:
             "Halakhic man",
             "מאה שערים",
         ]
+
+    def test_the_closest_are_kept_and_the_rest_counted(
+        self, client_logged_in, lc_record, nli_record
+    ):
+        others = [{**nli_record, "isbn": str(number)} for number in range(30)]
+        with (
+            patch("ingest.views.search_nli") as mock_nli,
+            patch("ingest.views.search_lc") as mock_lc,
+        ):
+            mock_nli.return_value = CascadeResult(records=others)
+            mock_lc.return_value = CascadeResult(records=[lc_record])
+            response = _search(client_logged_in, PAGE_FOR_LC)
+
+        found = ScanResult.objects.get().candidate_records
+        assert len(found) == MOST_FOUND
+        assert found[0]["source_catalog"] == "LC"
+        assert b"These are the closest of 31." in response.content
 
     def test_stored_candidates_follow_the_same_order(
         self, client_logged_in, lc_record, nli_record

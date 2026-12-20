@@ -165,7 +165,9 @@ Data flows through the system in this sequence:
 
 2. **OCR (if image)** -- The `ingest/ocr.py` module sends the image to Claude
    Vision, which returns structured metadata (title, author, publisher, place,
-   date) as JSON. This metadata feeds into the next step.
+   edition, date) as JSON. The date is as printed: `sources/normalize.py` turns
+   a Hebrew year into the two Gregorian ones it covers. This metadata feeds into
+   the next step.
 
 3. **External catalog search** -- The `sources/cascade.py` module takes
    metadata (from OCR, ISBN, or manual input) and queries external catalogs.
@@ -297,9 +299,10 @@ in.
 ### SRU client
 
 `sources/sru.py` provides `SRUClient`, a dataclass-based HTTP client for SRU
-(Search/Retrieve via URL) endpoints. It uses `httpx` for requests with a
-configurable delay between calls (default 3 seconds, set via
-`SRU_REQUEST_DELAY`) to be polite to external servers.
+(Search/Retrieve via URL) endpoints. It uses `httpx` for requests, and keeps
+those to one catalog a second apart (`SRU_REQUEST_DELAY`) to be polite to
+external servers. Different catalogs are asked at the same time, by `at_once()`
+in `sources/cascade.py`.
 
 Four pre-configured client instances are available:
 
@@ -343,7 +346,7 @@ a minimum threshold.
 ### Search cascade
 
 `sources/cascade.py` defines data-driven cascades of CQL queries for NLI and
-LC. `NLI_CASCADE` has 7 steps (from most specific -- title+place+date -- to
+LC. `NLI_CASCADE` has 7 steps (from most specific -- title+publisher+date -- to
 broadest -- title only). `LC_CASCADE` has 4 steps: the romanized title with the
 date, the title with the date, then each title alone.
 
@@ -353,6 +356,18 @@ step that returns parsed MARC records. It goes on after a query the catalog
 refuses and stops when the catalog cannot be reached. The `CascadeResult` has
 `error` set when no step found a record and at least one query failed.
 Convenience functions `search_nli()` and `search_lc()` wrap this.
+
+A publisher is asked for by the words that catalogs agree on
+(`publisher_words()`), and a Hebrew year as either of two Gregorian ones. NLI
+refuses a query that goes on after two years, so a date is last in its
+template. For a volume of the Talmud, `search_nli()` also looks for its set by
+title and publisher, and lists that search in the result's `also`.
+
+A query asks for 50 records, in whatever order the catalog has them.
+`rank_candidates()` in `sources/score.py` then orders them by how well they
+agree with the title page, and the view keeps the first 20. A title counts as
+the one on the page when the words they share come first in both; words that
+follow do not matter. That puts a book before the books about it.
 
 The LC server reads ASCII only. A query in Hebrew script returns unrelated
 records, and a letter with a diacritic matches nothing. `search_lc()` sends

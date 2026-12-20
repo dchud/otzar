@@ -20,18 +20,29 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from sources.normalize import extract_years, match_tokens, normalize_publisher
+from sources.normalize import (
+    PUBLISHER_NOISE,
+    extract_years,
+    match_tokens,
+    match_words,
+    normalize_publisher,
+    page_years,
+    set_title,
+)
 
 # Field weights, in the order the verdicts are reported. The title is
 # what the query matched on and what the eye compares first; the author
-# tells editions of one work apart; date, publisher and place refine
-# from there. They sum to one, but the score is normalized over the
-# fields actually compared, so the sum does not matter to it.
+# tells editions of one work apart; date, publisher, edition and place
+# refine from there. Publishers copy one another's edition statements,
+# so it weighs less than who published the book and when. The score is
+# normalized over the fields actually compared, so their sum does not
+# matter to it.
 WEIGHTS = {
     "title": 0.40,
     "author": 0.25,
     "date": 0.15,
     "publisher": 0.12,
+    "edition": 0.08,
     "place": 0.08,
 }
 
@@ -95,44 +106,9 @@ _AUTHOR_NOISE = frozenset(
     }
 )
 
-# Generic publishing words, in Hebrew and in the languages of the
-# catalogs, that one side carries and the other drops: הוצאת (published
-# by), דפוס (press), "Publications". :func:`normalize_publisher` removes
-# the legal suffixes; these are the trade words that survive it.
-PUBLISHER_NOISE = frozenset(
-    {
-        "הוצאת",
-        "הוצאה",
-        "בהוצאת",
-        "הוצ",
-        "דפוס",
-        "בדפוס",
-        "מדפיס",
-        "ספרים",
-        "ספרי",
-        "יוצא",
-        "לאור",
-        "יל",
-        "עי",
-        "ושות",
-        "publishing",
-        "publishers",
-        "publisher",
-        "publications",
-        "publication",
-        "press",
-        "books",
-        "verlag",
-        "editions",
-        "edition",
-        "co",
-        "company",
-        "house",
-        "the",
-        "and",
-        "of",
-    }
-)
+# Words that go in front of a title on one side and not the other: ספר
+# ("book").
+_TITLE_NOISE = frozenset({"ספר", "sefer"})
 
 
 @dataclass(frozen=True)
@@ -193,24 +169,22 @@ def _without_noise(
     return (tokens - noise) or tokens
 
 
-def _containment(inner: frozenset[str], outer: frozenset[str]) -> float:
-    """Fraction of *inner* found in *outer*.
+def _nearness(token: str, others) -> float:
+    """How nearly *token* is one of *others*: one for an exact match, the
+    difflib ratio for a near one (at least :data:`NEAR_TOKEN_RATIO`), and
+    nothing for any other."""
+    if token in others:
+        return 1.0
+    best = max(
+        (SequenceMatcher(None, token, other).ratio() for other in others),
+        default=0.0,
+    )
+    return best if best >= NEAR_TOKEN_RATIO else 0.0
 
-    An exact token counts one; a near match by difflib ratio (at least
-    :data:`NEAR_TOKEN_RATIO`) counts its ratio; anything else nothing.
-    """
-    found = 0.0
-    for token in inner:
-        if token in outer:
-            found += 1.0
-            continue
-        best = max(
-            (SequenceMatcher(None, token, other).ratio() for other in outer),
-            default=0.0,
-        )
-        if best >= NEAR_TOKEN_RATIO:
-            found += best
-    return found / len(inner)
+
+def _containment(inner: frozenset[str], outer: frozenset[str]) -> float:
+    """Fraction of *inner* found in *outer*, by :func:`_nearness`."""
+    return sum(_nearness(token, outer) for token in inner) / len(inner)
 
 
 def _overlap(a: frozenset[str], b: frozenset[str]) -> float:
@@ -262,6 +236,85 @@ def agreement(
 # --- Fields ---
 
 
+def _in_front(words: list[str], others: list[str]) -> int:
+    """How many of *words* come before the first that *others* has."""
+    for position, word in enumerate(words):
+        if _nearness(word, others):
+            return position
+    return len(words)
+
+
+def _title_likeness(page: list[str], record: list[str]) -> float:
+    """How far two titles, as words in order, are one title.
+
+    It is the overlap of their words, less the more words either has in
+    front of the first they share. A title that runs on past the other
+    is still that title: משנה ברורה עם ביאור הלכה is the Mishnah Berurah.
+    One that comes to it after other words, ביאורים על משנה ברורה, is
+    a book about it.
+    """
+    overlap = _overlap(frozenset(page), frozenset(record))
+    if not overlap:
+        return 0.0
+    shared = 2 * sum(1 for word in set(page) if _nearness(word, record))
+    in_front = _in_front(page, record) + _in_front(record, page)
+    return overlap * shared / (shared + in_front)
+
+
+def _title_agreement(
+    page_forms: list[str | None], record_forms: list[str]
+) -> float | None:
+    """The best likeness between any title the page gives and any the
+    record does, or None when no two are in one script."""
+
+    def by_script(forms):
+        for words in map(match_words, forms):
+            words = [w for w in words if w not in _TITLE_NOISE] or words
+            hebrew = [word for word in words if _is_hebrew(word)]
+            other = [word for word in words if not _is_hebrew(word)]
+            yield hebrew, other
+
+    records = list(by_script(record_forms))
+    return max(
+        (
+            _title_likeness(a, b)
+            for page in by_script(page_forms)
+            for record in records
+            for a, b in zip(page, record, strict=True)
+            if a and b
+        ),
+        default=None,
+    )
+
+
+def _tractate(words: list[str]) -> str:
+    """The word that tells the tractate a title names from the others, or
+    "" where it names none, as in מסכת ... מן תלמוד בבלי."""
+    if "מסכת" not in words:
+        return ""
+    name = words[words.index("מסכת") + 1 :][:2]
+    # Three tractates are a בבא: קמא, מציעא and בתרא.
+    word = name[-1] if name[:1] == ["בבא"] else next(iter(name), "")
+    return "" if word in {"מן", "תלמוד"} else word
+
+
+def _set_agreement(metadata: dict, record_forms: list[str]) -> float | None:
+    """How far a record is for the set that a volume of the Talmud
+    belongs to. One that names another tractate is not."""
+    whole = match_words(set_title(metadata))
+    page = match_words(metadata.get("title"))
+    page += match_words(metadata.get("subtitle"))
+    best = None
+    for words in map(match_words, record_forms) if whole else ():
+        tractate = _tractate(words)
+        if tractate and not _nearness(tractate, page):
+            return None
+        rest = [word for word in words if word not in {"מסכת", "מן"}]
+        if any(map(_is_hebrew, rest)):
+            best = max(best or 0, _title_likeness(whole, rest))
+    return best
+
+
 def _title_forms(record: dict) -> list[str]:
     """The record's title in each script, with the part name appended.
 
@@ -308,11 +361,10 @@ def _date_agreement(
 
     A record date that spans years ("1994-2003") is a set, and a volume
     printed within the span agrees with it. One year off counts half:
-    a Hebrew year straddles two Gregorian ones, so a gematria date read
-    off the page and the year the cataloger chose differ by one about
-    as often as they agree.
+    a cover and a title page, or two volumes of one set, are often dated
+    a year apart.
     """
-    page = extract_years(page_value)
+    page = page_years(page_value)
     record = extract_years(record_value)
     if not page or not record:
         return None
@@ -340,8 +392,8 @@ def score_candidate(metadata: dict, record: dict) -> Match:
 
     *metadata* is the OCR reading or the form built from it: ``title``,
     ``title_romanized``, ``author``, ``author_romanized``,
-    ``publisher``, ``place``, ``date``, any of which may be missing,
-    None, or blank. *record* is a candidate dict as
+    ``publisher``, ``place``, ``date``, ``edition``, any of which may be
+    missing, None, or blank. *record* is a candidate dict as
     :func:`sources.marc.parse_record` builds it.
 
     The score is the weighted mean of the compared fields' similarities,
@@ -350,11 +402,20 @@ def score_candidate(metadata: dict, record: dict) -> Match:
     """
     metadata = metadata or {}
     record = record or {}
+    forms = _title_forms(record)
+    titles = [
+        value
+        for value in (
+            _title_agreement(
+                [metadata.get("title"), metadata.get("title_romanized")],
+                forms,
+            ),
+            _set_agreement(metadata, forms),
+        )
+        if value is not None
+    ]
     similarities = {
-        "title": agreement(
-            [metadata.get("title"), metadata.get("title_romanized")],
-            _title_forms(record),
-        ),
+        "title": max(titles, default=None),
         "author": agreement(
             [metadata.get("author"), metadata.get("author_romanized")],
             _author_forms(record),
@@ -368,6 +429,9 @@ def score_candidate(metadata: dict, record: dict) -> Match:
                 for publisher in record.get("publishers") or []
             ],
             PUBLISHER_NOISE,
+        ),
+        "edition": agreement(
+            [metadata.get("edition")], record.get("edition") or []
         ),
         "place": agreement([metadata.get("place")], [record.get("place")]),
     }

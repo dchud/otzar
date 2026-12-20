@@ -38,11 +38,14 @@ _CORPORATE_SUFFIXES = (
     "B.V",
 )
 
+# The Hebrew for "Ltd.", with whichever mark it is written.
+_HEBREW_LIMITED = "בע(?:[\"“”״]|['‘’׳]{2})?מ"
+
 # A trailing corporate form, with any comma or whitespace introducing
 # it and an optional abbreviating period.
 _CORPORATE_SUFFIX_RE = re.compile(
     r"[,\s]*\b(?:"
-    + "|".join(re.escape(s) for s in _CORPORATE_SUFFIXES)
+    + "|".join((*map(re.escape, _CORPORATE_SUFFIXES), _HEBREW_LIMITED))
     + r")\.?\s*$",
     re.IGNORECASE,
 )
@@ -90,8 +93,9 @@ _INNER_MARKS = frozenset("'\"‘’“”׳״")
 _DROPPED_CATEGORIES = frozenset({"Mn", "Lm"})
 
 
-def match_tokens(value: str | None) -> frozenset[str]:
-    """Return the words of *value* in the form two sources can share.
+def match_words(value: str | None) -> list[str]:
+    """Return the words of *value*, in order, in the form two sources
+    can share.
 
     Decomposes to NFKD and drops combining marks and modifier letters,
     so pointed Hebrew matches unpointed and "ḥayim" matches "hayim";
@@ -101,10 +105,10 @@ def match_tokens(value: str | None) -> frozenset[str]:
     character are dropped: they are initials and abbreviation
     fragments ("N.Y.", "A.Z.") and match nothing useful.
 
-    Returns an empty set for None, empty, or all-punctuation input.
+    Returns an empty list for None, empty, or all-punctuation input.
     """
     if not value:
-        return frozenset()
+        return []
     chars = []
     for char in unicodedata.normalize("NFKD", value):
         if char in _INNER_MARKS:
@@ -113,7 +117,98 @@ def match_tokens(value: str | None) -> frozenset[str]:
             continue
         chars.append(char if char.isalnum() else " ")
     words = "".join(chars).casefold().split()
-    return frozenset(word for word in words if len(word) > 1)
+    return [word for word in words if len(word) > 1]
+
+
+def match_tokens(value: str | None) -> frozenset[str]:
+    """The words of *value* as :func:`match_words` gives them, for where
+    their order does not matter."""
+    return frozenset(match_words(value))
+
+
+# --- Publishers ---
+
+# Generic publishing words, in Hebrew and in the languages of the
+# catalogs, that one side carries and the other drops: הוצאת (published
+# by), דפוס (press), "Publications". :func:`normalize_publisher` removes
+# the legal suffixes; these are the trade words that survive it.
+PUBLISHER_NOISE = frozenset(
+    {
+        "הוצאת",
+        "הוצאה",
+        "בהוצאת",
+        "הוצ",
+        "דפוס",
+        "בדפוס",
+        "מדפיס",
+        "ספרים",
+        "ספרי",
+        "יוצא",
+        "לאור",
+        "יל",
+        "עי",
+        "ושות",
+        "publishing",
+        "publishers",
+        "publisher",
+        "publications",
+        "publication",
+        "press",
+        "books",
+        "verlag",
+        "editions",
+        "edition",
+        "co",
+        "company",
+        "house",
+        "the",
+        "and",
+        "of",
+    }
+)
+
+
+def publisher_words(value: str | None) -> str:
+    """The words of a publisher's name that catalogs agree on.
+
+    One catalog writes ח. וגשל, ח' וגשל and הוצאת ח. וגשל בע"מ for the
+    same house, so the trade words, the legal form and the initials are
+    left out, and what remains is וגשל. A name made of nothing else is
+    kept whole.
+    """
+    words = normalize_publisher(value).split()
+    telling = [
+        word
+        for word in words
+        if (forms := match_words(word))
+        and not PUBLISHER_NOISE.issuperset(forms)
+    ]
+    return " ".join(telling or words)
+
+
+# --- Sets ---
+
+
+def set_title(metadata: dict) -> str:
+    """The title a catalog gives the whole Talmud that a volume belongs
+    to, or "" for any other book.
+
+    A volume's title page names its tractate, and the National Library
+    of Israel often has one record for the set, which does not: its
+    title is תלמוד בבלי, or מסכת ... מן תלמוד בבלי with the dots.
+    """
+    words = [
+        *match_words(metadata.get("title")),
+        *match_words(metadata.get("subtitle")),
+    ]
+    talmud = "תלמוד" in words or "התלמוד" in words
+    if "ירושלמי" in words and (talmud or "מסכת" in words):
+        return "תלמוד ירושלמי"
+    # A volume of the Mishnah is a tractate too: משניות מסכת ברכות.
+    mishnah = any(word.startswith(("משנה", "משניות")) for word in words)
+    if "בבלי" in words and talmud or "מסכת" in words and not mishnah:
+        return "תלמוד בבלי"
+    return ""
 
 
 # --- Years ---
@@ -165,30 +260,54 @@ _GEMATRIA = {
     "ת": 400,
 }
 
-# Hebrew printing begins in the 1470s, so no title page carries an
-# earlier year; the upper bound leaves room without admitting nonsense.
+# Letters without their thousands are a year of Hebrew printing, which
+# begins in the 1470s. Most shorter sums are abbreviations.
 _HEBREW_YEAR_MIN = 5230
 _HEBREW_YEAR_MAX = 6000
+
+# A year that says which thousand it is in: ה'תש"ע, or ד'תתק"ץ in a
+# manuscript. A mark after each letter makes a word, not a year.
+_WITH_THOUSANDS_RE = re.compile(
+    rf"([דה])['‘’׳]([{_HEBREW_LETTERS}]+(?:[\"“”״][{_HEBREW_LETTERS}])?)"
+)
 
 # The Hebrew year beginning in the autumn of Gregorian year N runs
 # mostly through N+1, and that is the year the catalogs record.
 _HEBREW_GREGORIAN_OFFSET = 3760
 
 
+def _hebrew_year(token: str) -> int | None:
+    """The year a run of Hebrew letters adds up to, or None for one that
+    is not a year.
+
+    A leading ה with more letters after it is the thousands even without
+    its mark, because the letters of a year run from high to low and ה,
+    worth five, could only come last. With no thousands the year is
+    after 5000, as it is on the page.
+    """
+    if marked := _WITH_THOUSANDS_RE.fullmatch(token):
+        year = 1000 * _GEMATRIA[marked[1]] + _sum(marked[2])
+        return year if year <= _HEBREW_YEAR_MAX else None
+    letters = [char for char in token if char in _GEMATRIA]
+    if len(letters) > 1 and letters[0] == "ה":
+        letters = letters[1:]
+    year = 5000 + _sum(letters)
+    return year if _HEBREW_YEAR_MIN <= year <= _HEBREW_YEAR_MAX else None
+
+
+def _sum(letters) -> int:
+    return sum(_GEMATRIA.get(char, 0) for char in letters)
+
+
 def hebrew_year_to_gregorian(value: str | None) -> int | None:
     """Return the Gregorian year a gematria year names, or None.
 
     Reads תרמ"ז as 5647 and returns 1887; ה'תשפ"ה carries its
-    thousands and returns 2025. A leading ה with more letters after it
-    is always the thousands marker, because the letters of a year run
-    from high to low and ה, worth five, could only come last. Without
-    the marker the fifth millennium is assumed, as it is on the page.
-
-    The straddle -- the last months of 5647 fall in 1886 -- is left to
-    the caller; a date comparison allows a year's slack for it.
+    thousands and returns 2025. It is the year a catalog gives;
+    :func:`page_years` gives both years a Hebrew one covers.
 
     Returns None for anything that is not a year: a word without a
-    geresh or gershayim, a sum outside the range of Hebrew printing
+    geresh or gershayim, a sum too small to be a year of Hebrew printing
     (לפ"ק, the "small count" tag that follows a year, sums to 210), or
     empty input.
     """
@@ -197,19 +316,8 @@ def hebrew_year_to_gregorian(value: str | None) -> int | None:
     token = value.strip()
     if not _HEBREW_YEAR_RE.fullmatch(token):
         return None
-    letters = [char for char in token if char in _GEMATRIA]
-    thousands = 0
-    if len(letters) > 1 and letters[0] == "ה":
-        thousands = 5000
-        letters = letters[1:]
-    year = sum(_GEMATRIA[char] for char in letters)
-    if thousands:
-        year += thousands
-    elif year < 1000:
-        year += 5000
-    if not _HEBREW_YEAR_MIN <= year <= _HEBREW_YEAR_MAX:
-        return None
-    return year - _HEBREW_GREGORIAN_OFFSET
+    year = _hebrew_year(token)
+    return year - _HEBREW_GREGORIAN_OFFSET if year else None
 
 
 def extract_years(value: str | None) -> frozenset[int]:
@@ -231,3 +339,46 @@ def extract_years(value: str | None) -> frozenset[int]:
         if year is not None:
             years.add(year)
     return frozenset(years)
+
+
+# A Hebrew year in digits. Its range and the Gregorian one do not meet.
+_HEBREW_DIGITS_RE = re.compile(r"(?<!\d)(5[2-9]\d\d|6000)(?!\d)")
+
+# A year typed or read without its mark: תשע, שנת תשע.
+_UNMARKED_YEAR_RE = re.compile(rf"(?:ב?שנת\s+)?([{_HEBREW_LETTERS}]{{2,}})")
+
+
+def _years_on_a_page(text: str) -> list[int]:
+    """The Hebrew years in the date a title page gives."""
+    years = [_hebrew_year(token) for token in _HEBREW_YEAR_RE.findall(text)]
+    years += [int(year) for year in _HEBREW_DIGITS_RE.findall(text)]
+    unmarked = _UNMARKED_YEAR_RE.fullmatch(text.strip())
+    if unmarked:
+        values = [_GEMATRIA[char] for char in unmarked[1].removeprefix("ה")]
+        # The letters of a year run from high to low. Few words' do.
+        if values == sorted(values, reverse=True):
+            years.append(_hebrew_year(unmarked[1]))
+    return [year for year in years if year]
+
+
+def page_years(value: str | None) -> frozenset[int]:
+    """Every Gregorian year that the date on a title page can be.
+
+    A Hebrew year runs from one autumn to the next, so תש"ע is 2009 or
+    2010. Where the page gives a Gregorian year too, that is the year.
+    """
+    text = value or ""
+    gregorian = {int(match) for match in _GREGORIAN_YEAR_RE.findall(text)}
+    return frozenset(gregorian) or frozenset(
+        year - _HEBREW_GREGORIAN_OFFSET - before
+        for year in _years_on_a_page(text)
+        for before in (0, 1)
+    )
+
+
+def in_gregorian(value: str | None) -> str:
+    """The date on a title page as Gregorian years, "2009 or 2010", or ""
+    where it gives them itself or gives none."""
+    if _GREGORIAN_YEAR_RE.search(value or ""):
+        return ""
+    return " or ".join(map(str, sorted(page_years(value))))

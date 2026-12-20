@@ -6,6 +6,7 @@ Context:
   reading       what was read off the title page, as (label, value) pairs
   held          the records already here under the ISBN
   cascade_info  how each catalog was searched for the title page
+  compared      how many records were compared with the title page
   came_from     the page this is on
 {% endcomment %}
 {% load bidi %}
@@ -26,6 +27,9 @@ Context:
   <h2 class="text-xl font-semibold">
     {% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %}{% if scan.isbn %} for ISBN {{ scan.isbn }}{% elif count > 1 %}, most like the title page first{% endif %}
   </h2>
+  {% if compared > count %}
+  <p class="text-sm text-muted">These are the closest of {{ compared }}. If yours is not here, correct what was searched for, or add to it: the publisher and the year tell most.</p>
+  {% endif %}
   {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs %}
   {% if count %}
   {% include "ingest/_cards.html" %}
@@ -45,7 +49,7 @@ Context:
       <li>
         <b class="font-semibold">{{ info.source }}</b>:
         {% if info.failed %}could not be searched
-        {% elif info.step %}matched on {{ info.step }}, with <code class="break-all">{{ info.query_used|bdi }}</code>
+        {% elif info.step %}matched on {{ info.step }}, with <code class="break-all">{{ info.query_used|bdi }}</code>{% if info.total > info.given %}. It has {{ info.total }}, and gave {{ info.given }} to compare{% endif %}
         {% else %}nothing matched{% endif %}
       </li>
       {% endfor %}

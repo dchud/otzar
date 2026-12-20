@@ -17,8 +17,12 @@ from typing import Any
 from catalog.isbn import both_forms
 from ingest.candidates import isbns
 from ingest.series_workflow import normalize_volume_number
-from sources.normalize import extract_years, normalize_publisher
-from sources.score import AGREED_AT, PUBLISHER_NOISE, agreement
+from sources.normalize import (
+    PUBLISHER_NOISE,
+    extract_years,
+    normalize_publisher,
+)
+from sources.score import AGREED_AT, agreement
 
 # --- Reading a fact. Each gives None when the candidate does not have it
 # or gives it in a form that cannot be compared. ---

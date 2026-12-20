@@ -167,7 +167,8 @@ the queue. They can be used in any combination for a single item.
 
 Choose **Enter manually** and type in what you know of the book. Only the title
 is needed. Use this when no catalog has the book.
-[Editing a record](#editing-a-record) says how the form works.
+[Editing a record](#editing-a-record) says how the form works. Afterwards the
+form is there again, empty, with a link to the book just added.
 
 #### Scan or enter an ISBN
 
@@ -193,16 +194,25 @@ book may be there: use **Search again** in the review queue later.
 #### Title page photograph
 
 Choose **Title page**. Photograph the title page with your phone camera.
-The image is sent to the Anthropic API, which returns structured metadata:
-title, author, publisher, place, date, and romanized forms. That metadata
-drives a search against external catalogs (National Library of Israel, Library
-of Congress) to find matching records.
+The image is sent to the Anthropic API, which reads the title, the author, the
+edition, the publisher, the place and the date, and romanizes the title and the
+author. Check them against the photograph, correct what is wrong, and press
+**Search catalogs** to look for the book in the National Library of Israel and
+the Library of Congress.
+
+The date is kept as the book prints it. A Hebrew year runs from one autumn to
+the next, so תש"ע is 2009 or 2010. The form says so under the date, and the
+search asks for both.
+
+A volume of the Talmud is also looked for as part of its set, when its
+publisher is known, because the National Library of Israel often has one record
+for the whole set.
 
 The Library of Congress can be searched in Latin letters only. A book with a
 Hebrew title is looked up there by its romanized title, so check **Title
 (romanized)** before searching. Diacritics make no difference.
 
-The records found are listed with the ones most like the title page first. Each
+The 20 records most like the title page are listed, the closest first. Each
 says what agrees with the title page and what differs. **Change**, above the
 list, goes back to the details that were searched for.
 
@@ -223,15 +233,15 @@ stays on the page: choose **Run OCR** again later.
 #### When a search does not find the book
 
 - **Check what was read.** On the title page tab, **Change** goes back to the
-  details. Correct them and search again. Look at the year first: a Hebrew year
-  can be misread, and a wrong year hides the right book. If the right year finds
-  nothing, try the year before it.
+  details. Correct them and search again. Look at the year first: a letter of a
+  Hebrew year can be misread, and a wrong year hides the right book. A volume
+  can also be dated later than the set it is in, so try without the year.
 - **Photograph a second page as well.** The publisher and the year are often on
   a second title page, or on the back of the first. Open the book so that both
   pages show, and take one photograph of the two.
-- **Look for the whole set.** A volume of the Talmud may be cataloged only as
-  part of its set. Search with the title of the set, "תלמוד בבלי", with the
-  publisher and the year, and leave the place empty.
+- **Look for the whole set.** A volume may be cataloged only as part of its
+  set. Search with the title of the set and the publisher, and leave the place
+  and the year empty.
 - **Enter it by hand**, if no catalog has it.
 
 ### Choosing a record

@@ -9,6 +9,7 @@ Successful responses are cached; see :meth:`SRUClient.search`.
 
 import os
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -167,18 +168,33 @@ class SRUClient:
     version : str
         SRU protocol version (default ``"1.1"``).
     request_delay : float | None
-        Seconds to sleep before each HTTP request. If None, reads
-        ``SRU_REQUEST_DELAY`` from the environment (default 3).
+        Seconds from one HTTP request to the next. If None, reads
+        ``SRU_REQUEST_DELAY`` from the environment (default 1).
     """
 
     base_url: str
     version: str = "1.1"
     request_delay: float | None = None
 
+    def __post_init__(self):
+        self._turn = threading.Lock()
+        self._next_request = 0.0
+
     def _get_delay(self) -> float:
         if self.request_delay is not None:
             return self.request_delay
-        return float(os.environ.get("SRU_REQUEST_DELAY") or "3")
+        return float(os.environ.get("SRU_REQUEST_DELAY") or "1")
+
+    def _wait_for_a_turn(self) -> None:
+        """Keep requests to this catalog the delay apart, whoever makes
+        them. The first in a while waits for nothing."""
+        delay = self._get_delay()
+        with self._turn:
+            now = time.monotonic()
+            start = max(now, self._next_request)
+            self._next_request = start + delay
+        if start > now:
+            time.sleep(start - now)
 
     def search(
         self,
@@ -195,9 +211,7 @@ class SRUClient:
         returned without contacting the server. That check comes before the
         polite delay as well as before the request: the delay exists to
         space out the load this client puts on a national library, and a
-        cache hit puts none there to space out. Skipping it is what makes a
-        repeated cascade finish in well under a second rather than in the
-        twenty-odd seconds its seven steps otherwise spend sleeping.
+        cache hit puts none there to space out.
 
         Only an answer is stored. A timeout, an HTTP error, a connection
         failure, a web page in place of a response, or a diagnostic leaves
@@ -215,10 +229,7 @@ class SRUClient:
         if cached is not None:
             return SRUResult(success=True, data=cached)
 
-        delay = self._get_delay()
-        if delay > 0:
-            time.sleep(delay)
-
+        self._wait_for_a_turn()
         try:
             response = httpx.get(
                 self.base_url, params=params, timeout=REQUEST_TIMEOUT

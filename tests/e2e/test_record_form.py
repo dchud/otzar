@@ -43,6 +43,8 @@ class TestRecordForm:
         add_new(page, "Subject", "Jewish philosophy")
         choose(page, "Language", "Hebrew", typed="heb")
         page.get_by_role("button", name="Add record").click()
+        added = page.get_by_role("status").filter(has_text="Added ")
+        added.get_by_role("link", name="Sefer ha-Kuzari").click()
 
         article = page.get_by_role("article")
         for text in ("Halevi, Judah", "Jewish philosophy", "Hebrew"):
