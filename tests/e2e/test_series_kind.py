@@ -151,6 +151,37 @@ class TestConfirmingAWorkInParts:
         expect(page.get_by_role("cell", name="Gap")).to_have_count(3)
         expect(page.get_by_role("link", name="Pesahim")).to_be_visible()
 
+    def test_every_volume_without_a_number_is_on_the_series_page(
+        self, page, live_server, talmud_scan, staff_user
+    ):
+        """Neither record says which volume it is, and neither is lost."""
+        talmud_scan.delete()
+        login(page, live_server)
+        for part in ("Pesahim", "Sukkah"):
+            scan = ScanResult.objects.create(
+                scan_type="isbn",
+                isbn="9781422617893",
+                candidate_records=[
+                    {
+                        **TALMUD_CANDIDATE,
+                        "title": f"{part} /",
+                        "series_volume": "",
+                    }
+                ],
+                scanned_by=staff_user,
+            )
+            confirm_first_candidate(page, live_server, scan)
+
+        record = Record.objects.get(title="Sukkah")
+        page.goto(record_url(live_server, record))
+        page.get_by_role("link", name="2 without a number").click()
+
+        expect(
+            page.get_by_role("heading", name="Volumes without a number")
+        ).to_be_visible()
+        for part in ("Pesahim", "Sukkah"):
+            expect(page.get_by_role("link", name=part)).to_be_visible()
+
 
 @pytest.mark.django_db(transaction=True)
 class TestCorrectingTheReading:

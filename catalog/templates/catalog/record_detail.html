@@ -116,20 +116,23 @@
       {% endif %}
 
       {% for set in sets %}
+      {% if set.has_others %}
       <dt class="sr-only">Volumes of {{ set.series.title }}</dt>
       <dd class="flex flex-wrap items-center gap-1.5">
         <span class="text-sm text-muted">Volumes</span>
         {% for volume in set.volumes %}
         {% if volume.record_id == record.pk %}
-        <span class="volume" aria-current="true">{{ volume.volume_number|default:"–"|bdi }}</span>
+        <span class="volume" aria-current="true">{{ volume.volume_number|bdi }}</span>
         {% elif volume.record %}
-        <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="volume">{{ volume.volume_number|default:"–"|bdi }}</a>
+        <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="volume">{{ volume.volume_number|bdi }}</a>
         {% else %}
-        <span class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|default:"–"|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
+        <span class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
         {% endif %}
         {% endfor %}
+        {% if set.unnumbered %}<a href="{% url 'series_manage' series_id=set.series.pk %}#unnumbered" class="text-sm text-link hover:underline">{{ set.unnumbered }}{% if set.volumes %} more{% endif %} without a number</a>{% endif %}
         {% if set.has_gaps %}<span class="text-xs text-muted" aria-hidden="true">dashed: not held</span>{% endif %}
       </dd>
+      {% endif %}
       {% endfor %}
 
       {% if record.summary %}

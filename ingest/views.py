@@ -1000,7 +1000,7 @@ def series_manage(request, series_id):
                 else "No new volumes added (already exist)."
             )
 
-    volumes = series.volumes.all().order_by("volume_number")
+    volumes = series.volumes.select_related("record")
 
     # Detect gaps: find missing integers in the numeric range
     numeric_vols = []
@@ -1021,6 +1021,7 @@ def series_manage(request, series_id):
         {
             "series": series,
             "volumes": volumes,
+            "unnumbered": series.unnumbered(),
             "gaps": gaps,
             "records": series.records.all(),
             "kind_choices": Series.KIND_CHOICES,

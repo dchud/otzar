@@ -1252,43 +1252,39 @@ class TestLinkRecordToSeries:
         assert Series.objects.count() == 0
         assert SeriesVolume.objects.count() == 0
 
-    def test_an_unnumbered_volume_still_joins_the_series(self, record):
-        """A 490 with no $v is common; the link is still worth having."""
-        from catalog.models import Series, SeriesVolume
-        from ingest.series_workflow import link_record_to_series
-
-        volume = link_record_to_series(
-            record, "Mishneh Torah", "", Series.KIND_WORK
-        )
-
-        assert volume is not None
-        assert volume.volume_number == ""
-        assert SeriesVolume.objects.get().record == record
-
-    def test_a_second_unnumbered_volume_does_not_displace_the_first(
-        self, record, user
+    @pytest.mark.parametrize("volume", ["", None, "Introduction"])
+    def test_unnumbered_volumes_all_join_the_set_and_take_no_place(
+        self, record, user, volume
     ):
-        """(series, volume_number) is unique, so the empty slot holds one.
-
-        The second record keeps its membership in the set and simply
-        gets no position, which is the honest answer when the source
-        gave no number to tell the two apart by.
-        """
+        """A 490 with no $v is common, and so is a set of twelve of them."""
         from catalog.models import Series, SeriesVolume
         from ingest.series_workflow import link_record_to_series
 
         other = Record.objects.create(title="Shemot", created_by=user)
-        link_record_to_series(record, "Mishneh Torah", "", Series.KIND_WORK)
+        for each in (record, other):
+            assert (
+                link_record_to_series(
+                    each, "Mishneh Torah", volume, Series.KIND_WORK
+                )
+                is None
+            )
 
-        assert (
-            link_record_to_series(other, "Mishneh Torah", "", Series.KIND_WORK)
-            is None
+        assert SeriesVolume.objects.count() == 0
+        assert set(Series.objects.get().unnumbered()) == {record, other}
+
+    def test_a_volume_whose_number_is_learned_later_takes_its_place(
+        self, record
+    ):
+        from catalog.models import Series
+        from ingest.series_workflow import link_record_to_series
+
+        link_record_to_series(record, "Mishneh Torah", "", Series.KIND_WORK)
+        volume = link_record_to_series(
+            record, "Mishneh Torah", "v. 2", Series.KIND_WORK
         )
-        assert SeriesVolume.objects.count() == 1
-        assert SeriesVolume.objects.get().record == record
-        assert list(other.series.values_list("title", flat=True)) == [
-            "Mishneh Torah"
-        ]
+
+        assert volume.volume_number == "2"
+        assert list(Series.objects.get().unnumbered()) == []
 
     def test_two_spellings_of_one_number_are_one_position(self, record, user):
         """Gematria and a Roman numeral for three are the same volume."""
@@ -1308,3 +1304,4 @@ class TestLinkRecordToSeries:
         )
         assert SeriesVolume.objects.count() == 1
         assert SeriesVolume.objects.get().volume_number == "3"
+        assert list(Series.objects.get().unnumbered()) == [other]
