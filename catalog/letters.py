@@ -67,6 +67,29 @@ class _Reading(dict):
 
 _READING = _Reading()
 
+
+class _Outline(dict):
+    """What part each character plays in a word, as one character: "x"
+    in it, "'" a mark that does not count, "-" a tie, " " between words.
+    """
+
+    def __missing__(self, code):
+        read = _read(chr(code))
+        if " " in read:
+            part = " "
+        elif "-" in read:
+            part = "-"
+        else:
+            part = "x" if read.strip("'") else "'"
+        self[code] = part
+        return part
+
+
+_OUTLINE = _Outline()
+_RUN_RE = re.compile("'*x['x]*(?:-'*x['x]*)*")
+# Around a word, these belong to the text it is in and not to the word.
+_AROUND_WORDS = "\"'“”‟‘’‛`´[]"
+
 # A tie next to a space or another tie joins nothing.
 _NO_TIE_RE = re.compile(r"[ -]{2,}|^-|-$")
 _AFTER_APOSTROPHE_RE = re.compile(r"[a-z]'([a-z]{2,})")
@@ -96,6 +119,25 @@ def closed_up(text):
 def pieces(text):
     """The words of *text*, in a list for each run of tied ones."""
     return [piece.split("-") for piece in _tied(text).split()]
+
+
+def as_written(text):
+    """The words of *text* with their capitals, accents and marks, as
+    `pieces` gives them without: for each run, the run and its words."""
+    text = unicodedata.normalize("NFC", text or "")
+    runs = []
+    for run in _RUN_RE.finditer(text.translate(_OUTLINE)):
+        start, words_in_run = run.start(), []
+        for part in run[0].split("-"):
+            words_in_run.append(text[start : start + len(part)])
+            start += len(part) + 1
+        runs.append(
+            (
+                text[slice(*run.span())].strip(_AROUND_WORDS),
+                [word.strip(_AROUND_WORDS) for word in words_in_run],
+            )
+        )
+    return runs
 
 
 def spellings(text):

@@ -4,6 +4,7 @@ import pytest
 
 from catalog.letters import (
     after_apostrophes,
+    as_written,
     closed_up,
     pieces,
     spellings,
@@ -107,3 +108,30 @@ def test_spellings_begin_with_the_name_as_written():
 )
 def test_what_follows_an_apostrophe(text, found):
     assert after_apostrophes(text) == found
+
+
+@pytest.mark.parametrize(
+    "text, written",
+    [
+        ("Ḥayim, 1923.", [("Ḥayim", ["Ḥayim"]), ("1923", ["1923"])]),
+        (
+            "Yehudah ha-Leṿi",
+            [("Yehudah", ["Yehudah"]), ("ha-Leṿi", ["ha", "Leṿi"])],
+        ),
+        (
+            "“Erets Yiśraʼel”",
+            [("Erets", ["Erets"]), ("Yiśraʼel", ["Yiśraʼel"])],
+        ),
+        ('[רמב"ם]', [('רמב"ם', ['רמב"ם'])]),
+        (
+            "Torah - commentary",
+            [("Torah", ["Torah"]), ("commentary", ["commentary"])],
+        ),
+        ("?!", []),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_words_as_they_are_written(text, written):
+    assert as_written(text) == written
+    assert len(as_written(text)) == len(pieces(text))

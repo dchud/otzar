@@ -4,6 +4,10 @@ by the reader's filters, counted by facet, sorted and paged.
 A search with nothing typed matches every record, so the catalog's front
 page and a search are one page with one set of filters.
 
+The records with the words as typed come first, in every order, and those
+found by another spelling come after them, under a line that names the
+spellings. The filters, their counts and the pages cover both.
+
 Values chosen within one facet widen the set -- Hebrew or Yiddish -- and
 choices in different facets narrow it -- Hebrew, from the 1950s. Each
 facet is counted over the records the other facets allow, so the values
@@ -18,7 +22,7 @@ from django.db.models import Count, F, IntegerField, Prefetch, Q
 from django.db.models.expressions import ExpressionWrapper
 from django.urls import reverse
 
-from catalog import search
+from catalog import nearby, search
 from catalog.language_codes import language_name
 from catalog.models import (
     IN_A_DECADE,
@@ -82,6 +86,9 @@ FILTERS = (
     *(key for key, _, _ in FACETS),
 )
 
+# A search by relevance with no filter chosen.
+_PLAIN = {**{key: () for key in FILTERS}, "sort": "relevance"}
+
 # Where the filters kept outside the record's own row are kept.
 _THROUGH = {
     "author": (Contribution, "author_id"),
@@ -98,6 +105,11 @@ FROM_LIST = ("from", "search")
 # Subjects and shelves can run to thousands; past this many, a reader
 # narrows by searching instead of by scrolling a list.
 MANY_VALUES_LIMIT = 30
+
+# The line over the records found by another spelling names the commonest
+# of them, up to this many, and is what the results' heading links to.
+MOST_SPELLINGS = 8
+OTHERS_ID = "other-spellings"
 
 # An archive can be traced to dozens of people and bodies. With more than
 # MANY_NAMES, a line of results gives FIRST_NAMES of them and counts the
@@ -464,15 +476,61 @@ def _row(record, selection):
 
 @dataclass
 class Results:
+    """What a search found, and the page of it that is shown.
+
+    ``typed_count`` is how many records have the words as typed, which is
+    all of them with nothing typed, and ``spellings`` are the others the
+    rest were found by, when this page has some of those. ``offers`` are
+    searches to try when the words find nothing anywhere.
+    """
+
     selection: Selection
     page: object
     rows: list
+    typed_count: int
+    spellings: list
+    offers: list
     facets: list
     chosen: list
 
     @property
     def count(self):
         return self.page.paginator.count
+
+    @property
+    def other_count(self):
+        return self.count - self.typed_count
+
+    @property
+    def _typed_here(self):
+        """How many of this page's rows have the words as typed."""
+        before = (self.page.number - 1) * PAGE_SIZE
+        return max(self.typed_count - before, 0)
+
+    @property
+    def typed_rows(self):
+        return self.rows[: self._typed_here]
+
+    @property
+    def other_rows(self):
+        return self.rows[self._typed_here :]
+
+    @property
+    def others_url(self):
+        """Where the records found by another spelling begin."""
+        number = self.typed_count // PAGE_SIZE + 1
+        if number == self.page.number:
+            return f"#{OTHERS_ID}"
+        return f"{self.selection.url(page=str(number))}#{OTHERS_ID}"
+
+    @property
+    def more_spellings(self):
+        """How many spellings the line leaves out."""
+        return max(len(self.spellings) - MOST_SPELLINGS, 0)
+
+    @property
+    def first_spellings(self):
+        return self.spellings[:MOST_SPELLINGS]
 
     @property
     def previous_url(self):
@@ -487,52 +545,54 @@ class Results:
         return self.selection.url(page=str(self.page.next_page_number()))
 
 
-def _ordered_ids(filtered, selection):
-    """The record ids of *filtered*, in the order the list shows them."""
-    if selection.sort == "relevance":
-        allowed = set(filtered.values_list("record_id", flat=True))
-        return [
-            record_id
-            for record_id in search.ranked_record_ids(selection.query)
-            if record_id in allowed
-        ]
-    return list(
-        filtered.order_by(*_ORDERING[selection.sort]).values_list(
-            "record_id", flat=True
+def _read(selection):
+    """The words typed, as the index is searched by them, or None."""
+    return search.read_query(selection.query) if selection.query else None
+
+
+def _matching(selection, query):
+    """Every record the words typed match, before any filter."""
+    records = Record.objects.all()
+    if not selection.query:
+        return records
+    return search.filter_matching(records, query)
+
+
+def _ordered_ids(filtered, selection, query):
+    """The record ids of *filtered* in the order the list shows them, as
+    two lists: those with the words as typed, and those found by another
+    spelling. Nothing typed puts them all in the first."""
+    by_relevance = selection.sort == "relevance"
+    if not by_relevance:
+        filtered = filtered.order_by(*_ORDERING[selection.sort])
+    ids = list(filtered.values_list("record_id", flat=True))
+    if not selection.query:
+        return ids, []
+
+    found = search.find(query)
+    if by_relevance:
+        allowed = set(ids)
+        return tuple(
+            [record_id for record_id, _ in group if record_id in allowed]
+            for group in (found.typed, found.others)
         )
+    typed = {record_id for record_id, _ in found.typed}
+    return (
+        [record_id for record_id in ids if record_id in typed],
+        [record_id for record_id in ids if record_id not in typed],
     )
 
 
-def _page_rows(filtered, selection):
-    if selection.sort == "relevance":
-        ranked = _ordered_ids(filtered, selection)
-        page = Paginator(ranked, PAGE_SIZE).get_page(selection.page)
-        found = {
-            record.record_id: record
-            for record in Record.objects.filter(
-                record_id__in=list(page.object_list)
-            ).prefetch_related(*_PREFETCH)
-        }
-        records = [
-            found[record_id]
-            for record_id in page.object_list
-            if record_id in found
-        ]
-    else:
-        ordered = filtered.order_by(*_ORDERING[selection.sort])
-        page = Paginator(
-            ordered.prefetch_related(*_PREFETCH), PAGE_SIZE
-        ).get_page(selection.page)
-        records = list(page.object_list)
-    return page, [_row(record, selection) for record in records]
-
-
-def _matching(selection):
-    """Every record the words typed match, before any filter."""
-    base = Record.objects.all()
-    if selection.query:
-        base = search.filter_matching(base, selection.query)
-    return base
+def _page_of(ids, number):
+    """The page *number* of *ids*, and its records."""
+    page = Paginator(ids, PAGE_SIZE).get_page(number)
+    found = {
+        record.record_id: record
+        for record in Record.objects.filter(
+            record_id__in=list(page.object_list)
+        ).prefetch_related(*_PREFETCH)
+    }
+    return page, [found[each] for each in page.object_list if each in found]
 
 
 def _chosen_linked(selection):
@@ -564,7 +624,7 @@ def _chosen_linked(selection):
 def first_rows(selection, limit):
     """The first *limit* rows of *selection*, without the rest of the
     page they would be on."""
-    records = _narrow(_matching(selection), selection)
+    records = _narrow(_matching(selection, _read(selection)), selection)
     ordered = records.order_by(*_ORDERING[selection.sort])
     return [
         _row(record, selection)
@@ -574,16 +634,45 @@ def first_rows(selection, limit):
 
 def find(selection):
     """The results page for *selection*."""
-    base = _matching(selection)
+    query = _read(selection)
+    base = _matching(selection, query)
     facets = _facets(base, selection)
-    page, rows = _page_rows(_narrow(base, selection), selection)
+    filtered = _narrow(base, selection)
+    spellings, offers = [], []
+    if selection.query:
+        typed, others = _ordered_ids(filtered, selection, query)
+        typed_count = len(typed)
+        page, records = _page_of([*typed, *others], selection.page)
+        if others and page.end_index() > typed_count:
+            spellings = search.other_spellings(query, others)
+        if not (typed or others or base.exists()):
+            offers = nearby.offers(selection.query)
+    else:
+        ordered = filtered.order_by(*_ORDERING[selection.sort])
+        page = Paginator(
+            ordered.prefetch_related(*_PREFETCH), PAGE_SIZE
+        ).get_page(selection.page)
+        records = list(page.object_list)
+        typed_count = page.paginator.count
     chosen = _chosen_linked(selection) + [
         (facet.label, value)
         for facet in facets
         for value in (*facet.shown, *facet.more)
         if value.selected
     ]
-    return Results(selection, page, rows, facets, chosen)
+    return Results(
+        selection=selection,
+        page=page,
+        rows=[_row(record, selection) for record in records],
+        typed_count=typed_count,
+        spellings=spellings,
+        offers=[
+            (offer, replace(selection, **_PLAIN, query=offer.query).url())
+            for offer in offers
+        ],
+        facets=facets,
+        chosen=chosen,
+    )
 
 
 @dataclass
@@ -615,7 +704,10 @@ def list_opened_from(request):
 
 def place_in_list(record, selection):
     """*record*'s place in the list *selection* describes."""
-    ids = _ordered_ids(_narrow(_matching(selection), selection), selection)
+    query = _read(selection)
+    filtered = _narrow(_matching(selection, query), selection)
+    typed, others = _ordered_ids(filtered, selection, query)
+    ids = [*typed, *others]
     place = Place(selection.query, len(ids), selection.url())
     if record.record_id not in ids:
         return place

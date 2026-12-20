@@ -694,6 +694,43 @@ class SeriesClaimRow(models.Model):
         return f"vol. {self.volume_number} ({self.search_status})"
 
 
+class SpellingGroup(models.Model):
+    """Spellings of one word that a search joins because they are listed.
+
+    The rule in `catalog.sounds` joins the spellings that can be told
+    from their letters. A difference of vowel, or of s for t, cannot be,
+    so those words are listed here, and whoever runs the catalog can
+    change the list. A search for any spelling in a group finds them all
+    (see `catalog.spellings`), and the groups it finds are read from
+    here each time, so a change holds from the next search on.
+    """
+
+    SPELLING, TRANSLATION, LAST_NAME = "spelling", "translation", "last-name"
+    KINDS: ClassVar[list[tuple[str, str]]] = [
+        (SPELLING, "Spelling"),
+        (TRANSLATION, "Translation"),
+        (LAST_NAME, "Last name"),
+    ]
+
+    spellings = NFCTextField()
+    kind = models.CharField(max_length=20, choices=KINDS, default=SPELLING)
+    is_on = models.BooleanField("on", default=True)
+    note = NFCCharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["spellings"]
+        verbose_name = "group of spellings"
+        verbose_name_plural = "other spellings"
+
+    def __str__(self):
+        return ", ".join(self.lines)
+
+    @property
+    def lines(self):
+        """The spellings, one to a line of the field."""
+        return [line.strip() for line in self.spellings.splitlines() if line]
+
+
 class ReplicationProbe(models.Model):
     """One row that ``snapshot_db`` rewrites to test replication.
 
