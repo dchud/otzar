@@ -8,7 +8,7 @@ are data structures, not hard-coded logic.
 import logging
 from dataclasses import dataclass, field
 
-from catalog.filing import words
+from catalog.letters import words
 from sources.marc import extract_marc_records, parse_record
 from sources.normalize import normalize_publisher
 from sources.sru import (

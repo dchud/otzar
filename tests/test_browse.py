@@ -192,6 +192,7 @@ class TestNarrowing:
         for name, romanized, variants in (
             ("Cohen, Ḥayyim", "", ["Kohen, Chaim"]),
             ("כהן, חיים", "Kohen, Ḥayim", []),
+            ("ha-Leṿi, Yehudah", "", []),
             ("Zunz, Leopold", "", []),
         ):
             record.authors.add(
@@ -208,7 +209,9 @@ class TestNarrowing:
             ("cohen hayyim", ["Cohen, Ḥayyim"]),
             ("KOHEN", ["Cohen, Ḥayyim", "כהן, חיים"]),
             ("כהן", ["כהן, חיים"]),
-            ("levi", []),
+            ("ha-levi", ["ha-Leṿi, Yehudah"]),
+            ("halevi", ["ha-Leṿi, Yehudah"]),
+            ("yitzhak", []),
             ("?!", []),
         ],
     )

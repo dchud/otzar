@@ -6,18 +6,16 @@ publishers, subjects and shelves come from the catalog's own records:
 offering what is already there is what keeps one person from being
 entered under two spellings.
 
-Matching is by the start of each word typed, in any order, ignoring
-case, accents, vowel points and the apostrophes of romanization, so that
-"halevi" finds ha-Leṿi.
+Matching is by the start of each word typed, in any order, with words
+read as ``catalog.letters`` reads them, so that "halevi" finds ha-Leṿi.
 """
 
-import re
-import unicodedata
 from functools import cache
 
 from django.db.models import Count
 
 from catalog.language_codes import language_name
+from catalog.letters import spellings
 from catalog.marc_languages import MARC_LANGUAGES
 from catalog.models import Author, Location, Publisher, Record, Subject
 from catalog.relators import (
@@ -43,36 +41,40 @@ OTHER_LANGUAGE_NAMES = {
     "yid": ("ייִדיש",),
 }
 
-_INSIDE_WORD_RE = re.compile(r"[ʻʼ'’‘`\"״׳“”]")
-_BETWEEN_WORDS_RE = re.compile(r"[\W_]+")
+
+def _forms(*names):
+    """Every spelling of every one of *names*, and whether it is a name
+    as written rather than closed up."""
+    forms = {}
+    for name in names:
+        for position, spelling in enumerate(spellings(str(name))):
+            forms[spelling] = forms.get(spelling, False) or position == 0
+    return forms
 
 
-def fold(text):
-    """The letters of *text* alone, for comparing what was typed."""
-    text = unicodedata.normalize("NFKD", text or "").casefold()
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return _BETWEEN_WORDS_RE.sub(" ", _INSIDE_WORD_RE.sub("", text)).strip()
+def closeness(typed, forms):
+    """How well one of the spellings *typed* matches any of *forms*.
 
-
-def closeness(query, forms):
-    """How well folded *query* matches any of the folded *forms*.
-
-    0 is the whole of one, 1 the start of one, 2 the start of words in
-    them, and None no match.
+    0 is the whole of one as written, 1 the start of one, 2 the start of
+    words in them, and None no match.
     """
-    if query in forms:
+    if forms.get(typed[0]):
         return 0
-    if any(form.startswith(query) for form in forms):
+    if any(form.startswith(spelling) for form in forms for spelling in typed):
         return 1
     words = " ".join(forms).split()
-    if all(
-        any(word.startswith(part) for word in words) for part in query.split()
+    if any(
+        all(
+            any(word.startswith(part) for word in words)
+            for part in spelling.split()
+        )
+        for spelling in typed
     ):
         return 2
     return None
 
 
-def _ranked(query, rows):
+def _ranked(typed, rows):
     """The rows whose forms match, best first: (suggestion, closeness).
 
     A row is its suggestion, the forms it can be found under, and how
@@ -80,7 +82,7 @@ def _ranked(query, rows):
     """
     found = []
     for suggestion, forms, count in rows:
-        near = closeness(query, forms)
+        near = closeness(typed, forms)
         if near is not None:
             found.append((near, -count, suggestion["label"], suggestion))
     found.sort(key=lambda row: row[:3])
@@ -96,23 +98,18 @@ def _language_rows():
     return [
         (
             {"value": code, "label": language_name(code), "detail": ""},
-            {
+            _forms(
                 code,
-                *map(
-                    fold,
-                    (
-                        language_name(code),
-                        name,
-                        *OTHER_LANGUAGE_NAMES.get(code, ()),
-                    ),
-                ),
-            },
+                language_name(code),
+                name,
+                *OTHER_LANGUAGE_NAMES.get(code, ()),
+            ),
         )
         for code, name in MARC_LANGUAGES.items()
     ]
 
 
-def _languages(query):
+def _languages(typed):
     used = dict(
         Record.objects.filter(language__in=MARC_LANGUAGES)
         .values_list("language")
@@ -123,13 +120,17 @@ def _languages(query):
         (
             language,
             # A code is found by the whole of it, not by its start.
-            forms if query in forms else forms - {language["value"]},
+            {
+                form: whole
+                for form, whole in forms.items()
+                if form != language["value"] or form in typed
+            },
             used.get(language["value"], 0),
         )
         for language, forms in _language_rows()
     ]
-    if query:
-        return _ranked(query, rows)
+    if typed:
+        return _ranked(typed, rows)
     rows = sorted(
         (row for row in rows if row[2]),
         key=lambda row: (-row[2], row[0]["label"]),
@@ -153,16 +154,16 @@ def _role_rows():
                 "label": CHOICES[code],
                 "detail": COMMON_ROLES.get(code, ""),
             },
-            set(map(fold, terms)),
+            _forms(*terms),
             len(order) - order.index(code) if code in COMMON_ROLES else 0,
         )
         for code, terms in words.items()
     ]
 
 
-def _roles(query):
-    if query:
-        return _ranked(query, _role_rows())
+def _roles(typed):
+    if typed:
+        return _ranked(typed, _role_rows())
     rows = {role["value"]: role for role, _, _ in _role_rows()}
     return [(rows[code], 1) for code in COMMON_ROLES]
 
@@ -171,11 +172,11 @@ def _in_use(model):
     return model.objects.annotate(count=Count("records")).filter(count__gt=0)
 
 
-def _people(query):
-    if not query:
+def _people(typed):
+    if not typed:
         return []
     return _ranked(
-        query,
+        typed,
         (
             (
                 {
@@ -185,15 +186,9 @@ def _people(query):
                     "roles": [],
                     "detail": _records(author.count),
                 },
-                {
-                    fold(str(form))
-                    for form in (
-                        author.name,
-                        author.name_romanized,
-                        *author.variant_names,
-                    )
-                    if form
-                },
+                _forms(
+                    author.name, author.name_romanized, *author.variant_names
+                ),
                 author.count,
             )
             for author in _in_use(Author)
@@ -201,11 +196,11 @@ def _people(query):
     )
 
 
-def _publishers(query):
-    if not query:
+def _publishers(typed):
+    if not typed:
         return []
     return _ranked(
-        query,
+        typed,
         (
             (
                 {
@@ -217,11 +212,7 @@ def _publishers(query):
                         )
                     ),
                 },
-                {
-                    fold(form)
-                    for form in (publisher.name, publisher.name_romanized)
-                    if form
-                },
+                _forms(publisher.name, publisher.name_romanized),
                 publisher.count,
             )
             for publisher in _in_use(Publisher)
@@ -229,11 +220,11 @@ def _publishers(query):
     )
 
 
-def _subjects(query):
-    if not query:
+def _subjects(typed):
+    if not typed:
         return []
     return _ranked(
-        query,
+        typed,
         (
             (
                 {
@@ -241,11 +232,7 @@ def _subjects(query):
                     "label": subject.heading,
                     "detail": _records(subject.count),
                 },
-                {
-                    fold(form)
-                    for form in (subject.heading, subject.heading_romanized)
-                    if form
-                },
+                _forms(subject.heading, subject.heading_romanized),
                 subject.count,
             )
             for subject in _in_use(Subject)
@@ -253,7 +240,7 @@ def _subjects(query):
     )
 
 
-def _shelves(query):
+def _shelves(typed):
     rows = [
         (
             {
@@ -261,13 +248,13 @@ def _shelves(query):
                 "label": shelf.label,
                 "detail": _records(shelf.count),
             },
-            {fold(shelf.label)},
+            _forms(shelf.label),
             shelf.count,
         )
         for shelf in _in_use(Location)
     ]
-    if query:
-        return _ranked(query, rows)
+    if typed:
+        return _ranked(typed, rows)
     return [(shelf, 1) for shelf, _, _ in rows[:SHELVES_AT_FIRST]]
 
 
@@ -283,7 +270,7 @@ KINDS = {
 
 def suggest(kind, text):
     """What to offer for *text*, and whether one of them is just that."""
-    found = KINDS[kind](fold(text))
+    found = KINDS[kind](spellings(text))
     return {
         "results": [suggestion for suggestion, _ in found],
         "exact": any(near == 0 for _, near in found),

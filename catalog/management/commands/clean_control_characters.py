@@ -13,7 +13,7 @@ from django.core.management.base import BaseCommand
 from django.db import models
 
 from catalog.models import Author, Publisher, Record, Subject
-from catalog.search import ensure_fts_table, index_record
+from catalog.search import reindex_records
 from sources.marc import strip_control_characters
 
 # Scanned in report order. Repairing any of them changes what the FTS
@@ -103,7 +103,11 @@ class Command(BaseCommand):
             field_total += fields
 
         if apply_changes and record_pks:
-            self._reindex(record_pks)
+            reindex_records(
+                Record.objects.filter(pk__in=record_pks).values_list(
+                    "record_id", flat=True
+                )
+            )
 
         self.stdout.write("\n--- Summary ---")
         for model, rows in rows_by_model.items():
@@ -142,11 +146,3 @@ class Command(BaseCommand):
                 instance.save()
 
         return rows, fields
-
-    def _reindex(self, record_pks):
-        ensure_fts_table()
-        records = Record.objects.filter(pk__in=record_pks).prefetch_related(
-            "authors", "subjects", "publishers", "external_identifiers"
-        )
-        for record in records:
-            index_record(record)

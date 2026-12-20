@@ -6,9 +6,10 @@ from django.core.management import call_command
 from django.db import OperationalError, connection
 
 import catalog.search
-from catalog.models import Author, Record, Subject
+from catalog.models import Author, Record, Series, Subject
 from catalog.search import (
     FTS_TABLE,
+    MAX_QUERY_WORDS,
     ensure_fts_table,
     hebrew_stems,
     index_record,
@@ -442,6 +443,29 @@ class TestAdminIndexMaintenance:
         assert [r[0] for r in search("Judah")] == [record.record_id]
         assert search("Yehudah") == []
 
+    def test_renaming_a_series_reindexes_its_records(self, superuser_client):
+        series = Series.objects.create(title="Art Scroll")
+        record = Record.objects.create(title="Esther")
+        record.series.add(series)
+        index_record(record)
+
+        response = superuser_client.post(
+            f"/admin/catalog/series/{series.pk}/change/",
+            {
+                "title": "Mesorah series",
+                "title_romanized": "",
+                "total_volumes": "",
+                "kind": "imprint",
+                "publisher": "",
+                "volumes-TOTAL_FORMS": "0",
+                "volumes-INITIAL_FORMS": "0",
+            },
+        )
+
+        assert response.status_code == 302
+        assert result_ids("mesorah") == [record.record_id]
+        assert result_ids("scroll") == []
+
     def test_deleting_an_author_reindexes_their_records(
         self, superuser_client
     ):
@@ -525,18 +549,6 @@ class TestPrefixMatching:
         )
         assert result_ids("Torah") == [exact.record_id, longer.record_id]
 
-    def test_letters_before_gershayim_find_the_abbreviation(self):
-        """The tokenizer splits an abbreviation at the gershayim.
-
-        רמב״ם is indexed as רמב followed by ם, so the letters before
-        the mark reach it as a prefix; the abbreviation typed without
-        the mark does not, because no token is רמבם.
-        """
-        (record,) = index_titles("פירוש הרמב״ם")
-        assert result_ids("רמב") == [record.record_id]
-        assert result_ids("רמב״ם") == [record.record_id]
-        assert result_ids("רמבם") == []
-
     def test_a_straight_quote_in_a_query_is_not_syntax(self):
         """A quote typed as an abbreviation mark must not break the query.
 
@@ -548,10 +560,148 @@ class TestPrefixMatching:
         assert result_ids('"') == []
 
     def test_a_word_of_punctuation_alone_is_ignored(self):
-        """A word that tokenizes to nothing cannot be required to match."""
+        """A word with no letters in it cannot be required to match."""
         (record,) = index_titles("Torah commentary")
         assert result_ids("Torah - commentary") == [record.record_id]
         assert result_ids("-") == []
+
+
+@pytest.mark.django_db
+class TestOneWordWrittenTwoWays:
+    """A word is found however its marks are typed, and the other way
+    round: typed with them, it finds the word written without."""
+
+    @pytest.fixture(autouse=True)
+    def setup_fts(self):
+        ensure_fts_table()
+
+    @pytest.mark.parametrize(
+        "one, other",
+        [
+            ("Erets Yiśraʼel", "Erets Yisrael"),
+            ("Erets Yiśraʼel", "erets yisra'el"),
+            ("ʻIvrit", "Ivrit"),
+            ("בְּרֵאשִׁית רַבָּה", "בראשית רבה"),
+            ("ייִדישע װעלט", "יידישע וועלט"),
+            ("T︠S︡ionizm", "Tsionizm"),
+            ("הרמב״ם", "הרמבם"),
+            ("הרמב״ם", 'רמב"ם'),
+            ("Yehudah ha-Leṿi", "Yehudah Halevi"),
+            ("U.S.A.", "USA"),
+            ("W[iener] Studien", "Wiener Studien"),
+        ],
+    )
+    def test_each_finds_the_other(self, one, other):
+        first, second = index_titles(f"{one} x", f"{other} x")
+        both = {first.record_id, second.record_id}
+        assert set(result_ids(one)) == both
+        assert set(result_ids(other)) == both
+
+    def test_a_word_behind_an_elided_article_is_found(self):
+        (record,) = index_titles("Histoire d'Israël et de l'Université")
+        assert result_ids("Israel universite") == [record.record_id]
+        assert result_ids("d'Israël") == [record.record_id]
+
+    def test_tied_words_typed_tied_have_to_be_next_to_each_other(self):
+        tied, _apart = index_titles("Bet-Midrash", "Midrash in the bet din")
+        assert result_ids("bet-midrash") == [tied.record_id]
+        assert len(result_ids("bet midrash")) == 2
+
+    def test_initials_do_not_find_longer_words(self):
+        (record, _using) = index_titles("U.S. history", "Using history")
+        assert result_ids("U.S.") == [record.record_id]
+
+    def test_a_range_of_years_is_not_closed_up(self):
+        index_titles("Letters, 1939-1945")
+        assert result_ids("19391945") == []
+
+
+@pytest.mark.django_db
+class TestNumbers:
+    @pytest.fixture(autouse=True)
+    def record(self):
+        ensure_fts_table()
+        record = Record.objects.create(title="The commentators' Bible")
+        for kind, value in (
+            ("ISBN", "9780827609426"),
+            ("LCC", "BS1223 .C37 2005"),
+            ("DDC", "222/.1077"),
+        ):
+            record.external_identifiers.create(
+                identifier_type=kind, value=value
+            )
+        index_record(record)
+        return record
+
+    @pytest.mark.parametrize(
+        "typed",
+        [
+            "9780827609426",
+            "978-0-8276-0942-6",
+            "978 0 8276 0942 6",
+            "0827609426",
+            "0-8276-0942-6",
+            "commentators 978-0-8276-0942-6",
+            "BS1223 .C37 2005",
+            "BS1223.C37",
+            "222/.1077",
+        ],
+    )
+    def test_is_found_however_it_is_typed(self, typed, record):
+        assert result_ids(typed) == [record.record_id]
+
+    def test_an_isbn_stored_in_ten_digits_is_found_by_thirteen(self):
+        record = Record.objects.create(title="The social life of information")
+        record.external_identifiers.create(
+            identifier_type="ISBN", value="0875847625"
+        )
+        index_record(record)
+        assert result_ids("978-0-87584-762-7") == [record.record_id]
+
+    def test_numbers_that_only_look_like_an_isbn_are_still_words(self):
+        (record,) = index_titles("Letters 1923 1987 10")
+        assert result_ids("1923 1987 10") == [record.record_id]
+
+
+@pytest.mark.django_db
+class TestSeriesAndParts:
+    @pytest.fixture(autouse=True)
+    def setup_fts(self):
+        ensure_fts_table()
+
+    def test_a_record_is_found_by_its_series_and_by_its_part(self):
+        record = Record.objects.create(
+            title="The Torah", volume_part_title="Sefer Shemot"
+        )
+        record.series.add(
+            Series.objects.create(
+                title="ArtScroll series", title_romanized="Sidrat Artsḳrol"
+            )
+        )
+        index_record(record)
+        for typed in ("artscroll series", "artskrol", "shemot"):
+            assert result_ids(typed) == [record.record_id]
+
+
+@pytest.mark.django_db
+class TestLongQueries:
+    @pytest.fixture(autouse=True)
+    def setup_fts(self):
+        ensure_fts_table()
+
+    def test_words_past_the_limit_are_left_out(self):
+        words = [f"word{n}" for n in range(MAX_QUERY_WORDS)]
+        (record,) = index_titles(" ".join(words))
+        assert result_ids(" ".join([*words, "absent"])) == [record.record_id]
+        assert result_ids(" ".join(["absent", *words])) == []
+
+    def test_one_long_run_of_tied_words_is_cut_too(self):
+        assert result_ids("-".join(["a"] * 5000)) == []
+
+    def test_a_nul_is_not_an_error(self):
+        (record,) = index_titles("Torah commentary")
+        assert result_ids("Torah\x00commentary") == [record.record_id]
+        assert result_ids("\x00") == []
 
 
 @pytest.mark.django_db
@@ -663,9 +813,8 @@ class TestHebrewStems:
             ("הרב", ["רב"]),
             ("הר", []),
             ("בן", []),
-            ("רמב״ם", []),
-            ("והרמב״ם", ["הרמב״ם", "רמב״ם"]),
-            ("בְּרֵאשִׁית", ["רֵאשִׁית"]),
+            ("והרמבם", ["הרמבם", "רמבם"]),
+            ("בראשית", ["ראשית"]),
             ("Sefer", []),
             ("", []),
         ],

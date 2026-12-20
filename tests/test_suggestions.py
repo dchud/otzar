@@ -8,26 +8,11 @@ from catalog.language_codes import language_name
 from catalog.marc_languages import MARC_LANGUAGES
 from catalog.models import Author, Location, Publisher, Record, Subject
 from catalog.relators import CHOICES, COMMON_ROLES, EVERYDAY_WORDS
-from ingest.suggestions import OTHER_LANGUAGE_NAMES, fold, suggest
+from ingest.suggestions import OTHER_LANGUAGE_NAMES, suggest
 
 
 def _labels(kind, text):
     return [offer["label"] for offer in suggest(kind, text)["results"]]
-
-
-@pytest.mark.parametrize(
-    "typed, letters",
-    [
-        ("ha-Leṿi", "ha levi"),
-        ("Ḥayim", "hayim"),
-        ("le-or ha-arkhe'ologyah", "le or ha arkheologyah"),
-        ("  Duguid,   Paul ", "duguid paul"),
-        ("מַהֲרָ״ל", "מהרל"),
-        ("", ""),
-    ],
-)
-def test_only_letters_are_compared(typed, letters):
-    assert fold(typed) == letters
 
 
 @pytest.mark.django_db
@@ -123,6 +108,8 @@ class TestWhatTheCatalogHas:
             ("person", "יהודה", "יהודה הלוי"),
             ("person", "levi", "יהודה הלוי"),
             ("person", "halevi judah", "יהודה הלוי"),
+            ("person", "halevi yehudah", "יהודה הלוי"),
+            ("person", "yehudah ha-l", "יהודה הלוי"),
             ("publisher", "byalik", "Mosad Byaliḳ"),
             ("subject", "history jews", "Jews -- History"),
             ("shelf", "4", "Shelf 4a"),
@@ -147,6 +134,12 @@ class TestWhatTheCatalogHas:
     def test_a_name_the_catalog_has_is_not_offered_as_new(self):
         assert suggest("person", "judah halevi")["exact"]
         assert not suggest("person", "judah")["exact"]
+
+    def test_a_name_that_differs_by_a_hyphen_can_still_be_new(self, record):
+        record.authors.add(Author.objects.create(name="Bar-On"))
+        assert _labels("person", "Baron") == ["Bar-On"]
+        assert not suggest("person", "Baron")["exact"]
+        assert suggest("person", "bar on")["exact"]
 
     def test_shelves_are_listed_before_typing_and_people_are_not(self):
         assert _labels("shelf", "") == ["Shelf 4a"]

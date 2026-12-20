@@ -1,0 +1,109 @@
+"""What counts as a letter when two pieces of text are compared."""
+
+import pytest
+
+from catalog.letters import (
+    after_apostrophes,
+    closed_up,
+    pieces,
+    spellings,
+    words,
+)
+
+
+@pytest.mark.parametrize(
+    "text, read",
+    [
+        ("Ḥayim", ["hayim"]),
+        ("Erets Yiśraʼel", ["erets", "yisrael"]),
+        ("Erets Yisra'el", ["erets", "yisrael"]),
+        ("Yisra´el", ["yisrael"]),
+        ("ʿAlāʾ", ["ala"]),
+        ("T︠S︡ion", ["tsion"]),
+        ("Łódź", ["lodz"]),
+        ("Straße", ["strasse"]),
+        ("בְּרֵאשִׁית", ["בראשית"]),
+        ("ייִדישע", ["יידישע"]),
+        ("ײַדישע", ["יידישע"]),
+        ("װעלט", ["וועלט"]),
+        ("רמב״ם", ["רמבם"]),
+        ('רמב"ם', ["רמבם"]),
+        ("ר׳ עקיבא", ["ר", "עקיבא"]),
+        ("שלו\u200fם", ["שלום"]),
+        ("W[iener] S[tudien]", ["wiener", "studien"]),
+        ('"Zion"', ["zion"]),
+    ],
+)
+def test_marks_inside_a_word_do_not_count(text, read):
+    assert words(text) == read
+
+
+@pytest.mark.parametrize(
+    "text, read",
+    [
+        ("Levi,Judah", ["levi", "judah"]),
+        ("1996/5756", ["1996", "5756"]),
+        ("7 1/2 %", ["7", "1", "2"]),
+        ("Zion=Ihûd", ["zion", "ihud"]),
+        ("one\ntwo\x00three", ["one", "two", "three"]),
+        ("<>", []),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_anything_else_separates_words(text, read):
+    assert words(text) == read
+
+
+@pytest.mark.parametrize(
+    "text, apart, as_one",
+    [
+        ("ha-Leṿi", ["ha", "levi"], ["halevi"]),
+        ("le-ʻolam", ["le", "olam"], ["leolam"]),
+        ("בֵּית־מדרש", ["בית", "מדרש"], ["ביתמדרש"]),
+        ("U.S.A.", ["u", "s", "a"], ["usa"]),
+        (
+            "978-0-8276-0942-6",
+            ["978", "0", "8276", "0942", "6"],
+            ["9780827609426"],
+        ),
+    ],
+)
+def test_tied_words_are_read_apart_and_closed_up(text, apart, as_one):
+    assert words(text) == apart
+    assert closed_up(text) == as_one
+    assert pieces(text) == [apart]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Jews--History", "Jews -- History", "Jews - History", "-Jews History-"],
+)
+def test_a_hyphen_between_spaces_or_hyphens_ties_nothing(text):
+    assert closed_up(text) == ["jews", "history"]
+    assert pieces(text) == [["jews"], ["history"]]
+
+
+def test_spellings_begin_with_the_name_as_written():
+    assert spellings("Yehudah ha-Leṿi") == [
+        "yehudah ha levi",
+        "yehudah halevi",
+    ]
+    assert spellings("Yehudah") == ["yehudah"]
+    assert spellings("--") == []
+
+
+@pytest.mark.parametrize(
+    "text, found",
+    [
+        ("Histoire d'Israël", ["israel"]),
+        ("L’Université", ["universite"]),
+        ("dell'ebraismo", ["ebraismo"]),
+        ("Women's", []),
+        ("'Ivrit", []),
+        ("Yiśraʼel", []),
+        ("צ'לנוב", []),
+    ],
+)
+def test_what_follows_an_apostrophe(text, found):
+    assert after_apostrophes(text) == found
