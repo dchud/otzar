@@ -97,9 +97,11 @@ full-text search (FTS5), browse views, and record detail/edit views.
 Key files:
 
 - `catalog/models.py` -- all catalog data models
+- `catalog/letters.py` -- what counts as a letter when text is compared
 - `catalog/search.py` -- FTS5 virtual table management and search functions
+- `catalog/results.py` -- search results, filters and the order they are in
+- `catalog/browse.py`, `catalog/filing.py` -- the browse lists and their order
 - `catalog/id_generation.py` -- record ID generation logic
-- `catalog/home_views.py` -- homepage view
 - `catalog/urls.py`, `catalog/search_urls.py`, `catalog/browse_urls.py` -- URL
   routing
 
@@ -352,26 +354,58 @@ Requires `ANTHROPIC_API_KEY` in the environment.
 
 ## Search
 
+### What counts as a letter
+
+`catalog/letters.py` has the one rule for reading text that is compared with
+other text. Search, the order of the browse lists (`catalog/filing.py`), the
+browse lists' find box and the record form's suggestions
+(`ingest/suggestions.py`) all use it.
+
+- `words()` folds case and drops accents, vowel points, the signs for alef and
+  ayin, and quotation marks and apostrophes inside a word. Other punctuation
+  separates words.
+- A hyphen, maqaf or full stop between two letters ties them. `words()` takes
+  tied words separately, `closed_up()` takes them as one, and `pieces()` keeps
+  them together in a list.
+
 ### FTS5 setup
 
-`catalog/search.py` manages a SQLite FTS5 virtual table (`catalog_fts`) with
-columns: `record_id` (unindexed, used as a key), `title`, `title_romanized`,
-`subtitle`, `authors`, `subjects`, and `notes`.
+`catalog/search.py` manages a SQLite FTS5 virtual table (`catalog_fts`). Its
+columns, listed in `FTS_COLUMNS`, are of four kinds:
+
+- `record_id`, not indexed, which is the key
+- text fields of the record, in `FTS_TEXT_COLUMNS`, such as `title`,
+  `part_title`, `place` and `notes`
+- text from related objects: `authors` (with every variant name), `subjects`,
+  `publishers`, `series` and `identifiers`
+- `other_forms`, the other ways the words of those columns are found: Hebrew
+  words without their prefix letters, tied words closed up, and what follows an
+  apostrophe ("Israël" in "d'Israël"). A match here counts for half.
 
 ### Indexing
 
-`index_record()` adds or updates a single record in the FTS index. It
-concatenates all author names (with romanized forms) and subject headings into
-single text fields. `reindex_all()` rebuilds the entire index.
+The table holds words as `letters.words()` reads them, not the text as written.
+`index_record()` adds or updates a single record. `reindex_records()` does the
+same for several, and is called when an author, subject, publisher or series
+they draw on changes. `reindex_all()` rebuilds the index, and
 `remove_from_index()` deletes a single entry.
+
+The container's entrypoint rebuilds the index at every start, so a deploy
+applies a change to the columns or to the rule for letters. In a local checkout
+`ensure_fts_table()` rebuilds a table whose columns are out of date. It does
+not notice a change to the rule for letters: run `manage.py reindex` after one.
 
 ### Searching
 
 `search()` runs an FTS5 MATCH query and returns `(record_id, rank)` tuples
-ordered by relevance. `search_records()` wraps this to return Django `Record`
-instances in rank order.
+ordered by relevance. `filter_matching()` narrows a `Record` queryset to the
+records a query matches. `search_records()` returns `Record` instances in rank
+order.
 
-The FTS table is created lazily on first search via `ensure_fts_table()`.
+Every word typed has to match, as a whole word or as the start of one. Each is
+also tried closed up, without Hebrew prefix letters, and, for an ISBN, in its
+other length. Those forms match whole words only. A query is cut to
+`MAX_QUERY_WORDS` words.
 
 ## Testing
 

@@ -11,13 +11,24 @@ records.
 ### Search tips
 
 - **Hebrew and romanized forms both work.** A record cataloged as "משנה תורה"
-  will also appear when you search for "Mishneh Torah."
+  will also appear when you search for "Mishneh Torah," if the record gives
+  both forms.
 - **A word matches every word that begins with it, in every field.**
-  Searching for "Ramb" finds records carrying "Rambam" anywhere — author
-  variant names, subjects, notes. The match runs from the start of a word:
-  "amba" does not find "Rambam". A whole-word match counts for more than a
-  prefix match in the ranking, so records carrying the word itself are
-  usually listed before records carrying only a longer one.
+  Searching for "Ramb" finds records carrying "Rambam" anywhere: titles, the
+  titles of parts and series, any form of an author's name, subjects,
+  publishers, places, notes. The match runs from the start of a word: "amba"
+  does not find "Rambam". A whole-word match counts for more than a prefix
+  match in the ranking, so records carrying the word itself are usually listed
+  before records carrying only a longer one.
+- **Accents, vowel points and marks inside a word make no difference.**
+  "Yisrael" finds "Yiśraʼel", "Ivrit" finds "ʻIvrit", and "בראשית" finds
+  "בְּרֵאשִׁית". An abbreviation can be typed with or without its mark:
+  "רמב״ם", "רמב"ם" and "רמבם" find the same records.
+- **A word with a hyphen can be typed as one word.** "halevi" finds "ha-Leṿi",
+  and "ha-Levi" finds "Halevi". Each part is also a word of its own, so "levi"
+  finds both. Initials work the same way: "USA" finds "U.S.A."
+- **Numbers can be typed as they are printed.** An ISBN is found with or
+  without its hyphens or spaces, and in its 10-digit or 13-digit form.
 - **Hebrew prefix letters are stripped.** Hebrew attaches ב, ה, ו, כ, ל, מ
   and ש to the front of a word, and the index cannot tell them from the
   word. So every Hebrew word is also indexed with up to two of those
@@ -35,74 +46,56 @@ records.
   is never reduced to "ר". Construct forms and plurals that change the end
   of the word ("תורת", "תורות") are not covered: search for the form as
   written.
-- **Abbreviations split at the geresh or gershayim.** "רמב״ם" is indexed
-  as "רמב" followed by "ם", so it is found by "רמב״ם", by "רמב"ם" with a
-  straight quote, or by "רמב" alone — not by "רמבם".
 - **Try alternate spellings.** Hebrew transliteration varies. If
   "Soloveitchik" returns nothing, try "Solovetchik" or search by the Hebrew
   form.
 - **Combine terms to narrow results.** Searching "Maimonides philosophy"
-  finds records matching both words.
+  finds records matching both words, wherever each one is. Quotation marks do
+  not make a phrase. A search uses the first 32 words typed.
 
 ## Browsing the catalog
 
-The browse page at `/browse/` offers several ways to explore the collection.
+The browse page at `/browse/` has a list for each way into the collection:
+authors, titles, subjects, series, publishers, places, dates and shelves. It
+opens on the authors. Each entry shows how many records it has.
 
-### Author browse
+- **Open an entry** to see its records in the catalog, narrowed to that entry.
+  From there you can add filters or search within them. On a wide screen, the
+  records of the entry you pick appear beside the list first.
+- A **title** opens its record.
+- A **set** in the series list opens a page that lays out its volumes, and the
+  list says how many are missing. A publisher's series has no missing volumes,
+  since it is not something to complete.
+- **Find a heading** by typing any part of any of its names. An author is found
+  by the Hebrew name, the romanized name or a variant spelling, and the list
+  shows the name that matched. Accents, marks and hyphens make no difference,
+  as in search.
+- **Jump to a letter**, Latin or Hebrew, on a long list.
 
-Alphabetical list of authors. Variant name forms (Hebrew, romanized, alternate
-spellings) are grouped under a single author entry. Selecting an author shows
-all their works in the catalog.
-
-### Title browse
-
-Alphabetical list of all titles across languages. Useful for finding a specific
-work when you know the title but not the author.
-
-### Subject browse
-
-Browse by subject headings drawn from catalog records (typically Library of
-Congress subject headings). Selecting a subject shows all records tagged with
-that heading.
-
-### Publisher browse
-
-Browse by publisher name. Shows where and by whom items were published.
-
-### Date browse
-
-Browse by publication date. Useful for understanding the historical range of
-the collection.
-
-### Location browse
-
-Browse by physical location in the library (floor, room, shelf). Shows what is
-shelved where. Helpful for finding items nearby a known location.
-
-### Series browse
-
-Multi-volume sets grouped together, with indication of which volumes are held
-and any gaps. For example, a 14-volume series might show "2 of 14 held" with
-specific volume numbers listed.
+Lists file by the letters of each heading. Accents, quotation marks and the
+signs for alef and ayin do not count. Numbers come first, then Latin letters,
+then Hebrew, then other scripts. Dates are listed by decade, oldest first. Any
+list that counts records can also be put in order of most records first.
 
 
 ## Viewing a record
 
-Each catalog record has a detail page showing:
+A record's page has three parts.
 
-- **Title** (in original script and romanized form, when both are available)
-- **Subtitle**, if any
-- **Author(s)**, linked to the author browse
-- **Publication information**: publisher, place, and date
-- **Language**
-- **Subject headings**, linked to the subject browse
-- **Series membership**, with volume number and link to the full series
-- **Physical location(s)** in the library
-- **External identifiers**: ISBN, LCCN, VIAF ID, NLI control number
-- **Related items**: other works by the same author, items in the same series,
-  items at nearby shelf locations
-- **Source MARC record**: the original bibliographic record as retrieved from
-  the external catalog, available for reference
+**The book**, set out like a card in a card catalog: the title and romanized
+title, the people who made it with their roles, the publisher, place and date,
+the size, series and language, then the summary, notes and subjects, and last
+the call numbers, ISBN and other numbers. People and subjects are links to the
+catalog's other records under them, and a series is a link to its own page. A
+book in a set shows the set's volumes, with the ones not held marked. The last
+line says which library's catalog the record came from and opens the MARC
+record it sent.
+
+**This copy**: the shelf, the photograph of the title page, your notes, and
+marks of ownership such as a bookplate or a dedication.
+
+**In the catalog**: a few other records by the same people and on the same
+subjects, with a link to all of them.
 
 Record URLs include a stable identifier and a human-readable slug, e.g.
 `/catalog/otzar-3f8a/mishneh-torah-rambam/`. The identifier is the permanent
@@ -224,19 +217,28 @@ lookup of additional volumes.
 Series can be represented with gaps. Browse views show how many volumes are
 held out of the total.
 
-### Authority matching
+### Names already in the catalog
 
-When you add a record, the app checks whether the author matches or nearly
-matches an existing author in the catalog. It uses VIAF authority data to
-identify variant spellings and transliterations of the same person.
+One person can be written many ways, and the catalog keeps one entry for each
+person with every form of the name. When you open a match's full record to
+confirm it, the app compares the name the book is entered under with the
+authors already in the catalog:
 
-If a near-match is found, you are prompted to confirm: "This looks like the
-same author as these other items." You can accept the match (linking the new
-record to the existing author) or create a new author entry.
+- If one author has the same name or the same romanized name, that author is
+  selected.
+- If it is less certain, because several authors match or the name is only
+  listed as a variant, the possible authors are shown for you to choose from.
+- You can always choose to add the name as a new author.
 
-The authority check is available during ingest at `/ingest/authority-check/`.
-This keeps author entries consistent across the catalog without requiring
-knowledge of formal authority control rules.
+Filing a book under an existing author adds the form of the name the book came
+with, so the next book with that form is matched too.
+
+The book's other names, and every name when you press **Confirm** in the review
+queue, are matched by the same rule without asking. A name that matches one
+author with certainty goes under that author. Any other becomes a new author.
+
+When you enter or edit a record by hand, the form offers people, publishers,
+subjects and shelves the catalog already has as you type.
 
 ### Editing a record
 

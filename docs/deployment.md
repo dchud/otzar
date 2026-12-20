@@ -474,7 +474,7 @@ then sends that commit's `deploy/` directory to the instance and runs
    `/opt/otzar`, reloading Caddy if its configuration changed, and installs
    the [scheduled jobs](#scheduled-jobs)' units and timers;
 3. pulls the image and starts the app with it; the entrypoint applies
-   migrations before gunicorn starts;
+   migrations and rebuilds the search index before gunicorn starts;
 4. waits up to 60 seconds for `/health/` to answer through Caddy;
 5. removes older images, keeping the previous one, and prints how to roll
    back and the age of the newest backups.
