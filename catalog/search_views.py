@@ -17,6 +17,7 @@ def catalog_search(request):
         "selection": selection,
         "results": found,
         "preview": results.preview_record(selection, found.rows),
+        "list_query": selection.record_query(),
         "search_query": selection.query,
     }
     if not selection.query:
@@ -37,4 +38,9 @@ def record_preview(request, record_id):
         ),
         record_id=record_id,
     )
-    return render(request, "catalog/_record_preview.html", {"preview": record})
+    opened_from = results.list_opened_from(request)
+    context = {
+        "preview": record,
+        "list_query": opened_from.record_query() if opened_from else "",
+    }
+    return render(request, "catalog/_record_preview.html", context)

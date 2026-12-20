@@ -286,24 +286,6 @@ class TestRecordManagement:
         sample_record.refresh_from_db()
         assert sample_record.title == "Updated Title"
 
-    def test_delete_record(self, page, live_server, staff_user, sample_record):
-        login(page, live_server)
-        record_id = sample_record.record_id
-
-        page.goto(
-            f"{live_server.url}/catalog/{record_id}/{sample_record.slug}/"
-        )
-
-        # Handle the confirm dialog
-        page.on("dialog", lambda dialog: dialog.accept())
-        page.click("text=Delete")
-
-        # Should redirect to home
-        page.wait_for_url(f"{live_server.url}/", timeout=5000)
-
-        # Verify record gone
-        assert not Record.objects.filter(record_id=record_id).exists()
-
 
 @pytest.mark.django_db(transaction=True)
 class TestMarcParsingOnConfirmPage:

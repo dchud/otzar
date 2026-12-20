@@ -1,376 +1,228 @@
 {% extends "base.html" %}
-{% load bidi %}
-{% load language_names %}
-{% load relators %}
+{% load bidi humanize %}
 
 {% block title %}{{ record.title }} — otzar{% endblock %}
 
+{% block main_class %}record-page{% endblock %}
+
 {% block content %}
-<article class="max-w-4xl">
-
-  {# Record actions (staff only) #}
-  {% if user.is_authenticated %}
-  <div class="flex gap-3 mb-4 text-sm">
-    <a href="{% url 'edit_record' record_id=record.record_id %}"
-       class="btn btn-secondary">
-      Edit
+{% if place or user.is_authenticated %}
+<nav aria-label="Record" class="record-bar">
+  {% if place %}
+  <a href="{{ place.back_url }}" class="record-bar-link text-link font-medium">
+    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+    {% if place.query %}<span><span class="max-sm:sr-only">{{ place.total|intcomma }} </span><span class="max-sm:hidden">result{{ place.total|pluralize }}</span><span class="sm:hidden">Results</span><span class="max-sm:sr-only"> for “{{ place.query|bdi }}”</span></span>{% else %}Catalog{% endif %}
+  </a>
+  {% if place.position %}
+  <span class="text-muted">{{ place.position|intcomma }} of {{ place.total|intcomma }}</span>
+  <span class="flex">
+    {% if place.previous_url %}
+    <a href="{{ place.previous_url }}" rel="prev" class="record-bar-link record-bar-step" aria-label="Previous record">
+      <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
     </a>
-    {% if user.is_staff %}
-    <a href="/admin/catalog/record/{{ record.pk }}/change/"
-       class="btn btn-secondary">
-      Admin
-    </a>
-    <form method="post" action="{% url 'catalog:delete_record' record_id=record.record_id %}"
-          onsubmit="return confirm('Delete this record? This cannot be undone.')">
-      {% csrf_token %}
-      <button type="submit"
-              class="btn btn-danger">
-        Delete
-      </button>
-    </form>
     {% endif %}
-  </div>
+    {% if place.next_url %}
+    <a href="{{ place.next_url }}" rel="next" class="record-bar-link record-bar-step" aria-label="Next record">
+      <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+    </a>
+    {% endif %}
+  </span>
   {% endif %}
-
-  {% comment %}Title block. It takes the title's direction, and each
-  line in it its own, so a line with no letters of its own, such as a
-  volume number alone, follows the title.{% endcomment %}
-  <header class="mb-6"{{ record.title|dir_attr }}>
-    <h1 class="text-2xl font-semibold">{{ record.title }}</h1>
-    {% if record.title_romanized %}
-    <p class="text-lg text-muted mt-1"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</p>
+  {% endif %}
+  {% if user.is_authenticated %}
+  <span class="flex items-center sm:gap-2 ms-auto">
+    <a href="{% url 'edit_record' record_id=record.record_id %}{% if list_query %}?{{ list_query }}{% endif %}" class="btn btn-secondary record-bar-action">Edit</a>
+    {% if user.is_staff %}
+    <span class="relative" x-data="{ open: false }"
+          @keydown.escape.window="open = false" @click.outside="open = false">
+      <button type="button" class="btn btn-secondary record-bar-action" @click="open = !open"
+              aria-expanded="false" :aria-expanded="open.toString()" aria-controls="record-menu">
+        <span class="max-sm:sr-only">More</span>
+        <svg viewBox="0 0 24 24" class="h-4 w-4 max-sm:hidden" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        <svg viewBox="0 0 24 24" class="h-5 w-5 sm:hidden" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+      <span id="record-menu" x-show="open" x-cloak
+            class="absolute end-0 top-full z-40 mt-1 block w-48 rounded-panel border border-line bg-surface py-1 shadow-overlay">
+        <a href="{% url 'admin:catalog_record_change' record.pk %}" class="menu-item">Open in the admin</a>
+        <form method="post" action="{% url 'catalog:delete_record' record_id=record.record_id %}"
+              onsubmit="return confirm('Delete this record? This cannot be undone.')">
+          {% csrf_token %}
+          <button type="submit" class="menu-item text-danger">Delete record</button>
+        </form>
+      </span>
+    </span>
     {% endif %}
-    {% if record.subtitle %}
-    <p class="text-lg text-muted mt-1"{{ record.subtitle|dir_attr }}>{{ record.subtitle }}</p>
-    {% endif %}
-    {% comment %}The part of a multi-part title, which is what tells one
-    volume of a set from the next. ISBD punctuation is supplied here
-    because the stored values have their transcribed punctuation
-    stripped, the same as every other field on the record. The number
-    and the title are two values, each isolated, on a line in the part
-    title's direction: a Hebrew reader meets the number first.{% endcomment %}
-    {% if record.volume_part_number or record.volume_part_title %}
-    <p class="text-lg font-medium text-ink mt-1"{{ record.volume_part_title|dir_attr }}>{{ record.volume_part_number|bdi }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi }}</p>
-    {% endif %}
-    {% if record.statement_of_responsibility %}
-    <p class="text-base italic text-muted mt-2"{{ record.statement_of_responsibility|dir_attr }}>{{ record.statement_of_responsibility }}</p>
-    {% endif %}
-  </header>
+  </span>
+  {% endif %}
+</nav>
+{% endif %}
 
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-
-    {% comment %}Main metadata. Each value is isolated where it stands
-    and keeps the column's alignment; related works, which wrap like
-    search results, take their own title's direction.{% endcomment %}
-    <div class="md:col-span-2 space-y-4">
-
-      {# Authors #}
-      {% if record.contributions.all %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Author{{ record.contributions.all|length|pluralize }}</h2>
-        <ul class="mt-1 space-y-1">
-          {% for contribution in record.contributions.all %}
-          <li>
-            <a href="/browse/authors/{{ contribution.author.pk }}/" class="text-link hover:underline">{{ contribution.author.name|bdi }}</a>
-            {% if contribution.author.name_romanized %}
-            <span class="text-muted">/ {{ contribution.author.name_romanized|bdi }}</span>
-            {% endif %}
-            {% if contribution.roles %}<span class="text-muted">· {{ contribution.roles|role_names|bdi }}</span>{% endif %}
-          </li>
-          {% endfor %}
-        </ul>
+<div class="record-columns">
+  {% comment %}
+    The edition, set out as on a catalog card. The title block stands on
+    the side its title starts from, and each line in it reads in its own
+    direction. Under it nothing carries a visible label that its place
+    and form already give; each part is named for a screen reader.
+  {% endcomment %}
+  <article class="record-card" aria-labelledby="record-title">
+    <header class="flex items-start justify-between gap-4 text-left rtl:text-right"{{ record.title|dir_attr }}>
+      <div class="min-w-0">
+        <h1 id="record-title" class="text-xl md:text-2xl font-semibold">{{ record.title }}</h1>
+        {% if record.subtitle %}
+        <p class="text-lg"{{ record.subtitle|dir_attr }}>{{ record.subtitle }}</p>
+        {% endif %}
+        {% comment %}The part of a multi-part title: its number and its
+        title are two values, each isolated, on a line in the part
+        title's direction, so a Hebrew reader meets the number
+        first.{% endcomment %}
+        {% if record.volume_part_number or record.volume_part_title %}
+        <p class="text-lg font-medium"{{ record.volume_part_title|dir_attr }}>{{ record.volume_part_number|bdi }}{% if record.volume_part_number and record.volume_part_title %} : {% endif %}{{ record.volume_part_title|bdi }}</p>
+        {% endif %}
+        {% if record.title_romanized and record.title_romanized != record.title %}
+        <p class="text-muted"{{ record.title_romanized|dir_attr }}>{{ record.title_romanized }}</p>
+        {% endif %}
+        {% if record.statement_of_responsibility %}
+        <p class="mt-1"{{ record.statement_of_responsibility|dir_attr }}>{{ record.statement_of_responsibility }}</p>
+        {% endif %}
       </div>
+      {% if record.cover %}
+      <img src="{{ record.cover.image.url }}" alt="Cover of {{ record.title }}"
+           class="w-16 md:w-24 shrink-0 rounded-control border border-line">
+      {% endif %}
+    </header>
+
+    {% include "catalog/_shelf.html" with shelved=record shelf_class="lg:hidden" %}
+
+    <dl class="record-description">
+      {% if people %}
+      <dt class="sr-only">People</dt>
+      <dd>
+        {% for group in people %}{% if not forloop.first %}; {% endif %}{% for author in group.authors %}{% if not forloop.first %}; {% endif %}<a href="{% url 'author-detail-no-slug' pk=author.pk %}" class="text-link hover:underline">{{ author.name|bdi }}</a>{% if author.name_romanized and author.name_romanized != author.name %} <span class="text-muted">/ {{ author.name_romanized|bdi }}</span>{% endif %}{% endfor %}{% if group.role %} <span class="text-muted">({{ group.role|bdi }})</span>{% endif %}{% endfor %}
+      </dd>
       {% endif %}
 
-      {# Publication info #}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Publication</h2>
-        <div class="mt-1 space-y-1">
-          {% if record.publication_statement %}
-          <p>{{ record.publication_statement|bdi }}</p>
-          {% endif %}
-          {% if record.publishers.all %}
-          {% for publisher in record.publishers.all %}
-          <p>{{ publisher.name|bdi }}{% if publisher.place %} <span class="text-muted">({{ publisher.place|bdi }})</span>{% endif %}</p>
-          {% endfor %}
-          {% endif %}
-          {% if record.place_of_publication %}
-          <p class="text-muted">{{ record.place_of_publication|bdi }}</p>
-          {% endif %}
-          {% if record.get_date_display %}
-          <p>{{ record.get_date_display|bdi }}</p>
-          {% endif %}
-        </div>
-      </div>
+      {% if description or record.publication_statement %}
+      <dt class="sr-only">Published</dt>
+      <dd>
+        {% if record.publication_statement %}<span class="block">{{ record.publication_statement|bdi }}</span>{% endif %}
+        {% for kind, part in description %}
+        {% if not forloop.first %}<span class="text-muted">—</span>{% endif %}
+        {% if kind == "imprint" %}<span{% if record.publication_statement %} class="text-muted"{% endif %}>{{ part.place|bdi }}{% for publisher in part.publishers %}{% if part.place or not forloop.first %} : {% endif %}{{ publisher|bdi }}{% endfor %}{% if part.date %}{% if part.place or part.publishers %}, {% endif %}{{ part.date|bdi }}{% endif %}{% if part.year %} [{{ part.year }}]{% endif %}.</span>
+        {% elif kind == "series" %}(<a href="{% url 'series_manage' series_id=part.series.pk %}" class="text-link hover:underline">{{ part.series.title|bdi }}</a>{% if part.series.title_romanized and part.series.title_romanized != part.series.title %} <span class="text-muted">/ {{ part.series.title_romanized|bdi }}</span>{% endif %}{% if part.volume %} ; {{ part.volume|bdi }}{% endif %})
+        {% else %}{{ part|bdi }}.
+        {% endif %}
+        {% endfor %}
+      </dd>
+      {% endif %}
 
-      {% comment %}What the catalog says of the edition. Each holds one
-      statement to a line, and a line takes its own direction.{% endcomment %}
-      {% if record.edition %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Edition</h2>
-        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.edition }}</p>
-      </div>
-      {% endif %}
-      {% if record.physical_description %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Physical description</h2>
-        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.physical_description }}</p>
-      </div>
-      {% endif %}
+      {% for set in sets %}
+      <dt class="sr-only">Volumes of {{ set.series.title }}</dt>
+      <dd class="flex flex-wrap items-center gap-1.5">
+        <span class="text-sm text-muted">Volumes</span>
+        {% for volume in set.volumes %}
+        {% if volume.record_id == record.pk %}
+        <span class="volume" aria-current="true">{{ volume.volume_number|default:"–"|bdi }}</span>
+        {% elif volume.record %}
+        <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="volume">{{ volume.volume_number|default:"–"|bdi }}</a>
+        {% else %}
+        <span class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|default:"–"|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
+        {% endif %}
+        {% endfor %}
+        {% if set.has_gaps %}<span class="text-xs text-muted" aria-hidden="true">dashed: not held</span>{% endif %}
+      </dd>
+      {% endfor %}
+
       {% if record.summary %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Summary</h2>
-        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.summary }}</p>
-      </div>
+      <dt class="sr-only">Summary</dt>
+      <dd>{% include "catalog/_long_text.html" with text=record.summary show_all="Show the whole summary" long=long_summary %}</dd>
       {% endif %}
       {% if record.catalog_notes %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Catalog notes</h2>
-        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.catalog_notes }}</p>
-      </div>
+      <dt class="sr-only">Notes</dt>
+      <dd class="text-sm">{% include "catalog/_long_text.html" with text=record.catalog_notes show_all="Show all the notes" long=long_notes %}</dd>
       {% endif %}
 
-      {# Language #}
-      {% if record.language %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Language</h2>
-        <p class="mt-1">{{ record.language|language_name }}</p>
-      </div>
-      {% endif %}
-
-      {# Subjects #}
       {% if record.subjects.all %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Subject{{ record.subjects.count|pluralize }}</h2>
-        <ul class="mt-1 space-y-1">
-          {% for subject in record.subjects.all %}
-          <li>
-            <a href="/browse/subjects/{{ subject.pk }}/" class="text-link hover:underline">{{ subject.heading|bdi }}</a>
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
+      <dt class="sr-only">Subjects</dt>
+      <dd class="record-subjects">
+        {% for subject in record.subjects.all %}<span class="text-muted">{{ forloop.counter }}.&nbsp;</span><a href="{% url 'subject-detail-no-slug' pk=subject.pk %}" class="text-link hover:underline">{{ subject.heading|bdi }}</a> {% endfor %}
+      </dd>
       {% endif %}
 
-      {# Locations #}
-      {% if record.locations.all %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Location{{ record.locations.count|pluralize }}</h2>
-        <ul class="mt-1 space-y-1">
-          {% for location in record.locations.all %}
-          <li>{{ location.label|bdi }}</li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-
-      {# Issued in a publisher's series: a publication fact, not a set #}
-      {% if publisher_series %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Published in</h2>
-        <ul class="mt-1 space-y-1">
-          {% for s in publisher_series %}
-          <li>
-            <a href="{% url 'series_manage' series_id=s.pk %}" class="text-link hover:underline">{{ s.title|bdi }}</a>
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-
-      {# Series membership #}
-      {% if sibling_volumes %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Series</h2>
-        {% for sv_info in sibling_volumes %}
-        <div class="mt-2">
-          <p class="font-medium">
-            <a href="{% url 'series_manage' series_id=sv_info.series.pk %}" class="text-link hover:underline">{{ sv_info.series.title|bdi }}</a>
-            <span class="text-muted">— vol. {{ sv_info.current_volume|bdi }}</span>
-          </p>
-          <div class="mt-1 flex flex-wrap gap-1">
-            {% for vol in sv_info.volumes %}
-            <span class="badge
-              {% if vol.volume_number == sv_info.current_volume %}
-                bg-accent text-on-accent
-              {% elif not vol.held %}
-                border border-dashed border-warning-line bg-transparent text-warning
-              {% elif not vol.record %}
-                text-muted
-              {% endif %}">
-              {% if vol.record and vol.volume_number != sv_info.current_volume %}
-              <a href="/catalog/{{ vol.record.record_id }}/{{ vol.record.slug }}/" class="hover:underline">{{ vol.volume_number|bdi }}</a>
-              {% else %}
-              {{ vol.volume_number|bdi }}
-              {% endif %}
-            </span>
-            {% endfor %}
-          </div>
-        </div>
+      {% if identifiers %}
+      <dt class="sr-only">Numbers</dt>
+      <dd class="record-numbers">
+        {% for numbers in identifiers %}
+        <span{% if numbers.folded %} x-data="{ open: false }"{% endif %}><span class="text-muted">{{ numbers.label }}</span>
+          {% include "catalog/_numbers.html" with values=numbers.shown %}{% if numbers.folded %}<span class="folded-rest" :class="{ 'folded-rest': !open }">, {% include "catalog/_numbers.html" with values=numbers.folded %}</span>
+          <button type="button" class="text-link hover:underline" @click="open = !open"
+                  aria-expanded="false" :aria-expanded="open.toString()" x-cloak><span x-text="open ? 'Show fewer' : 'See {{ numbers.folded|length }} more'"></span><span class="sr-only"> {{ numbers.label }}</span></button>{% endif %}</span>
         {% endfor %}
-      </div>
+      </dd>
       {% endif %}
+    </dl>
 
-      {# External identifiers #}
-      {% if record.external_identifiers.all %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Identifiers</h2>
-        <dl class="mt-1 space-y-1">
-          {% for eid in record.external_identifiers.all %}
-          <div class="flex gap-2">
-            <dt class="font-medium text-muted w-16">{{ eid.identifier_type }}</dt>
-            <dd>
-              {% if eid.identifier_type == "VIAF" %}
-              <a href="https://viaf.org/viaf/{{ eid.value }}" class="text-link hover:underline" rel="noopener" target="_blank" aria-label="VIAF identifier {{ eid.value }} (opens in new tab)">{{ eid.value }}</a>
-              {% elif eid.identifier_type == "LCCN" %}
-              <a href="https://lccn.loc.gov/{{ eid.value }}" class="text-link hover:underline" rel="noopener" target="_blank" aria-label="LCCN identifier {{ eid.value }} (opens in new tab)">{{ eid.value }}</a>
-              {% else %}
-              {{ eid.value }}
-              {% endif %}
-            </dd>
-          </div>
-          {% endfor %}
-        </dl>
+    {% if marc_fields %}
+    <details class="record-source">
+      <summary>
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+        <span>{% if record.source_catalog %}Record from the {{ record.get_source_catalog_display }}{% else %}Source record{% endif %} <span class="text-muted">· MARC, {{ marc_fields|length }} field{{ marc_fields|length|pluralize }}</span></span>
+      </summary>
+      <div class="overflow-x-auto">
+        <table class="font-mono text-sm w-full" aria-label="MARC record fields">
+          <tbody>
+            {% for field in marc_fields %}
+            <tr class="border-b border-line align-top">
+              <td class="pe-2 text-muted whitespace-nowrap py-1">{{ field.tag }}</td>
+              <td class="pe-1 text-muted whitespace-pre py-1">{{ field.indicators }}</td>
+              <td class="py-1">
+                {% for subfield in field.subfields %}
+                {% if subfield.code %}<span class="text-muted">${{ subfield.code }}</span> {% endif %}{{ subfield.value|bdi }}
+                {% endfor %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
-      {% endif %}
+    </details>
+    {% elif record.source_catalog %}
+    <p class="text-sm">Record from the {{ record.get_source_catalog_display }}</p>
+    {% endif %}
+  </article>
 
-      {% comment %}Notes and the provenance texts run to several lines,
-      which may differ in script: dir="auto" with the stylesheet's
-      unicode-bidi: plaintext gives each line its own direction.{% endcomment %}
-      {% if record.notes %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Notes</h2>
-        <p class="mt-1 whitespace-pre-line" dir="auto">{{ record.notes }}</p>
-      </div>
-      {% endif %}
+  <aside class="record-copy" aria-labelledby="copy-heading">
+    <h2 id="copy-heading" class="text-base font-semibold">This copy</h2>
+    {% include "catalog/_shelf.html" with shelved=record shelf_class="max-lg:hidden" %}
+    {% for image in record.title_page_images.all %}
+    <figure>
+      <img src="{{ image.image.url }}" alt="Title page of {{ record.title }}" loading="lazy"
+           class="w-full rounded-control border border-line">
+      <figcaption class="mt-1 text-sm text-muted">Title page · <a href="{{ image.image.url }}" class="text-link hover:underline">Open full size</a></figcaption>
+    </figure>
+    {% endfor %}
+    {% if record.notes %}
+    <p class="whitespace-pre-line" dir="auto">{{ record.notes }}</p>
+    {% endif %}
+    {% if record.provenance or record.bookplate_text or record.dedication_text or record.stamp_text %}
+    <h3 class="sr-only">Provenance</h3>
+    <dl class="record-marks">
+      {% if record.provenance %}<dt>Ownership</dt><dd dir="auto">{{ record.provenance }}</dd>{% endif %}
+      {% if record.bookplate_text %}<dt>Bookplate</dt><dd dir="auto">{{ record.bookplate_text }}</dd>{% endif %}
+      {% if record.dedication_text %}<dt>Dedication</dt><dd dir="auto">{{ record.dedication_text }}</dd>{% endif %}
+      {% if record.stamp_text %}<dt>Stamp</dt><dd dir="auto">{{ record.stamp_text }}</dd>{% endif %}
+    </dl>
+    {% endif %}
+    <p class="text-muted"><span class="font-mono">{{ record.record_id }}</span> · added {{ record.created_at|date:"j M Y" }}</p>
+  </aside>
 
-      {% comment %}Provenance: the ownership history in prose, and the
-         marks this copy itself carries. One heading, because a reader
-         asking whose copy this was wants them together, and four
-         separate headings for a line of transcription each would swamp
-         the bibliographic description above. The labels keep the three
-         kinds of mark apart, which is what a printed label, a
-         handwritten inscription and an institutional stamp need.
-      {% endcomment %}
-      {% if record.provenance or record.bookplate_text or record.dedication_text or record.stamp_text %}
-      <div>
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Provenance</h2>
-        <dl class="mt-1 space-y-2">
-          {% if record.provenance %}
-          <div>
-            <dt class="font-medium text-muted">Ownership history</dt>
-            <dd class="whitespace-pre-line" dir="auto">{{ record.provenance }}</dd>
-          </div>
-          {% endif %}
-          {% if record.bookplate_text %}
-          <div>
-            <dt class="font-medium text-muted">Bookplate</dt>
-            <dd class="whitespace-pre-line" dir="auto">{{ record.bookplate_text }}</dd>
-          </div>
-          {% endif %}
-          {% if record.dedication_text %}
-          <div>
-            <dt class="font-medium text-muted">Dedication</dt>
-            <dd class="whitespace-pre-line" dir="auto">{{ record.dedication_text }}</dd>
-          </div>
-          {% endif %}
-          {% if record.stamp_text %}
-          <div>
-            <dt class="font-medium text-muted">Stamp</dt>
-            <dd class="whitespace-pre-line" dir="auto">{{ record.stamp_text }}</dd>
-          </div>
-          {% endif %}
-        </dl>
-      </div>
-      {% endif %}
-
-      {# Related: other records sharing a subject heading #}
-      {% if same_subject %}
-      <div class="border-t border-line pt-4 mt-6">
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Other works on the same subject{{ record.subjects.count|pluralize }}</h2>
-        <ul class="mt-2 space-y-1">
-          {% for rel in same_subject %}
-          <li{{ rel.title|dir_attr }}>
-            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-link hover:underline">{{ rel.title }}</a>
-            {% if rel.year_display %}
-            <span class="text-muted">({{ rel.year_display }})</span>
-            {% endif %}
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-
-      {# Related: other works by same author(s) #}
-      {% if other_by_author %}
-      <div class="border-t border-line pt-4 mt-6">
-        <h2 class="text-sm font-semibold text-muted uppercase tracking-wide">Other works by the same author{{ record.authors.count|pluralize }}</h2>
-        <ul class="mt-2 space-y-1">
-          {% for rel in other_by_author %}
-          <li{{ rel.title|dir_attr }}>
-            <a href="/catalog/{{ rel.record_id }}/{{ rel.slug }}/" class="text-link hover:underline">{{ rel.title }}</a>
-            {% if rel.year_display %}
-            <span class="text-muted">({{ rel.year_display }})</span>
-            {% endif %}
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-
-      {# MARC source #}
-      {% if marc_fields %}
-      <div class="border-t border-line pt-4 mt-6"
-           x-data="{ showMarc: false }">
-        <button @click="showMarc = !showMarc"
-                class="flex items-center gap-2 text-sm font-semibold text-muted uppercase tracking-wide hover:text-ink min-h-[44px]"
-                aria-expanded="false" x-bind:aria-expanded="showMarc.toString()">
-          <span x-text="showMarc ? '&#9660;' : '&#9654;'"></span>
-          View source MARC
-        </button>
-        <div x-show="showMarc" x-cloak class="mt-3 overflow-x-auto">
-          <table class="font-mono text-sm w-full" aria-label="MARC record fields">
-            <tbody>
-              {% for field in marc_fields %}
-              <tr class="border-b border-line align-top">
-                <td class="pr-2 text-muted whitespace-nowrap py-1">{{ field.tag }}</td>
-                <td class="pr-1 text-muted whitespace-nowrap py-1">{{ field.ind1 }}{{ field.ind2 }}</td>
-                <td class="py-1">
-                  {% for sf in field.subfields %}
-                  {% if sf.code %}<span class="text-muted">${{ sf.code }}</span> {% endif %}{{ sf.value|bdi }}{% if not forloop.last %} {% endif %}
-                  {% endfor %}
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      {% endif %}
-
+  {% if same_people or same_subjects %}
+  <section class="record-related" aria-labelledby="related-heading">
+    <h2 id="related-heading" class="text-base font-semibold">In the catalog</h2>
+    <div class="record-related-lists">
+      {% if same_people %}{% include "catalog/_related.html" with related=same_people %}{% endif %}
+      {% if same_subjects %}{% include "catalog/_related.html" with related=same_subjects %}{% endif %}
     </div>
-
-    {# Sidebar: cover image, and the scanned title page below it #}
-    <div class="md:col-span-1">
-      {% if record.cover or record.title_page_images.all %}
-      <div class="sticky top-8 space-y-4">
-        {% if record.cover %}
-        <img src="{{ record.cover.image.url }}"
-             alt="Cover of {{ record.title }}"
-             class="w-full rounded-control border border-line">
-        {% endif %}
-        {% if record.title_page_images.all %}
-        {% with image=record.title_page_images.all.0 %}
-        <img src="{{ image.image.url }}"
-             alt="Title page of {{ record.title }}"
-             class="w-full rounded-control border border-line">
-        {% endwith %}
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
-
-  </div>
-
-</article>
+  </section>
+  {% endif %}
+</div>
 {% endblock %}

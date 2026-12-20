@@ -110,7 +110,7 @@
   {% if found.rows %}
   <ol class="results" aria-labelledby="results-heading">
     {% for row in found.rows %}
-    <li>
+    <li id="{{ row.record_id }}" class="scroll-mt-32">
       <a href="{{ row.url }}" class="result"
          data-record-id="{{ row.record_id }}" data-preview-url="{{ row.preview_url }}"
          @click="show($event, $el)"

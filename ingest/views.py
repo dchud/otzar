@@ -33,6 +33,7 @@ from catalog.models import (
     Series,
     TitlePageImage,
 )
+from catalog.results import list_opened_from, record_url
 from catalog.search import ensure_fts_table, index_record
 from catalog.utils import description_text, strip_marc_punctuation
 from ingest.authority import (
@@ -456,14 +457,11 @@ def _record_form(request, record=None):
             record = form.save()
         ensure_fts_table()
         index_record(record)
-        return redirect(
-            "catalog:record_detail",
-            record_id=record.record_id,
-            slug=record.slug,
-        )
-    return render(
-        request, "ingest/manual_entry.html", {"form": form, "record": record}
-    )
+        return redirect(record_url(record, list_opened_from(request)))
+    context = {"form": form, "record": record}
+    if record is not None:
+        context["record_url"] = record_url(record, list_opened_from(request))
+    return render(request, "ingest/manual_entry.html", context)
 
 
 @login_required

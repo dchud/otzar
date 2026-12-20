@@ -1,0 +1,14 @@
+{% comment %}Text that runs to several lines, which may differ in script:
+dir="auto" with the stylesheet's unicode-bidi: plaintext gives each line
+its own direction. Takes "text", and "long" when it opens folded to its
+first lines, with a button named by "show_all" for the rest.{% endcomment %}
+{% if long %}
+<div x-data="{ open: false }">
+  <p class="whitespace-pre-line folded-text" :class="{ 'folded-text': !open }" dir="auto">{{ text }}</p>
+  <button type="button" class="text-link text-sm hover:underline min-h-[44px]"
+          @click="open = !open" aria-expanded="false" :aria-expanded="open.toString()"
+          x-text="open ? 'Show less' : '{{ show_all }}'" x-cloak></button>
+</div>
+{% else %}
+<p class="whitespace-pre-line" dir="auto">{{ text }}</p>
+{% endif %}

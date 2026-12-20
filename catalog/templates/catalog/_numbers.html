@@ -1,0 +1,1 @@
+{% for number in values %}{% if number.url %}<a href="{{ number.url }}" class="text-link hover:underline font-mono" rel="noopener" target="_blank" aria-label="{{ number.value }} {{ number.where }} (opens in new tab)">{{ number.value }}</a>{% else %}<span class="font-mono">{{ number.value }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}

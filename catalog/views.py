@@ -1,9 +1,10 @@
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Count, Prefetch
+from django.db.models import Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
-from catalog.models import Record, Series, SeriesVolume
+from catalog import record_page, results
+from catalog.models import Record, SeriesVolume
 from catalog.search import remove_from_index
 
 
@@ -15,6 +16,7 @@ def record_detail(request, record_id, slug=None):
             "subjects",
             "publishers",
             "locations",
+            "series",
             "external_identifiers",
             "title_page_images",
             Prefetch(
@@ -32,101 +34,24 @@ def record_detail(request, record_id, slug=None):
             slug=record.slug or "-",
         )
 
-    # Related: other works by the same author(s)
-    author_ids = list(record.authors.values_list("pk", flat=True))
-    other_by_author = (
-        Record.objects.filter(authors__pk__in=author_ids)
-        .exclude(pk=record.pk)
-        .distinct()[:10]
-        if author_ids
-        else Record.objects.none()
-    )
-
-    # Related: other records sharing a subject heading, most-shared
-    # first. A collection catalogued by subject makes this the more
-    # useful list to browse once the series has been exhausted.
-    subject_ids = list(record.subjects.values_list("pk", flat=True))
-    same_subject = (
-        Record.objects.filter(subjects__pk__in=subject_ids)
-        .exclude(pk=record.pk)
-        .annotate(shared_subjects=Count("subjects", distinct=True))
-        .order_by("-shared_subjects")[:10]
-        if subject_ids
-        else Record.objects.none()
-    )
-
-    # The publisher's series this record was issued in. It is a fact
-    # about how the book was published rather than membership in a set,
-    # so it names the series and stops there: no position, no siblings
-    # laid out in order, and no gaps.
-    publisher_series = record.series.filter(kind=Series.KIND_IMPRINT)
-
-    # Related: other volumes in the same set. A position under a series
-    # since refiled as a publisher's line is skipped rather than shown:
-    # the row survives so the correction can be undone, but a sequence
-    # nobody completes has no siblings worth laying out.
-    series_volumes = record.series_volumes.all()
-    sibling_volumes = []
-    for sv in series_volumes:
-        if not sv.series.is_work_set:
-            continue
-        siblings = (
-            SeriesVolume.objects.filter(series=sv.series)
-            .select_related("record")
-            .order_by("volume_number")
-        )
-        sibling_volumes.append(
-            {
-                "series": sv.series,
-                "current_volume": sv.volume_number,
-                "volumes": siblings,
-            }
-        )
-
-    # Parse MARC for tagged display
-    marc_fields = []
-    if record.source_marc and "fields" in record.source_marc:
-        for field in record.source_marc["fields"]:
-            if isinstance(field, dict):
-                for tag, content in field.items():
-                    if isinstance(content, dict):
-                        ind1 = content.get("ind1", " ")
-                        ind2 = content.get("ind2", " ")
-                        subfields = content.get("subfields", [])
-                        subfield_parts = []
-                        for sf in subfields:
-                            if isinstance(sf, dict):
-                                for code, val in sf.items():
-                                    subfield_parts.append(
-                                        {"code": code, "value": val}
-                                    )
-                        marc_fields.append(
-                            {
-                                "tag": tag,
-                                "ind1": ind1,
-                                "ind2": ind2,
-                                "subfields": subfield_parts,
-                            }
-                        )
-                    else:
-                        marc_fields.append(
-                            {
-                                "tag": tag,
-                                "ind1": " ",
-                                "ind2": " ",
-                                "subfields": [
-                                    {"code": "", "value": str(content)}
-                                ],
-                            }
-                        )
-
+    opened_from = results.list_opened_from(request)
+    sets = record_page.sets(record)
     context = {
         "record": record,
-        "other_by_author": other_by_author,
-        "same_subject": same_subject,
-        "publisher_series": publisher_series,
-        "sibling_volumes": sibling_volumes,
-        "marc_fields": marc_fields,
+        "place": (
+            results.place_in_list(record, opened_from) if opened_from else None
+        ),
+        "list_query": opened_from.record_query() if opened_from else "",
+        "search_query": opened_from.query if opened_from else "",
+        "people": record_page.people(record),
+        "description": record_page.description(record, sets),
+        "sets": sets,
+        "long_summary": record_page.is_long(record.summary),
+        "long_notes": record_page.is_long(record.catalog_notes),
+        "identifiers": record_page.identifiers(record),
+        "same_people": record_page.same_people(record),
+        "same_subjects": record_page.same_subjects(record),
+        "marc_fields": record_page.marc_fields(record),
     }
     return render(request, "catalog/record_detail.html", context)
 

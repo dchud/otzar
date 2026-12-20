@@ -130,7 +130,7 @@
       {% if record %}Save changes{% else %}Add record{% endif %}
     </button>
     {% if record %}
-    <a href="{% url 'catalog:record_detail' record_id=record.record_id slug=record.slug %}"
+    <a href="{{ record_url }}"
        class="btn btn-secondary">
       Cancel
     </a>
