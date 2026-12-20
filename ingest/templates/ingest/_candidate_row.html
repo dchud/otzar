@@ -4,7 +4,8 @@
 single Use button where the queue offers an expand toggle.
 
 Context:
-  item     {"data": the candidate dict, "json": its JSON payload}
+  item     {"data": the candidate dict, "held": the records already
+           here under one of its numbers}
   counter  1-based position within the result set
 
 The title and the statement of responsibility wrap, so each takes its
@@ -40,6 +41,7 @@ alignment.
     {{ item.data.statement_of_responsibility|truncatechars:120 }}
   </div>
   {% endif %}
+  {% include "ingest/_held.html" with held=item.held %}
 </td>
 <td class="py-2 pr-3 whitespace-nowrap">{{ item.data.date|default:"—"|bdi }}</td>
 <td class="py-2 pr-3 text-ink">

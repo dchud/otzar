@@ -13,7 +13,6 @@ _SECTIONS = {
     "isbn_scan": "add",
     "title_page_scan": "add",
     "manual_entry": "add",
-    "select_candidate": "add",
     "confirm_candidate": "add",
     "ingest": "queue",
     "review_queue": "queue",

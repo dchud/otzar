@@ -57,7 +57,9 @@ class ScanResult(models.Model):
       awaiting_ocr  Image saved, OCR not yet run (OCR scans only).
       pending       Candidates ready, awaiting record selection.
       confirmed     Record created from a selected candidate.
-      discarded     Rejected by user; image file removed on transition.
+      discarded     Rejected by user. Its image goes at once from the
+                    title page screen, and otherwise with the row, when
+                    ``cleanup_staging`` removes it.
 
     ``ocr_started_at`` is a lease, not a status. Two devices share a
     scan, and the spinner htmx puts on a button lives only in the
@@ -81,6 +83,9 @@ class ScanResult(models.Model):
         ("isbn", "ISBN/Barcode"),
         ("ocr", "Title Page OCR"),
     ]
+
+    # The statuses of a scan somebody can still add or discard.
+    OPEN = ("awaiting_ocr", "pending")
 
     scan_type = models.CharField(max_length=10, choices=SCAN_TYPE_CHOICES)
     status = models.CharField(

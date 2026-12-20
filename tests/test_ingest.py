@@ -7,8 +7,11 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
+from django.utils.html import strip_tags
 
 from catalog.models import Author, Record, TitlePageImage
+from catalog.search import ensure_fts_table, index_record
+from tests.scans import confirm_url, scan_with
 
 
 @pytest.fixture
@@ -234,14 +237,7 @@ class TestIngestModeNav:
 
 @pytest.mark.django_db
 class TestCandidateRecordCreation:
-    """Both confirm paths must build the same record from a candidate.
-
-    /ingest/confirm/ (reached from the cascade results) and the queue's
-    "Use this" each had their own copy of the record-building code, and
-    they had drifted: the queue path set neither source_marc nor
-    date_of_publication_display, so a MARC date that will not parse as
-    an integer was stored by one path and dropped by the other.
-    """
+    """A record keeps everything its candidate carries."""
 
     CANDIDATE: ClassVar[dict[str, Any]] = {
         "title": "Biblia Hebraica Stuttgartensia /",
@@ -259,91 +255,46 @@ class TestCandidateRecordCreation:
         "lccn": "75950123",
     }
 
-    def _fields(self, record):
-        return {
-            "title": record.title,
-            "title_romanized": record.title_romanized,
-            "date_of_publication": record.date_of_publication,
-            "date_display": record.date_of_publication_display,
-            "place": record.place_of_publication,
-            "language": record.language,
-            "source_catalog": record.source_catalog,
-            "source_marc": record.source_marc,
-            "authors": sorted(a.name for a in record.authors.all()),
-            "publishers": sorted(p.name for p in record.publishers.all()),
-            "subjects": sorted(s.heading for s in record.subjects.all()),
-            "identifiers": sorted(
-                (i.identifier_type, i.value)
-                for i in record.external_identifiers.all()
-            ),
-        }
-
     @patch("ingest.views.fetch_cover", return_value=None)
-    def test_queue_confirm_matches_review_page_confirm(
-        self, _cover, client_logged_in, user
+    def test_the_record_has_what_the_candidate_had(
+        self, _cover, client_logged_in
     ):
-        from ingest.models import ScanResult
-
-        # Path A: the review page at /ingest/confirm/.
-        session = client_logged_in.session
-        session["candidate"] = self.CANDIDATE
-        session.save()
-        client_logged_in.post("/ingest/confirm/")
-        via_review = Record.objects.order_by("-id").first()
-
-        # Path B: the queue's "Use this".
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            candidate_records=[self.CANDIDATE],
-            scanned_by=user,
-        )
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
-        scan.refresh_from_db()
-        via_queue = scan.created_record
-
-        assert via_queue is not None
-        assert self._fields(via_queue) == self._fields(via_review)
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_queue_confirm_keeps_an_unparseable_date(
-        self, _cover, client_logged_in, user
-    ):
-        """The case that was silently losing data.
-
-        "1994-2003" is not an int, so the queue path stored no year and
-        no display string -- the date simply vanished from the record.
-        """
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            candidate_records=[self.CANDIDATE],
-            scanned_by=user,
-        )
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
+        scan = scan_with(self.CANDIDATE)
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         record = scan.created_record
-        assert record.get_date_display(), "the date was dropped entirely"
-        assert "1994" in record.get_date_display()
+        assert record.title == "Biblia Hebraica Stuttgartensia"
+        assert record.title_romanized == "Torah, Nevi'im u-Khetuvim"
+        # Not a year, and kept as the catalog printed it.
+        assert record.get_date_display() == "1994-2003"
+        assert record.place_of_publication == "Stuttgart"
+        assert record.language == "ger"
+        assert record.source_catalog == "NLI"
+        assert record.source_marc == self.CANDIDATE["source_marc"]
+        assert {a.name for a in record.authors.all()} == {
+            "Elliger, Karl",
+            "Rudolph, Wilhelm",
+        }
+        assert [p.name for p in record.publishers.all()] == [
+            "Deutsche Bibelgesellschaft"
+        ]
+        assert [s.heading for s in record.subjects.all()] == [
+            "Bible. Old Testament -- Criticism"
+        ]
+        assert {
+            (i.identifier_type, i.value)
+            for i in record.external_identifiers.all()
+        } == {("ISBN", "9783438052285"), ("LCCN", "75950123")}
 
 
 @pytest.mark.django_db
 class TestScanClosedOnConfirm:
     """Choosing a candidate has to close the scan that produced it.
 
-    Both entry points into `_candidates.html` create or carry a
-    ScanResult, and the "Use" button routes through select_candidate ->
-    confirm_candidate, which knew nothing about it. The scan stayed
-    pending forever: title-page scans reappeared in the Incoming photos
-    pane on every poll tick, and ISBN lookups piled up in the review
-    queue, both already catalogued.
+    Left open, a title page comes back in the Incoming photos pane on
+    every poll, and an ISBN stays in the review queue, both already
+    cataloged.
     """
 
     CANDIDATE: ClassVar[dict[str, str]] = {
@@ -355,121 +306,39 @@ class TestScanClosedOnConfirm:
         "source_catalog": "NLI",
     }
 
-    def _select_and_confirm(self, client, scan_id=None, index=0):
-        import json as _json
-
-        payload = {"candidate_data": _json.dumps(self.CANDIDATE)}
-        if scan_id is not None:
-            payload["scan_id"] = str(scan_id)
-            payload["candidate_index"] = str(index)
-        client.post("/ingest/select-candidate/", payload)
-        return client.post("/ingest/confirm/")
+    def _title_page(self, **fields):
+        return scan_with(
+            self.CANDIDATE,
+            scan_type="ocr",
+            ocr_output={"title": "Mishneh Torah"},
+            **fields,
+        )
 
     @patch("ingest.views.fetch_cover", return_value=None)
-    def test_title_page_scan_is_confirmed(
+    def test_a_confirmed_title_page_leaves_the_poll_pane(
         self, _cover, client_logged_in, user
     ):
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="ocr",
-            status="pending",
-            ocr_output={"title": "Mishneh Torah"},
-            scanned_by=user,
-        )
-        self._select_and_confirm(client_logged_in, scan.pk)
-
-        scan.refresh_from_db()
-        assert scan.status == "confirmed"
-        assert scan.created_record is not None
-        assert scan.created_record.title == "Mishneh Torah"
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_confirmed_scan_leaves_the_poll_pane(
-        self, _cover, client_logged_in, user
-    ):
-        """The symptom the user actually sees."""
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="ocr",
-            status="pending",
-            ocr_output={"title": "Mishneh Torah"},
-            scanned_by=user,
-        )
+        scan = self._title_page(scanned_by=user)
         before = client_logged_in.get("/ingest/scan-title/poll/")
         assert f"title-page-card-{scan.pk}".encode() in before.content
 
-        self._select_and_confirm(client_logged_in, scan.pk)
-
-        after = client_logged_in.get("/ingest/scan-title/poll/")
-        assert f"title-page-card-{scan.pk}".encode() not in after.content
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_isbn_lookup_scan_is_confirmed(
-        self, _cover, client_logged_in, user
-    ):
-        """isbn_lookup_view creates a ScanResult too, and it was piling
-        up in the review queue the same way."""
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            isbn="9780899060269",
-            candidate_records=[self.CANDIDATE],
-            scanned_by=user,
-        )
-        self._select_and_confirm(client_logged_in, scan.pk)
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         assert scan.status == "confirmed"
-        assert scan.created_record is not None
-        assert scan.selected_candidate_index == 0
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_confirm_without_a_scan_still_works(
-        self, _cover, client_logged_in
-    ):
-        """Not every candidate comes from a scan."""
-        response = self._select_and_confirm(client_logged_in)
-        assert response.status_code == 302
-        assert Record.objects.filter(title="Mishneh Torah").exists()
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_a_discarded_scan_is_not_resurrected(
-        self, _cover, client_logged_in, user
-    ):
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="ocr", status="discarded", scanned_by=user
-        )
-        self._select_and_confirm(client_logged_in, scan.pk)
-
-        scan.refresh_from_db()
-        assert scan.status == "discarded"
+        assert scan.created_record.title == "Mishneh Torah"
+        after = client_logged_in.get("/ingest/scan-title/poll/")
+        assert f"title-page-card-{scan.pk}".encode() not in after.content
 
     @patch("ingest.views.fetch_cover", return_value=None)
     def test_another_users_scan_is_confirmed_too(
         self, _cover, client_logged_in, django_user_model
     ):
-        """Confirming from the queue closes the scan even when the
-        confirming cataloger is not the one who made it -- otherwise it
-        stays pending forever and a second cataloger could confirm it
-        again."""
-        from ingest.models import ScanResult
-
         other = django_user_model.objects.create_user(
             username="someone-else", password="testpass123"
         )
-        scan = ScanResult.objects.create(
-            scan_type="ocr",
-            status="pending",
-            ocr_output={"title": "Mishneh Torah"},
-            scanned_by=other,
-        )
-        self._select_and_confirm(client_logged_in, scan.pk)
+        scan = self._title_page(scanned_by=other)
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         assert scan.status == "confirmed"
@@ -477,18 +346,280 @@ class TestScanClosedOnConfirm:
 
 
 @pytest.mark.django_db
+class TestConfirmingOnce:
+    """A scan becomes one record, whole, or stays as it was."""
+
+    CANDIDATE: ClassVar[dict[str, Any]] = {
+        "title": "Essays",
+        "author": "Cohen, David",
+        "subjects": ["Jews"],
+        "isbns": [{"value": "9780827609426"}],
+        "source_catalog": "LC",
+    }
+
+    @pytest.fixture(autouse=True)
+    def no_cover(self):
+        with patch("ingest.views.fetch_cover", return_value=None):
+            yield
+
+    @pytest.mark.parametrize("posted", [{}, {"from": "queue"}])
+    def test_a_second_press_goes_where_the_first_one_went(
+        self, client_logged_in, posted
+    ):
+        url = confirm_url(scan_with(self.CANDIDATE))
+        first = client_logged_in.post(url, posted)
+        second = client_logged_in.post(url, posted)
+        assert Record.objects.count() == 1
+        assert (second.status_code, second.url) == (302, first.url)
+
+    def test_a_press_that_arrives_while_the_first_is_saving(
+        self, client_logged_in
+    ):
+        """Both have read the scan as open; only one can claim it."""
+        from ingest.models import ScanResult
+        from ingest.views import _create_record_from_candidate
+
+        scan = scan_with(self.CANDIDATE)
+        ensure_fts_table()
+        record = _create_record_from_candidate(self.CANDIDATE, None)
+
+        def somebody_else_finishes():
+            ScanResult.objects.filter(pk=scan.pk).update(
+                status="confirmed", created_record=record
+            )
+
+        with patch(
+            "ingest.views.ensure_fts_table",
+            side_effect=somebody_else_finishes,
+        ):
+            response = client_logged_in.post(confirm_url(scan))
+        assert response.url.startswith(f"/catalog/{record.record_id}/")
+        assert Record.objects.count() == 1
+
+    def test_a_discarded_scan_is_not_added(self, client_logged_in):
+        scan = scan_with(self.CANDIDATE, status="discarded")
+        response = client_logged_in.post(confirm_url(scan))
+        assert response.status_code == 409
+        assert "has been discarded" in response.content.decode()
+        assert not Record.objects.exists()
+        scan.refresh_from_db()
+        assert scan.status == "discarded"
+
+    def test_a_candidate_no_longer_on_the_scan_is_not_replaced_by_another(
+        self, client_logged_in
+    ):
+        other = {**self.CANDIDATE, "title": "Other essays"}
+        scan = scan_with(self.CANDIDATE, other)
+        url = confirm_url(scan, 1)
+        scan.candidate_records = [self.CANDIDATE]
+        scan.save()
+        for response in (
+            client_logged_in.get(url),
+            client_logged_in.post(url),
+        ):
+            assert response.status_code == 409
+            assert "searched again" in response.content.decode()
+        assert not Record.objects.exists()
+
+    def test_the_candidate_is_found_wherever_the_list_puts_it(
+        self, client_logged_in
+    ):
+        other = {**self.CANDIDATE, "title": "Other essays"}
+        scan = scan_with(self.CANDIDATE, other)
+        url = confirm_url(scan, 0)
+        scan.candidate_records = [other, self.CANDIDATE]
+        scan.save()
+        client_logged_in.post(url)
+        scan.refresh_from_db()
+        assert scan.created_record.title == "Essays"
+        assert scan.selected_candidate_index == 1
+
+    def test_a_failure_partway_leaves_nothing_behind(self, client_logged_in):
+        client_logged_in.raise_request_exception = False
+        scan = scan_with(self.CANDIDATE)
+        with patch(
+            "ingest.views.index_record", side_effect=RuntimeError("disk full")
+        ):
+            response = client_logged_in.post(confirm_url(scan))
+        assert response.status_code == 500
+        assert not Record.objects.exists()
+        assert not Author.objects.exists()
+        scan.refresh_from_db()
+        assert scan.status == "pending"
+
+        client_logged_in.post(confirm_url(scan))
+        assert Record.objects.count() == 1
+
+    def test_a_cover_that_cannot_be_fetched_does_not_undo_the_record(
+        self, client_logged_in
+    ):
+        scan = scan_with(self.CANDIDATE)
+        with patch(
+            "ingest.views.fetch_cover", side_effect=RuntimeError("refused")
+        ):
+            response = client_logged_in.post(confirm_url(scan))
+        assert response.status_code == 302
+        scan.refresh_from_db()
+        assert scan.created_record == Record.objects.get()
+
+    def test_a_title_in_no_letters_still_has_a_page_to_go_to(
+        self, client_logged_in
+    ):
+        scan = scan_with({"title": "???", "source_catalog": "LC"})
+        response = client_logged_in.post(confirm_url(scan))
+        assert client_logged_in.get(response.url).status_code == 200
+
+
+@pytest.mark.django_db
+class TestAlreadyInTheCatalog:
+    """A candidate says when the catalog already has the book."""
+
+    HELD = "Already in the catalog"
+
+    @staticmethod
+    def marc(number):
+        return {"leader": "", "fields": [{"001": number}]}
+
+    def held(self, number_type, value):
+        record = Record.objects.create(title="The copy we have")
+        record.external_identifiers.create(
+            identifier_type=number_type, value=value
+        )
+        return record
+
+    @pytest.mark.parametrize(
+        "number_type,value,candidate",
+        [
+            ("ISBN", "9780827609426", {"isbn": "9780827609426"}),
+            ("ISBN", "0827609426", {"isbns": [{"value": "9780827609426"}]}),
+            ("ISBN", "9780827609426", {"isbns": [{"value": "0827609426"}]}),
+            ("LCCN", "75950123", {"lccn": " 75950123 "}),
+            ("OCLC", "12345", {"oclc": "12345"}),
+        ],
+    )
+    def test_by_any_of_its_numbers(
+        self, client_logged_in, number_type, value, candidate
+    ):
+        record = self.held(number_type, value)
+        scan_with({"title": "Book", "source_catalog": "LC", **candidate})
+        html = client_logged_in.get("/ingest/queue/").content.decode()
+        assert self.HELD in html
+        assert f"/catalog/{record.record_id}/" in html
+
+    @pytest.mark.parametrize("catalog", ["NLI", "DNB"])
+    @patch("ingest.views.fetch_cover", return_value=None)
+    def test_by_the_number_its_own_catalog_gives_it(
+        self, _cover, client_logged_in, catalog
+    ):
+        """Books older than ISBNs often have no other."""
+        candidate = {
+            "title": "Sefer",
+            "source_catalog": catalog,
+            "source_marc": self.marc("990026819350205171"),
+        }
+        first, second = scan_with(candidate), scan_with(candidate)
+        client_logged_in.post(confirm_url(first))
+        assert self.HELD in (
+            client_logged_in.get(confirm_url(second)).content.decode()
+        )
+
+        client_logged_in.post(confirm_url(second))
+        assert Record.objects.count() == 2
+
+    def test_one_catalogs_number_means_nothing_in_another(
+        self, client_logged_in
+    ):
+        self.held("NLI", "123")
+        scan_with(
+            {
+                "title": "Buch",
+                "source_catalog": "DNB",
+                "source_marc": self.marc("123"),
+                "oclc": "123",
+            }
+        )
+        html = client_logged_in.get("/ingest/queue/").content.decode()
+        assert self.HELD not in html
+
+    @pytest.mark.parametrize("phone", [True, False])
+    @patch("ingest.views.isbn_lookup", return_value={})
+    def test_a_scan_that_found_nothing_elsewhere_still_says_so(
+        self, _lookup, client_logged_in, phone
+    ):
+        self.held("ISBN", "0827609426")
+        session = client_logged_in.session
+        session["phone_scanner"] = phone
+        session.save()
+        response = client_logged_in.post(
+            "/ingest/isbn-lookup/", {"isbn": "978-0-8276-0942-6"}
+        )
+        assert "The copy we have" in response.content.decode()
+
+    def test_the_shelf_is_shown_with_it(self, client_logged_in):
+        from catalog.models import Location
+
+        record = self.held("ISBN", "9780827609426")
+        record.locations.add(Location.objects.create(label="Study 2"))
+        scan_with({"title": "Book", "isbn": "9780827609426"})
+        html = client_logged_in.get("/ingest/queue/").content.decode()
+        assert "The copy we have on Study 2" in strip_tags(html)
+
+
+@pytest.mark.django_db
+class TestScanLists:
+    def test_the_barcode_page_lists_barcodes_only(
+        self, client_logged_in, user
+    ):
+        scan_with({"title": "From a barcode"}, isbn="1", scanned_by=user)
+        scan_with(
+            {"title": "From a title page"}, scan_type="ocr", scanned_by=user
+        )
+        html = client_logged_in.get("/ingest/scan/poll/").content.decode()
+        assert "From a barcode" in html
+        assert "From a title page" not in html
+
+    @patch("ingest.views.search_lc")
+    @patch("ingest.views.search_nli")
+    def test_a_corrected_reading_is_kept(
+        self, mock_nli, mock_lc, client_logged_in
+    ):
+        from sources.cascade import CascadeResult
+
+        mock_nli.return_value = mock_lc.return_value = CascadeResult()
+        scan = scan_with(scan_type="ocr", ocr_output={"title": "Sefor"})
+        client_logged_in.post(
+            "/ingest/upload-title/",
+            {"action": "search", "scan_id": scan.pk, "title": "Sefer"},
+        )
+        scan.refresh_from_db()
+        assert scan.ocr_output["title"] == "Sefer"
+        again = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/edit/")
+        assert 'value="Sefer"' in again.content.decode()
+
+    @patch("ingest.views.search_nli")
+    def test_a_photo_already_dealt_with_is_not_searched_again(
+        self, mock_nli, client_logged_in
+    ):
+        scan = scan_with(
+            {"title": "Kept"}, scan_type="ocr", status="confirmed"
+        )
+        response = client_logged_in.post(
+            "/ingest/upload-title/",
+            {"action": "search", "scan_id": scan.pk, "title": "Sefer"},
+        )
+        assert response.status_code == 409
+        mock_nli.assert_not_called()
+        scan.refresh_from_db()
+        assert scan.candidate_records == [{"title": "Kept"}]
+
+
+@pytest.mark.django_db
 class TestCandidatePayloadStaysOnTheServer:
     """The candidate a search finds must not round-trip through the
     browser to be selected.
 
-    isbn_lookup_view and the title-page cascade search both always
-    have a ScanResult behind the search by the time candidates render,
-    so the "Use" button only needs to name a row by (scan_id,
-    candidate_index); select_candidate reads the candidate back off
-    the scan. Adding source_marc to a parsed record made the old
-    embedded-JSON form roughly ninefold heavier, so this is what keeps
-    a page of results from growing with every field the parser learns
-    to extract.
+    It is on the scan already, and a page of results that carried each
+    one's MARC would grow with every field the parser learns to read.
     """
 
     CANDIDATE: ClassVar[dict[str, Any]] = {
@@ -513,10 +644,8 @@ class TestCandidatePayloadStaysOnTheServer:
         )
 
         html = response.content.decode()
-        assert 'name="candidate_data"' not in html
         assert "00000nam a2200000 a 4500" not in html
-        assert 'name="scan_id"' in html
-        assert 'name="candidate_index" value="0"' in html
+        assert "/ingest/confirm/" in html
 
     @patch("ingest.views.search_lc")
     @patch("ingest.views.search_nli")
@@ -545,17 +674,14 @@ class TestCandidatePayloadStaysOnTheServer:
         )
 
         html = response.content.decode()
-        assert 'name="candidate_data"' not in html
         assert "00000nam a2200000 a 4500" not in html
-        assert f'name="scan_id" value="{scan.pk}"' in html
+        assert f"/ingest/confirm/{scan.pk}/" in html
 
     @patch("ingest.views.fetch_cover", return_value=None)
     @patch("ingest.views.isbn_lookup")
-    def test_confirming_by_index_alone_still_carries_every_field(
+    def test_the_record_has_the_marc_the_page_left_out(
         self, mock_lookup, _cover, client_logged_in
     ):
-        """Nothing the parser found is lost by not shipping it -- it
-        was already on the server, on the scan."""
         from ingest.models import ScanResult
 
         mock_lookup.return_value = {
@@ -567,11 +693,7 @@ class TestCandidatePayloadStaysOnTheServer:
         )
         scan = ScanResult.objects.get()
 
-        client_logged_in.post(
-            "/ingest/select-candidate/",
-            {"scan_id": str(scan.pk), "candidate_index": "0"},
-        )
-        client_logged_in.post("/ingest/confirm/")
+        client_logged_in.post(confirm_url(scan))
 
         record = Record.objects.get(title="Biblia Hebraica Stuttgartensia")
         assert record.source_marc == {"leader": "00000nam a2200000 a 4500"}
@@ -612,25 +734,15 @@ class TestTitlePageImagePromotion:
         scan.image.save("photo.jpg", io.BytesIO(b"fake jpeg data"))
         return scan
 
-    def _select_and_confirm(self, client, scan_id=None, index=0):
-        import json as _json
-
-        payload = {"candidate_data": _json.dumps(self.CANDIDATE)}
-        if scan_id is not None:
-            payload["scan_id"] = str(scan_id)
-            payload["candidate_index"] = str(index)
-        client.post("/ingest/select-candidate/", payload)
-        return client.post("/ingest/confirm/")
-
     @patch("ingest.views.fetch_cover", return_value=None)
-    def test_review_page_confirm_promotes_the_image(
+    def test_confirm_promotes_the_image(
         self, _cover, client_logged_in, user, tmp_path, settings
     ):
         settings.MEDIA_ROOT = str(tmp_path)
         scan = self._staged_ocr_scan(user)
         staged_path = scan.image.path
 
-        self._select_and_confirm(client_logged_in, scan.pk)
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         record = scan.created_record
@@ -643,27 +755,6 @@ class TestTitlePageImagePromotion:
         assert title_page_image.image.name.startswith("title-pages/")
 
         # The staged copy is gone and the field is cleared.
-        assert not scan.image
-        assert not os.path.exists(staged_path)
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_queue_confirm_promotes_the_image(
-        self, _cover, client_logged_in, user, tmp_path, settings
-    ):
-        settings.MEDIA_ROOT = str(tmp_path)
-        scan = self._staged_ocr_scan(user)
-        staged_path = scan.image.path
-
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
-
-        scan.refresh_from_db()
-        record = scan.created_record
-        assert record is not None
-
-        title_page_image = TitlePageImage.objects.get(record=record)
-        assert title_page_image.staged is False
         assert not scan.image
         assert not os.path.exists(staged_path)
 
@@ -684,9 +775,7 @@ class TestTitlePageImagePromotion:
         )
         scan.image.save("barcode.jpg", io.BytesIO(b"fake jpeg data"))
 
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         assert TitlePageImage.objects.count() == 0
@@ -696,9 +785,8 @@ class TestTitlePageImagePromotion:
     def test_no_image_means_no_title_page_row(
         self, _cover, client_logged_in, user
     ):
-        """A scan with nothing staged (or none behind the candidate at
-        all) must not error and must not create an empty row."""
-        response = self._select_and_confirm(client_logged_in, scan_id=None)
+        scan = scan_with(self.CANDIDATE, scan_type="ocr")
+        response = client_logged_in.post(confirm_url(scan))
         assert response.status_code == 302
         assert TitlePageImage.objects.count() == 0
 
@@ -718,7 +806,7 @@ class TestTitlePageImagePromotion:
         with patch(
             "ingest.views.ContentFile", side_effect=OSError("disk full")
         ):
-            response = self._select_and_confirm(client_logged_in, scan.pk)
+            response = client_logged_in.post(confirm_url(scan))
 
         assert response.status_code == 302
         assert Record.objects.filter(title="Mishneh Torah").exists()
@@ -756,10 +844,8 @@ class TestConfirmOffersExistingAuthors:
         return candidate
 
     def start_confirm(self, client, candidate):
-        session = client.session
-        session["candidate"] = candidate
-        session.save()
-        return client.get("/ingest/confirm/")
+        self.url = confirm_url(scan_with(candidate))
+        return client.get(self.url)
 
     def test_no_match_stays_silent(self, client_logged_in):
         Author.objects.create(name="Elliger, Karl")
@@ -829,7 +915,7 @@ class TestConfirmOffersExistingAuthors:
         self.start_confirm(client_logged_in, candidate)
 
         response = client_logged_in.post(
-            "/ingest/confirm/", {"author_choice": str(existing.pk)}
+            self.url, {"author_choice": str(existing.pk)}
         )
 
         assert response.status_code == 302
@@ -844,29 +930,61 @@ class TestConfirmOffersExistingAuthors:
         existing = Author.objects.create(name=self.NLI_AUTHOR)
         self.start_confirm(client_logged_in, self.candidate())
 
-        client_logged_in.post("/ingest/confirm/", {"author_choice": "new"})
+        client_logged_in.post(self.url, {"author_choice": "new"})
 
         record = Record.objects.get(title="לקוטי אמרים")
         assert record.authors.first() != existing
         assert Author.objects.count() == 2
 
     @patch("ingest.views.fetch_cover", return_value=None)
+    def test_a_new_author_can_share_a_name_with_another(
+        self, _cover, client_logged_in
+    ):
+        first = Author.objects.create(name="Cohen, David")
+        candidate = self.candidate(
+            author="Cohen, David", author_alternate=None
+        )
+        self.start_confirm(client_logged_in, candidate)
+        client_logged_in.post(self.url, {"author_choice": "new"})
+        second = Record.objects.get().authors.get()
+        assert (second.name, second != first) == ("Cohen, David", True)
+
+        # With two of them, a confirm that says nothing takes the one
+        # entered first rather than failing or adding a third.
+        added = {"name": "Cohen, David", "roles": ["trl"]}
+        for overrides in (
+            {"title": "Main"},
+            {"title": "Added", "author": None, "additional_authors": [added]},
+        ):
+            scan = scan_with({**candidate, **overrides})
+            client_logged_in.post(confirm_url(scan))
+            record = Record.objects.get(title=overrides["title"])
+            assert list(record.authors.all()) == [first]
+
+    @patch("ingest.views.fetch_cover", return_value=None)
+    def test_a_romanized_name_finds_the_authors_earlier_books(
+        self, _cover, client_logged_in
+    ):
+        author = Author.objects.create(name=self.NLI_AUTHOR)
+        earlier = Record.objects.create(title="תורה אור")
+        earlier.authors.add(author)
+        ensure_fts_table()
+        index_record(earlier)
+
+        self.start_confirm(client_logged_in, self.candidate())
+        client_logged_in.post(self.url, {"author_choice": str(author.pk)})
+
+        found = client_logged_in.get("/search/", {"q": "Shneur Zalman"})
+        assert "תורה אור" in found.content.decode()
+
+    @patch("ingest.views.fetch_cover", return_value=None)
     def test_the_queue_confirm_takes_a_single_strong_match(
         self, _cover, client_logged_in, user
     ):
         """The inline confirm has no page to ask on, so it takes the match."""
-        from ingest.models import ScanResult
-
         existing = Author.objects.create(name=self.NLI_AUTHOR)
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            candidate_records=[self.candidate()],
-            scanned_by=user,
-        )
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
+        scan = scan_with(self.candidate(), scanned_by=user)
+        client_logged_in.post(confirm_url(scan))
 
         scan.refresh_from_db()
         assert list(scan.created_record.authors.all()) == [existing]
@@ -909,14 +1027,8 @@ class TestTitleStatementSurvivesConfirm:
     }
 
     @patch("ingest.views.fetch_cover", return_value=None)
-    def test_the_review_page_confirm_keeps_all_three(
-        self, _cover, client_logged_in
-    ):
-        session = client_logged_in.session
-        session["candidate"] = self.CANDIDATE
-        session.save()
-
-        client_logged_in.post("/ingest/confirm/")
+    def test_confirm_keeps_all_three(self, _cover, client_logged_in):
+        client_logged_in.post(confirm_url(scan_with(self.CANDIDATE)))
 
         record = Record.objects.get(title__startswith="Rashi")
         assert record.volume_part_number == "Volume 2"
@@ -927,38 +1039,11 @@ class TestTitleStatementSurvivesConfirm:
         )
 
     @patch("ingest.views.fetch_cover", return_value=None)
-    def test_the_queue_confirm_keeps_all_three(
-        self, _cover, client_logged_in, user
-    ):
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            candidate_records=[self.CANDIDATE],
-            scanned_by=user,
-        )
-
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
-
-        scan.refresh_from_db()
-        record = scan.created_record
-        assert record.volume_part_number == "Volume 2"
-        assert record.volume_part_title == "Sefer Mishpatim"
-        assert record.statement_of_responsibility.endswith("Herczeg")
-
-    @patch("ingest.views.fetch_cover", return_value=None)
     def test_a_candidate_carrying_none_of_them_stores_blanks(
         self, _cover, client_logged_in
     ):
         """The fields are blank-not-null, so absence has to read as ''."""
-        session = client_logged_in.session
-        session["candidate"] = self.PLAIN_CANDIDATE
-        session.save()
-
-        client_logged_in.post("/ingest/confirm/")
+        client_logged_in.post(confirm_url(scan_with(self.PLAIN_CANDIDATE)))
 
         record = Record.objects.get(title__startswith="Halakhic")
         assert record.volume_part_number == ""
@@ -1015,10 +1100,7 @@ class TestSeriesOnConfirm:
 
     @staticmethod
     def confirm(client, candidate):
-        session = client.session
-        session["candidate"] = candidate
-        session.save()
-        client.post("/ingest/confirm/")
+        client.post(confirm_url(scan_with(candidate)))
         return Record.objects.order_by("-id").first()
 
     @patch("ingest.views.fetch_cover", return_value=None)
@@ -1179,31 +1261,6 @@ class TestSeriesOnConfirm:
         series.refresh_from_db()
         assert series.kind == Series.KIND_IMPRINT
         assert SeriesVolume.objects.count() == 0
-
-    @patch("ingest.views.fetch_cover", return_value=None)
-    def test_the_queue_confirm_places_the_record_too(
-        self, _cover, client_logged_in, user
-    ):
-        from catalog.models import Series, SeriesVolume
-        from ingest.models import ScanResult
-
-        scan = ScanResult.objects.create(
-            scan_type="isbn",
-            status="pending",
-            candidate_records=[self.work_volume("Sukkah /", "Sukkah", "v. 4")],
-            scanned_by=user,
-        )
-
-        client_logged_in.post(
-            f"/ingest/confirm/{scan.pk}/", {"candidate_index": "0"}
-        )
-
-        scan.refresh_from_db()
-        series = Series.objects.get()
-        volume = SeriesVolume.objects.get()
-        assert volume.series == series
-        assert volume.record == scan.created_record
-        assert volume.volume_number == "4"
 
 
 @pytest.mark.django_db

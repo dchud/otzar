@@ -22,6 +22,7 @@ from sources.marc import (
     parse_record,
     stored_control_field,
 )
+from tests.scans import confirm_url, scan_with
 
 
 def _f008(date_1, type_of_date="s"):
@@ -218,10 +219,9 @@ class TestImportedYear:
     def test_the_year_comes_from_date_1(
         self, _cover, cataloger, date_1, printed, year, precision
     ):
-        session = cataloger.session
-        session["candidate"] = _candidate(_f008(date_1), printed)
-        session.save()
-        cataloger.post("/ingest/confirm/")
+        cataloger.post(
+            confirm_url(scan_with(_candidate(_f008(date_1), printed)))
+        )
 
         record = Record.objects.get()
         assert record.date_of_publication == year
@@ -229,19 +229,17 @@ class TestImportedYear:
 
     @patch("ingest.views.fetch_cover", return_value=None)
     def test_the_printed_date_is_kept_as_printed(self, _cover, cataloger):
-        session = cataloger.session
-        session["candidate"] = _candidate(_f008("2015"), "776=2015.")
-        session.save()
-        cataloger.post("/ingest/confirm/")
+        cataloger.post(
+            confirm_url(scan_with(_candidate(_f008("2015"), "776=2015.")))
+        )
 
         assert Record.objects.get().date_of_publication_display == "776=2015"
 
     @patch("ingest.views.fetch_cover", return_value=None)
     def test_no_usable_date_1_gives_no_year(self, _cover, cataloger):
-        session = cataloger.session
-        session["candidate"] = _candidate(_f008("uuuu", "n"), None)
-        session.save()
-        cataloger.post("/ingest/confirm/")
+        cataloger.post(
+            confirm_url(scan_with(_candidate(_f008("uuuu", "n"), None)))
+        )
 
         record = Record.objects.get()
         assert record.date_of_publication is None

@@ -42,6 +42,7 @@ IDENTIFIERS = (
     ("LCCN", "LCCN"),
     ("OCLC", "OCLC"),
     ("NLI", "NLI"),
+    ("DNB", "DNB"),
     ("VIAF", "VIAF"),
 )
 

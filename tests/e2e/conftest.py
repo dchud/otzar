@@ -41,7 +41,7 @@ def pytest_collection_modifyitems(items):
 def no_cover_lookup():
     """Keep the confirm path from reaching Open Library.
 
-    ``confirm_scan`` calls ``fetch_cover``, which issues a live GET to
+    Adding a book calls ``fetch_cover``, which issues a live GET to
     covers.openlibrary.org. No end-to-end test exercises a live cover
     fetch, so every one of them was paying for a request to a third
     party -- and the ones that remembered to patch it were the only

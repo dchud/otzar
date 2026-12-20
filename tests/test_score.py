@@ -32,6 +32,7 @@ from sources.score import (
     score_candidate,
 )
 from tests import test_marc as marc_fixtures
+from tests.scans import scan_with
 
 
 def _parsed(sru_xml: str) -> dict:
@@ -516,9 +517,9 @@ def client_logged_in(client, db):
 
 
 def _search(client, metadata, scan_id=None):
-    payload = {"action": "search", **metadata}
-    if scan_id is not None:
-        payload["scan_id"] = str(scan_id)
+    if scan_id is None:
+        scan_id = scan_with(scan_type="ocr", ocr_output=metadata).pk
+    payload = {"action": "search", "scan_id": scan_id, **metadata}
     return client.post("/ingest/upload-title/", payload)
 
 

@@ -8,7 +8,8 @@ import re
 from dataclasses import dataclass, field
 
 from catalog.models import Author
-from catalog.utils import strip_marc_punctuation
+from catalog.search import reindex_records
+from catalog.utils import filed_under, strip_marc_punctuation
 from sources.marc import has_hebrew
 from sources.viaf import (
     CATALOG_AUTHORITY_SOURCES,
@@ -205,6 +206,10 @@ def record_author_forms(author: Author, *forms: str) -> list[str]:
         changed.append("variant_names")
     if changed:
         author.save(update_fields=changed)
+    if "name_romanized" in changed:
+        # Search finds a record by its authors' names, so the books
+        # already here under this author gain the new one too.
+        reindex_records(author.records.values_list("record_id", flat=True))
     return changed
 
 
@@ -232,8 +237,10 @@ def resolve_candidate_author(candidate: dict, choice=None) -> Author | None:
     if author is None and choice != "new":
         author = single_strong_match(find_candidate_author_matches(candidate))
 
-    if author is None:
-        author, _ = Author.objects.get_or_create(name=primary or alternate)
+    if choice == "new":
+        author = Author.objects.create(name=primary or alternate)
+    elif author is None:
+        author = filed_under(Author, name=primary or alternate)
 
     record_author_forms(author, primary, alternate)
     return author

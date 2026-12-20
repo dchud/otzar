@@ -14,6 +14,7 @@
     </div>
     <form method="post" action="{% url 'discard_scan' scan.pk %}">
       {% csrf_token %}
+      <input type="hidden" name="from" value="scan">
       <button type="submit"
               class="btn btn-danger">
         Discard all
@@ -21,8 +22,9 @@
     </form>
   </div>
 
-  {% if scan.candidate_records %}
-  {% for candidate in scan.candidate_records %}
+  {% if scan.candidates %}
+  {% for item in scan.candidates %}
+  {% with candidate=item.data %}
   <div class="border border-line rounded-panel p-5 bg-subtle">
     <div class="flex items-start justify-between gap-4">
       <div class="flex-1 min-w-0 space-y-3">
@@ -99,11 +101,13 @@
           {% if candidate.lc_classification %}<span>LC: {{ candidate.lc_classification }}</span>{% endif %}
           {% if candidate.dewey_classification %}<span>Dewey: {{ candidate.dewey_classification }}</span>{% endif %}
         </div>
+
+        {% include "ingest/_held.html" with held=item.held %}
       </div>
 
-      <form method="post" action="{% url 'confirm_scan' scan.pk %}" class="shrink-0">
+      <form method="post" action="{% url 'confirm_candidate' scan.pk item.key %}" class="shrink-0">
         {% csrf_token %}
-        <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
+        <input type="hidden" name="from" value="scan">
         <button type="submit"
                 class="btn btn-primary">
           Use this record
@@ -111,6 +115,7 @@
       </form>
     </div>
   </div>
+  {% endwith %}
   {% endfor %}
   {% else %}
   <p class="text-lg text-ink">No candidates found for this ISBN.</p>

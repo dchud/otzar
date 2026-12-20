@@ -56,8 +56,8 @@ def reach_confirm_page(page, live_server):
     page.fill('input[name="isbn"]', "9780826604118")
     page.click('button:text("Look up")')
     page.wait_for_selector("text=Likute amarim", timeout=10000)
-    page.click('button:text-is("Use")')
-    page.wait_for_url("**/ingest/confirm/", timeout=5000)
+    page.get_by_role("link", name="Use", exact=True).click()
+    page.wait_for_url("**/ingest/confirm/**", timeout=5000)
 
 
 @pytest.mark.django_db(transaction=True)

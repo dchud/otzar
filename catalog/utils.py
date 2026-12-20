@@ -125,3 +125,15 @@ def description_text(candidate: dict) -> dict[str, str]:
         "summary": lines("summary"),
         "catalog_notes": lines("catalog_notes"),
     }
+
+
+def filed_under(model, defaults=None, **heading):
+    """The *model* row with this heading, made with *defaults* if there
+    is none.
+
+    Two rows can share a heading: two people of one name, or two
+    publishers. A record that gives only the heading cannot say which is
+    meant, and goes under the one entered first.
+    """
+    found = model.objects.filter(**heading).order_by("pk").first()
+    return found or model.objects.create(**heading, **(defaults or {}))

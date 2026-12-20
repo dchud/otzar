@@ -147,9 +147,9 @@
               </div>
 
               <div class="flex flex-wrap items-center gap-3 mt-4 pt-3 border-t border-line">
-                <form method="post" action="{% url 'confirm_scan' scan.pk %}">
+                <form method="post" action="{% url 'confirm_candidate' scan.pk item.key %}">
                   {% csrf_token %}
-                  <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
+                  <input type="hidden" name="from" value="queue">
                   {% if show_old_only %}<input type="hidden" name="age" value="old">{% endif %}
                   <button type="submit"
                           class="btn btn-primary">
@@ -157,15 +157,7 @@
                   </button>
                 </form>
 
-                <form method="post" action="{% url 'select_candidate' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="scan_id" value="{{ scan.pk }}">
-                  <input type="hidden" name="candidate_index" value="{{ forloop.counter0 }}">
-                  <button type="submit"
-                          class="btn btn-secondary">
-                    See full record
-                  </button>
-                </form>
+                <a href="{% url 'confirm_candidate' scan.pk item.key %}" class="btn btn-secondary">See full record</a>
 
                 <p class="text-xs text-muted">
                   Confirm catalogs this record now. See full record opens the review page,

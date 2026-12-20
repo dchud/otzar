@@ -106,15 +106,15 @@ class TestCandidateRanking:
         expect(second.locator('[data-verdict="agreed"]')).to_have_count(0)
 
         # The list is evidence, not a decision: every row still offers
-        # its own Use button and nothing has been chosen.
-        expect(
-            page.locator('table tbody tr button:text-is("Use")')
-        ).to_have_count(2)
+        # its own Use link and nothing has been chosen.
+        expect(page.get_by_role("link", name="Use", exact=True)).to_have_count(
+            2
+        )
 
         # Using the first row confirms the record that was shown first,
         # so the stored order is the shown order.
-        first.locator('button:text-is("Use")').click()
-        page.wait_for_url("**/ingest/confirm/", timeout=5000)
+        first.get_by_role("link", name="Use", exact=True).click()
+        page.wait_for_url("**/ingest/confirm/**", timeout=5000)
         expect(page.locator("h1")).to_contain_text("Confirm record")
         expect(page.locator("text=Halakhic man")).to_be_visible()
         page.click('button:text("Add to catalog")')

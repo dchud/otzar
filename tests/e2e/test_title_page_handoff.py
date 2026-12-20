@@ -742,7 +742,7 @@ class TestTitlePageHandoff:
 
         The desktop content column shares a row with the QR sidebar. When
         the column carries a width cap, the table's rightmost column — the
-        Use buttons — is pushed outside the scroll container and can only
+        Use links — is pushed outside the scroll container and can only
         be reached by scrolling sideways.
         """
         page.set_viewport_size({"width": 1280, "height": 800})
@@ -786,11 +786,11 @@ class TestTitlePageHandoff:
             const wrap = document.querySelector('.overflow-x-auto');
             const wrapRight = wrap.getBoundingClientRect().right;
             const clipped = [...document.querySelectorAll('table tbody tr')]
-                .filter(tr => tr.querySelector('button')
+                .filter(tr => tr.querySelector('td:last-child a')
                     .getBoundingClientRect().right > wrapRight + 1).length;
             return {
                 scrollOverflow: wrap.scrollWidth - wrap.clientWidth,
-                clippedButtons: clipped,
+                clippedLinks: clipped,
                 pageOverflow: document.documentElement.scrollWidth
                     - document.documentElement.clientWidth,
             };
@@ -799,8 +799,8 @@ class TestTitlePageHandoff:
         assert overflow["scrollOverflow"] <= 0, (
             f"candidate table overflows its container by {overflow['scrollOverflow']}px"
         )
-        assert overflow["clippedButtons"] == 0, (
-            f"{overflow['clippedButtons']} Use buttons are outside the "
+        assert overflow["clippedLinks"] == 0, (
+            f"{overflow['clippedLinks']} Use links are outside the "
             f"visible area of the table"
         )
         assert overflow["pageOverflow"] <= 0, "page scrolls horizontally"
@@ -1132,11 +1132,11 @@ class TestTitlePageImageOnRecordPage:
         page.goto(f"{live_server.url}/ingest/queue/")
 
         page.get_by_role("button", name="Details").click()
-        see_full_record = page.get_by_role("button", name="See full record")
+        see_full_record = page.get_by_role("link", name="See full record")
         expect(see_full_record).to_be_visible()
         see_full_record.click()
 
-        page.wait_for_url("**/ingest/confirm/", timeout=10000)
+        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
         page.get_by_role("button", name="Add to catalog").click()
         page.wait_for_url("**/catalog/**", timeout=10000)
 
