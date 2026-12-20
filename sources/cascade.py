@@ -6,11 +6,14 @@ are data structures, not hard-coded logic.
 """
 
 import logging
+import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from catalog.letters import words
 from sources.marc import extract_marc_records, parse_record
-from sources.normalize import normalize_publisher
+from sources.normalize import page_years, publisher_words, set_title
 from sources.sru import (
     SRUClient,
     SRUResult,
@@ -22,30 +25,40 @@ from sources.sru import (
 
 logger = logging.getLogger(__name__)
 
+# How many records one query asks for. It is the most that the National
+# Library of Israel gives at once, and what it gives is in no useful
+# order: the best of them are picked out afterwards.
+MAX_RECORDS = 50
+
 # --- Cascade definitions ---
 
 # Each entry: (step_name, CQL template string).
 # Template placeholders: {title}, {place}, {date}, {publisher}, {title_romanized}.
 # A step is skipped when any placeholder in its template is missing from metadata.
-# Some placeholders are normalized before substitution: see _FIELD_NORMALIZERS.
-# Each is filled with a quoted CQL string, so a template adds no quotes.
+# Each is filled with a quoted CQL string, so a template adds no quotes. How a
+# publisher and a date are filled is in _format_query.
+#
+# A date comes last in its template: the National Library of Israel refuses a
+# query with two years in it that goes on after them.
 
+# The publisher comes before the place, because most Hebrew books are from one
+# of a few cities.
 NLI_CASCADE: list[tuple[str, str]] = [
+    (
+        "title+publisher+date",
+        "alma.title={title} AND alma.publisher all {publisher} AND alma.main_pub_date={date}",
+    ),
     (
         "title+place+date",
         "alma.title={title} AND alma.publisher_location={place} AND alma.main_pub_date={date}",
     ),
     (
-        "title+publisher+date",
-        "alma.title={title} AND alma.publisher={publisher} AND alma.main_pub_date={date}",
+        "title+publisher",
+        "alma.title={title} AND alma.publisher all {publisher}",
     ),
     (
         "title+place",
         "alma.title={title} AND alma.publisher_location={place}",
-    ),
-    (
-        "title+publisher",
-        "alma.title={title} AND alma.publisher={publisher}",
     ),
     (
         "title+date",
@@ -60,6 +73,18 @@ NLI_CASCADE: list[tuple[str, str]] = [
         "alma.title={title}",
     ),
 ]
+
+# A set is asked for without its year first: a catalog files it under the year
+# of its first volume, and the one in hand can be a later one. The year narrows
+# a list too long to be given whole.
+SET_PUBLISHER = (
+    "set+publisher",
+    "alma.title={title} AND alma.publisher all {publisher}",
+)
+SET_PUBLISHER_DATE = (
+    "set+publisher+date",
+    SET_PUBLISHER[1] + " AND alma.main_pub_date={date}",
+)
 
 # The Library of Congress reads plain Latin letters only: see _for_lc.
 LC_CASCADE: list[tuple[str, str]] = [
@@ -95,6 +120,8 @@ class CascadeResult:
     total_hits: Server-reported total hit count for the successful query.
     error: Why the catalog could not be searched, when no record was found
         and at least one query went unanswered.
+    also: Further searches whose records are among these, in the order they
+        were made.
     """
 
     query_used: str = ""
@@ -102,6 +129,7 @@ class CascadeResult:
     records: list[dict] = field(default_factory=list)
     total_hits: int = 0
     error: str = ""
+    also: list["CascadeResult"] = field(default_factory=list)
 
 
 # --- Internal helpers ---
@@ -109,8 +137,6 @@ class CascadeResult:
 
 def _extract_template_fields(template: str) -> list[str]:
     """Return placeholder names from a CQL template string."""
-    import re
-
     return re.findall(r"\{(\w+)\}", template)
 
 
@@ -130,28 +156,37 @@ def _for_lc(metadata: dict) -> dict:
     return plain
 
 
-# Placeholders whose metadata value is cleaned before it goes into a
-# CQL template. A publisher reaches the cascade in its title-page or
-# MARC form, and exact-phrase matching against a catalog publisher
-# index fails on the legal suffix and on display punctuation.
-_FIELD_NORMALIZERS = {"publisher": normalize_publisher}
+# The clause of a template that asks for a date, and its index.
+_DATE_CLAUSE_RE = re.compile(r"(\S+)=\{date\}")
+
+
+def _asking_for(years: frozenset[int], template: str) -> str:
+    """*template* with its date clause asking for any of *years*."""
+
+    def clause(match):
+        either = [f'{match[1]}="{year}"' for year in sorted(years)]
+        return either[0] if len(either) == 1 else f"({' OR '.join(either)})"
+
+    return _DATE_CLAUSE_RE.sub(clause, template)
 
 
 def _format_query(template: str, metadata: dict) -> str | None:
     """Format a CQL template with metadata values.
 
-    Values for placeholders in :data:`_FIELD_NORMALIZERS` are normalized
-    first; *metadata* itself is not modified.
+    A publisher is asked for by the words catalogs agree on, and a date
+    as each Gregorian year it can be. *metadata* itself is not modified.
 
-    Returns None if any required placeholder is missing, or empty either
-    in metadata or after normalization.
+    Returns None if any required placeholder is missing, or has nothing
+    in it to ask for.
     """
+    years = page_years(metadata.get("date"))
+    if years:
+        template = _asking_for(years, template)
     values = {}
     for f in _extract_template_fields(template):
         value = metadata.get(f)
-        normalizer = _FIELD_NORMALIZERS.get(f)
-        if normalizer is not None:
-            value = normalizer(value)
+        if f == "publisher":
+            value = publisher_words(value)
         quoted = cql_value(value or "")
         if quoted == '""':
             return None
@@ -195,7 +230,7 @@ def run_cascade(
     client: SRUClient,
     cascade: list[tuple[str, str]],
     metadata: dict,
-    max_records: int = 20,
+    max_records: int = MAX_RECORDS,
 ) -> CascadeResult:
     """Execute a search cascade against a single catalog.
 
@@ -238,14 +273,52 @@ def run_cascade(
 # --- Convenience functions ---
 
 
-def search_nli(metadata: dict, max_records: int = 20) -> CascadeResult:
-    """Search the National Library of Israel using the NLI cascade."""
-    return run_cascade(
+def at_once(
+    searches: dict[str, Callable[[], CascadeResult]],
+) -> dict[str, CascadeResult]:
+    """Make *searches*, one to a catalog, at the same time: what each
+    found, by its code, in the order given."""
+    with ThreadPoolExecutor(len(searches)) as pool:
+        waiting = {code: pool.submit(s) for code, s in searches.items()}
+        return {code: answer.result() for code, answer in waiting.items()}
+
+
+def search_nli(
+    metadata: dict, max_records: int = MAX_RECORDS
+) -> CascadeResult:
+    """Search the National Library of Israel using the NLI cascade, and
+    for the set that a volume of the Talmud is part of."""
+    result = run_cascade(
         nli_client, NLI_CASCADE, metadata, max_records=max_records
     )
+    whole = set_title(metadata)
+    if not whole or whole == metadata.get("title"):
+        return result
+    for step in (SET_PUBLISHER, SET_PUBLISHER_DATE):
+        found = run_cascade(
+            nli_client,
+            [step],
+            {**metadata, "title": whole},
+            max_records=max_records,
+        )
+        _add(result, found)
+        if found.total_hits <= len(found.records):
+            break
+    return result
 
 
-def search_lc(metadata: dict, max_records: int = 20) -> CascadeResult:
+def _add(result: CascadeResult, found: CascadeResult) -> None:
+    """Put the records of *found* with those of *result*, once each."""
+    result.error = result.error or found.error
+    if not found.records:
+        return
+    result.also.append(found)
+    result.records += [
+        record for record in found.records if record not in result.records
+    ]
+
+
+def search_lc(metadata: dict, max_records: int = MAX_RECORDS) -> CascadeResult:
     """Search the Library of Congress using the LC cascade."""
     return run_cascade(
         lc_client, LC_CASCADE, _for_lc(metadata), max_records=max_records
@@ -262,13 +335,15 @@ def isbn_lookup(isbn: str) -> dict[str, CascadeResult]:
     says what went wrong.
     """
     number = cql_value(isbn)
-    return {
-        "NLI": _find(nli_client, f"alma.isbn={number}"),
-        "LC": _find(lc_client, f"bath.isbn={number}"),
-        "DNB": _find(
-            dnb_client, f"dnb.num={number}", record_schema="MARC21-xml"
-        ),
-    }
+    return at_once(
+        {
+            "NLI": lambda: _find(nli_client, f"alma.isbn={number}"),
+            "LC": lambda: _find(lc_client, f"bath.isbn={number}"),
+            "DNB": lambda: _find(
+                dnb_client, f"dnb.num={number}", record_schema="MARC21-xml"
+            ),
+        }
+    )
 
 
 def _find(client: SRUClient, query: str, **options) -> CascadeResult:

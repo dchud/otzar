@@ -1,0 +1,390 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:marc="http://www.loc.gov/MARC21/slim">
+  <version>1.2</version>
+  <numberOfRecords>7</numberOfRecords>
+  <records>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>03141nam a2200517 a 4500</marc:leader>
+          <marc:controlfield tag="001">990034557510205171</marc:controlfield>
+          <marc:controlfield tag="008">120207s2010    is     e      000 | heb d</marc:controlfield>
+          <marc:datafield ind1="0" ind2=" " tag="100">
+            <marc:subfield code="a">Israel Meir,</marc:subfield>
+            <marc:subfield code="c">ha-Kohen,</marc:subfield>
+            <marc:subfield code="d">1838-1933</marc:subfield>
+            <marc:subfield code="9">lat</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">Mishnah berurah =</marc:subfield>
+            <marc:subfield code="b">משנה ברורה : [newly translated and elucidated] /</marc:subfield>
+            <marc:subfield code="c">[Binyamin Jacobson, chief editor ; Akiva Steinmetz, Mayer Maryles, Avrohom Jacobson, halachic editors ; translators, Moshe Armel et al. ; editors, Avraham Asher, Pnuel Perry, Avigail Sharer].</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">The Machon Ohr Olam translated ed.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">Bet Shemesh :</marc:subfield>
+            <marc:subfield code="b">Machon Ohr Olam,</marc:subfield>
+            <marc:subfield code="c">c2010.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">1 v. (v. 3a) :</marc:subfield>
+            <marc:subfield code="b">ill ;</marc:subfield>
+            <marc:subfield code="c">31 cm.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">Caro, Yosef ben Efrayim,</marc:subfield>
+            <marc:subfield code="d">1488-1575.</marc:subfield>
+            <marc:subfield code="t">Shulhan arukh</marc:subfield>
+            <marc:subfield code="9">lat</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">Jacobson, Binyamin</marc:subfield>
+            <marc:subfield code="9">lat</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">Neustadt, Daniel</marc:subfield>
+            <marc:subfield code="9">lat</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">Armel, Moshe</marc:subfield>
+            <marc:subfield code="9">lat</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">כהן, ישראל מאיר,</marc:subfield>
+            <marc:subfield code="d">1838-1933.</marc:subfield>
+            <marc:subfield code="t">משנה ברורה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990034557510205171</recordIdentifier>
+      <recordPosition>1</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>03341nam a2200385 i 4500</marc:leader>
+          <marc:controlfield tag="001">990026992570205171</marc:controlfield>
+          <marc:controlfield tag="008">100221s2010    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="0" ind2="0" tag="245">
+            <marc:subfield code="a">דיני שבת במטבח :</marc:subfield>
+            <marc:subfield code="b">עיקרי דברי השו"ע והמשנה ברורה בנושאים השכיחים במטבח היהודי בשבת /</marc:subfield>
+            <marc:subfield code="c">[... שכתבו וערכו ... ציון חן ... ומפי כתבו ... ר' זאב פריינד].</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">[ירושלים?] :</marc:subfield>
+            <marc:subfield code="b">משפחות חן-שטרית,</marc:subfield>
+            <marc:subfield code="c">תש"ע.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">נ, [1] עמודים :</marc:subfield>
+            <marc:subfield code="b">פקסימיל ;</marc:subfield>
+            <marc:subfield code="c">25 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קארו, יוסף בן אפרים,</marc:subfield>
+            <marc:subfield code="d">1488-1575.</marc:subfield>
+            <marc:subfield code="t">שלחן ערוך</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">כהן, ישראל מאיר,</marc:subfield>
+            <marc:subfield code="d">1838-1933.</marc:subfield>
+            <marc:subfield code="t">משנה ברורה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">חן, ציון</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">פריינד, זאב</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990026992570205171</recordIdentifier>
+      <recordPosition>5</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>03239nam a2200361 i 4500</marc:leader>
+          <marc:controlfield tag="001">990026851490205171</marc:controlfield>
+          <marc:controlfield tag="008">091108s2009    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2=" " tag="100">
+            <marc:subfield code="a">ברונשטיין, ישראל יוסף בן משה אליעזר</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="4" tag="245">
+            <marc:subfield code="a">ספר מאור ההלכה :</marc:subfield>
+            <marc:subfield code="b">על הלכות שבת ... : והוא תמצית דברי השו"ע ומשנה ברורה, ונלווה עליהם: טבלאות עיקרי הדינים, טעמיהם ומקורותיהם /</marc:subfield>
+            <marc:subfield code="c">נתחבר ... מאת ישראל יוסף בלאאמו"ר משה אליעזר ברונשטיין.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">מישרים,</marc:subfield>
+            <marc:subfield code="c">תשס"ט.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">2 כרכים ([א-ב] [8], תשלד, [2] עמודים) :</marc:subfield>
+            <marc:subfield code="b">פקסימילים ;</marc:subfield>
+            <marc:subfield code="c">25 ס"מ.</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990026851490205171</recordIdentifier>
+      <recordPosition>14</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>07575nam a2200433 i 4500</marc:leader>
+          <marc:controlfield tag="001">990053979280205171</marc:controlfield>
+          <marc:controlfield tag="008">191007s2010    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2=" " tag="100">
+            <marc:subfield code="a">כהן, ישראל מאיר,</marc:subfield>
+            <marc:subfield code="d">1838-1933</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="4" tag="245">
+            <marc:subfield code="a">ספר משנה ברורה :</marc:subfield>
+            <marc:subfield code="b">והוא פירוש יפה ומנופה על שולחן ערוך אורח חיים /</marc:subfield>
+            <marc:subfield code="c">אשר חיבר מו"ה יוסף קארו ; עם חידושי דינים שהשמיט הגאון הנ"ל והמציאם הגאון מו"ה משה איסרליש ; עם נושאי כליהם הלא המה: באר הגולה מהגאון משה רבקש, באר היטב מהרב יהודה אשכנזי, שערי תשובה מאת הגאון חיים מרדכי מרגליות, ובאורי קראתיו בשם משנה ברורה : יען כי מתוכו מתברר דברי השולחן ערוך, עוד צירפתי בצידו כמה ענינים נחוצים ובשם באור הלכה יכונה, וגם תחת המשנה ברורה פתחתי שער הציון : כי בו יצוין על כל דיבור ודיבור מבטן מי יצאו, כל אלה חיברתי ישראל מאיר ברבי אריה זאב הכהן, מעיר ראדין.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2="1" tag="264">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">הוצאת ח. וגשל,</marc:subfield>
+            <marc:subfield code="c">תש"ע.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">כרכים ;</marc:subfield>
+            <marc:subfield code="c">25 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קארו, יוסף בן אפרים,</marc:subfield>
+            <marc:subfield code="d">1488-1575.</marc:subfield>
+            <marc:subfield code="t">שלחן ערוך.</marc:subfield>
+            <marc:subfield code="p">אורח חיים</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">איסרלש, משה בן ישראל (רמ"א),</marc:subfield>
+            <marc:subfield code="d">1525?-1572.</marc:subfield>
+            <marc:subfield code="t">הגהות שולחן ערוך</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">רבקש, משה בן נפתלי הירש.</marc:subfield>
+            <marc:subfield code="t">באר הגולה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">אשכנזי, יהודה בן שמעון.</marc:subfield>
+            <marc:subfield code="t">באר היטב</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">מרגליות, חיים מרדכי בן מנחם מנוש.</marc:subfield>
+            <marc:subfield code="t">שערי תשובה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קרליץ, אברהם ישעיהו,</marc:subfield>
+            <marc:subfield code="d">1878-1953.</marc:subfield>
+            <marc:subfield code="t">חזון איש</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990053979280205171</recordIdentifier>
+      <recordPosition>19</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>07042nam a2200529 i 4500</marc:leader>
+          <marc:controlfield tag="001">990027174020205171</marc:controlfield>
+          <marc:controlfield tag="008">100527s2009    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2=" " tag="100">
+            <marc:subfield code="a">כהן, ישראל מאיר,</marc:subfield>
+            <marc:subfield code="d">1838-1933</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">משנה ברורה :</marc:subfield>
+            <marc:subfield code="b">והוא פירוש ... על שלחן ערוך אורח חיים אשר חבר ... מו"ה יוסף קארו ; עם חידושי דינים שהשמיט ... והמציאם ... מו"ה משה איסרליש, עם נושא כליהם ... באר הגולה מהגאון ... משה רבקש ... באר היטב מהרב ... יהודה אשכנזי ... שערי תשובה מאת ... מו"ה חיים מרדכי מרגליות ... עוד צרפתי ... באור הלכה /</marc:subfield>
+            <marc:subfield code="c">כל אלה חברתי ... ישראל מאיר ברבי אריה זאב הכהן ...</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">הוצאה חדשה מנקדת ומפסקת ובענוח ראשי תבות, ובהגהה מדקדקת.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">לשם ספרי איכות,</marc:subfield>
+            <marc:subfield code="c">תשס"ט.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">6 כרכים [א-ו] ;</marc:subfield>
+            <marc:subfield code="c">26 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קארו, יוסף בן אפרים,</marc:subfield>
+            <marc:subfield code="d">1488-1575.</marc:subfield>
+            <marc:subfield code="t">שלחן ערוך</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">איסרלש, משה בן ישראל (רמ"א),</marc:subfield>
+            <marc:subfield code="d">1525?-1572</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">רבקש, משה בן נפתלי הירש.</marc:subfield>
+            <marc:subfield code="t">באר הגולה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">אשכנזי, יהודה בן שמעון.</marc:subfield>
+            <marc:subfield code="t">באר היטב</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">מרגליות, חיים מרדכי בן מנחם מנוש.</marc:subfield>
+            <marc:subfield code="t">שערי תשובה</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קרליץ, אברהם ישעיהו,</marc:subfield>
+            <marc:subfield code="d">1878-1953.</marc:subfield>
+            <marc:subfield code="t">פסקי חזון איש</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">שיינברגר, חיים אלעזר</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990027174020205171</recordIdentifier>
+      <recordPosition>20</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>05831nam a2200421 i 4500</marc:leader>
+          <marc:controlfield tag="001">990026960160205171</marc:controlfield>
+          <marc:controlfield tag="008">090105s2009    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2=" " tag="100">
+            <marc:subfield code="a">כהן, ישראל מאיר,</marc:subfield>
+            <marc:subfield code="d">1838-1933</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="4" tag="245">
+            <marc:subfield code="a">ספר משנה ברורה /</marc:subfield>
+            <marc:subfield code="c">[ישראל מאיר ברבי אריה זאב הכהן מעיר ראדין] ; ומצרף אליו ספר משנת יוסף, והוא נחלק לשני ראשים, עמק המלך : והוא חיבור על ... המחבר השלחן ערוך וענינו של החבור להראות המקורות ... שהובאו בבית יוסף, תוספת המשנה: ענינו שבא לקבץ את פסקי רבני וגאוני ספרד על כל פרט ופרט בדברי המשנה ברורה והולך ומוסיף עוד מאות הלכות שדברו בהם פוסקי זמננו ; כל אלה חברתי וערכתי ... יוסף לוי.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">י. לוי,</marc:subfield>
+            <marc:subfield code="c">תשס"ט.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">1 כרך (חלק ב כרך א) :</marc:subfield>
+            <marc:subfield code="b">פקסימילים ;</marc:subfield>
+            <marc:subfield code="c">28 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">לוי, יוסף בן שאול חיים.</marc:subfield>
+            <marc:subfield code="t">משנת יוסף</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990026960160205171</recordIdentifier>
+      <recordPosition>23</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>03754nam a2200409 i 4500</marc:leader>
+          <marc:controlfield tag="001">990026411300205171</marc:controlfield>
+          <marc:controlfield tag="008">071022s2009    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2=" " tag="100">
+            <marc:subfield code="a">קפלן, יעקב בן זליג מאיר</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">שאלות ותשובות שער מציון :</marc:subfield>
+            <marc:subfield code="b">מספר משנה ברורה : הל' מגילה סי' תרפ"ה-תרצ"ז (וסדר היום להעולים בעבודת השם) ועוד כמה ... אמרות ... מספר ... תולדות יעקב על חיי הסטייפלער ... /</marc:subfield>
+            <marc:subfield code="c">[יעקב קפלן].</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהד' יד.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">משכן משה,</marc:subfield>
+            <marc:subfield code="c">תשס"ט.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">מז עמודים ;</marc:subfield>
+            <marc:subfield code="c">30 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קניבסקי, אברהם ישעיהו בן שמריהו יוסף חיים.</marc:subfield>
+            <marc:subfield code="t">תולדות יעקב</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990026411300205171</recordIdentifier>
+      <recordPosition>32</recordPosition>
+    </record>
+    </records>
+  </searchRetrieveResponse>

@@ -85,20 +85,34 @@ class TestCascadeSkipping:
     def test_every_value_is_quoted(self):
         query = _format_query(
             NLI_CASCADE[0][1],
-            {"title": 'שו"ת?', "place": "Tel Aviv", "date": "757 1997"},
+            {"title": 'שו"ת?', "publisher": "Am Oved", "date": "757 1997"},
         )
         assert query == (
             'alma.title="שו ת" AND '
-            'alma.publisher_location="Tel Aviv" AND '
-            'alma.main_pub_date="757 1997"'
+            'alma.publisher all "Am Oved" AND '
+            'alma.main_pub_date="1997"'
         )
+
+    def test_a_date_with_no_year_in_it_is_sent_as_it_is(self):
+        query = _format_query("dc.date={date}", {"date": "1135?"})
+        assert query == 'dc.date="1135"'
+
+    def test_the_publisher_is_asked_for_before_the_place(self):
+        steps = [step for step, _ in NLI_CASCADE]
+        assert steps.index("title+publisher") < steps.index("title+place")
+
+    def test_a_date_comes_last(self):
+        """The National Library of Israel refuses a query that goes on
+        after two years."""
+        for _, template in NLI_CASCADE:
+            assert "{date}" not in template.removesuffix("{date}")
 
     def test_skip_step_with_nothing_but_punctuation(self):
         assert _format_query("alma.title={title}", {"title": '"?"'}) is None
 
     def test_format_succeeds_with_all_fields(self):
         metadata = {"title": "Talmud", "place": "Jerusalem", "date": "1900"}
-        query = _format_query(NLI_CASCADE[0][1], metadata)
+        query = _format_query(dict(NLI_CASCADE)["title+place+date"], metadata)
         assert query is not None
         assert "Talmud" in query
         assert "Jerusalem" in query
@@ -461,9 +475,7 @@ class TestPublisherStepsUseNormalizedValue:
             "publisher": "Mesorah Publications, Ltd.",
         }
         query = _format_query(self._publisher_template(), metadata)
-        assert query == (
-            'alma.title="ויקרא" AND alma.publisher="Mesorah Publications"'
-        )
+        assert query == ('alma.title="ויקרא" AND alma.publisher all "Mesorah"')
 
     def test_other_fields_are_untouched(self):
         """Only the publisher is normalized; a title keeps its punctuation."""

@@ -1,0 +1,165 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:marc="http://www.loc.gov/MARC21/slim">
+  <version>1.2</version>
+  <numberOfRecords>5</numberOfRecords>
+  <records>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>02352nam a2200289 i 4500</marc:leader>
+          <marc:controlfield tag="001">990012196700205171</marc:controlfield>
+          <marc:controlfield tag="008">191105s1993    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">מסכת יבמות מן תלמוד בבלי :</marc:subfield>
+            <marc:subfield code="b">עם כל המפרשים ... ועם הוספות חדשות ...</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהד' נהרדעא.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">ח' וגשל,</marc:subfield>
+            <marc:subfield code="c">תשנ"ג.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">[1], פח-צד דפים ;</marc:subfield>
+            <marc:subfield code="c">24 ס"מ.</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990012196700205171</recordIdentifier>
+      <recordPosition>1</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>07784nam a2200433 a 4500</marc:leader>
+          <marc:controlfield tag="001">990012109350205171</marc:controlfield>
+          <marc:controlfield tag="008">050527m19921994is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">מסכת ... מן תלמוד בבלי :</marc:subfield>
+            <marc:subfield code="b">עם כל המפרשים כאשר נדפס מקדם ועם הוספות חדשות ...</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהדורת נהרדעא.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="260">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">ח. וגשל,</marc:subfield>
+            <marc:subfield code="c">תשנ"ב-תשנ"ד.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">5 כרכים ([ו, טז, יז, כא, כג]) ;</marc:subfield>
+            <marc:subfield code="c">32 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">בן שם, מאיר דוד,</marc:subfield>
+            <marc:subfield code="d">1929-2009.</marc:subfield>
+            <marc:subfield code="t">מוסף רש"י</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="a">קטן, משה,</marc:subfield>
+            <marc:subfield code="d">1920-1995.</marc:subfield>
+            <marc:subfield code="t">אוצר לעזי רש"י</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990012109350205171</recordIdentifier>
+      <recordPosition>2</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>02178nam a2200337 i 4500</marc:leader>
+          <marc:controlfield tag="001">997012494270705171</marc:controlfield>
+          <marc:controlfield tag="008">191027s2010    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="1" ind2="0" tag="245">
+            <marc:subfield code="a">מסכת ... מן תלמוד בבלי :</marc:subfield>
+            <marc:subfield code="b">עם כל המפרשים כאשר נדפס מקדם, ועם הוספות חדשות כמבואר בשער השני.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהדורת נהרדעא.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2="1" tag="264">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">הוצאת ח. וגשל בע"מ,</marc:subfield>
+            <marc:subfield code="c">תש"ע [2010]</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">כרכים ;</marc:subfield>
+            <marc:subfield code="c">32 ס"מ</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>997012494270705171</recordIdentifier>
+      <recordPosition>13</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>01745nam a2200253 i 4500</marc:leader>
+          <marc:controlfield tag="001">990049104500205171</marc:controlfield>
+          <marc:controlfield tag="008">181231s2018    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="0" ind2="0" tag="245">
+            <marc:subfield code="a">תלמוד בבלי: מהדורת נהרדעא: מסכת סוכה: עם כל המפרשים והלכות סוכה ולולב</marc:subfield>
+            <marc:subfield code="h">[בהמתנה להפקדת חובה].</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2="1" tag="264">
+            <marc:subfield code="b">וגשל, שלחן מלכים,</marc:subfield>
+            <marc:subfield code="c">תשע"ח 2018.</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990049104500205171</recordIdentifier>
+      <recordPosition>28</recordPosition>
+    </record>
+    <record>
+      <recordSchema>marcxml</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <marc:record>
+          <marc:leader>05530nam a2200493 i 4500</marc:leader>
+          <marc:controlfield tag="001">990047297650205171</marc:controlfield>
+          <marc:controlfield tag="008">180731s2014    is            000 0 heb d</marc:controlfield>
+          <marc:datafield ind1="0" ind2="0" tag="245">
+            <marc:subfield code="a">תלמוד בבלי מסכת תמיד :</marc:subfield>
+            <marc:subfield code="b">משניות זכר חנוך : ספר נר תמיד.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="250">
+            <marc:subfield code="a">מהדורת נהרדעא.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2="1" tag="264">
+            <marc:subfield code="a">ירושלים :</marc:subfield>
+            <marc:subfield code="b">הוצאת ח. וגשל בע"מ,</marc:subfield>
+            <marc:subfield code="c">תשע"ד.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1=" " ind2=" " tag="300">
+            <marc:subfield code="a">1 כרך (מספור עמודים רב) :</marc:subfield>
+            <marc:subfield code="b">איורים ;</marc:subfield>
+            <marc:subfield code="c">32 ס"מ.</marc:subfield>
+          </marc:datafield>
+          <marc:datafield ind1="1" ind2=" " tag="700">
+            <marc:subfield code="i">כולל (יצירה):</marc:subfield>
+            <marc:subfield code="a">בן דוד, אמתי בן דרור.</marc:subfield>
+            <marc:subfield code="t">ספר נר תמיד</marc:subfield>
+            <marc:subfield code="9">heb</marc:subfield>
+            <marc:subfield code="8">PreferredLanguageHeading</marc:subfield>
+          </marc:datafield>
+          </marc:record>
+      </recordData>
+      <recordIdentifier>990047297650205171</recordIdentifier>
+      <recordPosition>29</recordPosition>
+    </record>
+  </records>
+  </searchRetrieveResponse>

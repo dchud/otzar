@@ -94,8 +94,7 @@ class TestResponseSchema:
     string the model could not serialize.
     """
 
-    def test_schema_covers_the_eight_metadata_keys(self):
-        assert len(OCR_FIELDS) == 8
+    def test_schema_covers_every_key(self):
         assert set(OCR_RESPONSE_SCHEMA["properties"]) == set(OCR_FIELDS)
         assert set(OCR_RESPONSE_SCHEMA["required"]) == set(OCR_FIELDS)
         assert OCR_RESPONSE_SCHEMA["additionalProperties"] is False
@@ -1193,10 +1192,10 @@ class TestOCRLease:
 
 
 class TestSearchProgress:
-    """The catalog search takes 7-12s and said so in passing grey text.
+    """The catalog search can take ten seconds.
 
-    ``SRU_REQUEST_DELAY`` sleeps before each SRU request and the search
-    queries two catalogs, so the wait is long enough that a static
+    A catalog can be asked several questions, spaced by
+    ``SRU_REQUEST_DELAY``, so the wait is long enough that a static
     "Searching..." beside the button reads as though nothing is
     happening. The button carries its own state, as Run OCR already
     does, and the detail beside it names the catalogs being queried.
@@ -1243,7 +1242,7 @@ class TestSearchProgress:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
         body = response.content.decode()
 
-        assert "NLI" in body
+        assert "National Library of Israel" in body
         assert "Library of Congress" in body
 
     @patch("ingest.views.extract_metadata_from_image")
