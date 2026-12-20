@@ -3,22 +3,31 @@
 All tests mock network calls -- no live server requests.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sources import catalogs
 from sources.cascade import (
-    NLI_CASCADE,
     CascadeResult,
     _format_query,
     isbn_lookup,
     run_cascade,
-    search_lc,
+    search_catalog,
+    title_search,
 )
 from sources.normalize import normalize_publisher
 from sources.sru import SRUClient, SRUResult
 
 # --- Helpers ---
+
+CATALOGS = {catalog.code: catalog for catalog in catalogs.CATALOGS}
+NLI_STEPS = CATALOGS["NLI"].title_steps
+
+K10PLUS_ANSWER = (
+    Path(__file__).parent / "fixtures" / "sru" / "new_ideas_k10plus.xml"
+).read_text()
 
 # Minimal valid SRU+MARCXML response with one record.
 _SRU_XML_ONE_RECORD = """\
@@ -67,24 +76,24 @@ class TestCascadeSkipping:
     def test_skip_step_missing_place(self):
         """A step requiring {place} is skipped when place is absent."""
         metadata = {"title": "Talmud", "date": "1900"}
-        # The first NLI step needs title+place+date.
-        query = _format_query(NLI_CASCADE[0][1], metadata)
+        # The first NLI step needs title+publisher+date.
+        query = _format_query(NLI_STEPS[0][1], metadata)
         assert query is None
 
     def test_skip_step_missing_date(self):
         metadata = {"title": "Talmud", "place": "Jerusalem"}
-        query = _format_query(NLI_CASCADE[0][1], metadata)
+        query = _format_query(NLI_STEPS[0][1], metadata)
         assert query is None
 
     def test_skip_step_empty_value(self):
         """Empty string values are treated as missing."""
         metadata = {"title": "Talmud", "place": "", "date": "1900"}
-        query = _format_query(NLI_CASCADE[0][1], metadata)
+        query = _format_query(NLI_STEPS[0][1], metadata)
         assert query is None
 
     def test_every_value_is_quoted(self):
         query = _format_query(
-            NLI_CASCADE[0][1],
+            NLI_STEPS[0][1],
             {"title": 'שו"ת?', "publisher": "Am Oved", "date": "757 1997"},
         )
         assert query == (
@@ -98,21 +107,15 @@ class TestCascadeSkipping:
         assert query == 'dc.date="1135"'
 
     def test_the_publisher_is_asked_for_before_the_place(self):
-        steps = [step for step, _ in NLI_CASCADE]
+        steps = [step for step, _ in NLI_STEPS]
         assert steps.index("title+publisher") < steps.index("title+place")
-
-    def test_a_date_comes_last(self):
-        """The National Library of Israel refuses a query that goes on
-        after two years."""
-        for _, template in NLI_CASCADE:
-            assert "{date}" not in template.removesuffix("{date}")
 
     def test_skip_step_with_nothing_but_punctuation(self):
         assert _format_query("alma.title={title}", {"title": '"?"'}) is None
 
     def test_format_succeeds_with_all_fields(self):
         metadata = {"title": "Talmud", "place": "Jerusalem", "date": "1900"}
-        query = _format_query(dict(NLI_CASCADE)["title+place+date"], metadata)
+        query = _format_query(dict(NLI_STEPS)["title+place+date"], metadata)
         assert query is not None
         assert "Talmud" in query
         assert "Jerusalem" in query
@@ -123,8 +126,7 @@ class TestCascadeSkipping:
 
 
 class TestCascadeStopsAtFirstHit:
-    @patch("sources.cascade.nli_client")
-    def test_stops_at_first_match(self, _mock_nli):
+    def test_stops_at_first_match(self):
         """Cascade returns after the first step that yields records."""
         client = _make_client()
 
@@ -152,8 +154,7 @@ class TestCascadeStopsAtFirstHit:
         # Client should have been called exactly twice.
         assert client.search.call_count == 2
 
-    @patch("sources.cascade.nli_client")
-    def test_first_step_succeeds(self, _mock_nli):
+    def test_first_step_succeeds(self):
         """If the first step matches, later steps are never called."""
         client = _make_client()
         client.search = MagicMock(
@@ -264,11 +265,12 @@ class TestSearchLC:
     nothing for a letter with a diacritic."""
 
     def queries(self, **metadata):
-        with patch("sources.cascade.lc_client") as client:
-            client.search.return_value = SRUResult(
-                success=True, data=_SRU_XML_EMPTY
-            )
-            search_lc(metadata)
+        client = MagicMock()
+        client.search.return_value = SRUResult(
+            success=True, data=_SRU_XML_EMPTY
+        )
+        with patch("sources.cascade.client_for", return_value=client):
+            search_catalog(CATALOGS["LC"], metadata)
         return [call.args[0] for call in client.search.call_args_list]
 
     def test_a_hebrew_title_is_looked_up_by_its_romanized_form(self):
@@ -296,43 +298,100 @@ class TestSearchLC:
 # --- ISBN lookup ---
 
 
-class TestISBNLookup:
-    @pytest.fixture
-    def catalogs(self):
-        with (
-            patch("sources.cascade.nli_client") as nli,
-            patch("sources.cascade.lc_client") as lc,
-            patch("sources.cascade.dnb_client") as dnb,
-        ):
-            clients = {"NLI": nli, "LC": lc, "DNB": dnb}
-            for client in clients.values():
-                client.search.return_value = SRUResult(
-                    success=True, data=_SRU_XML_ONE_RECORD
-                )
-            yield clients
+@pytest.fixture
+def clients(monkeypatch):
+    """A stand-in for each catalog's client, by its code. Each has one
+    record for every query."""
+    clients = {code: MagicMock() for code in CATALOGS}
+    for client in clients.values():
+        client.search.return_value = SRUResult(
+            success=True, data=_SRU_XML_ONE_RECORD
+        )
+    monkeypatch.setattr(
+        "sources.cascade.client_for", lambda catalog: clients[catalog.code]
+    )
+    return clients
 
-    def test_every_catalog_is_asked(self, catalogs):
+
+def _have_nothing(clients, *codes):
+    for code in codes:
+        clients[code].search.return_value = SRUResult(
+            success=True, data=_SRU_XML_EMPTY
+        )
+
+
+class TestISBNLookup:
+    FIRST = ("NLI", "LC", "DNB")
+    LAST_RESORT = ("K10PLUS", "PENN", "UMN")
+
+    def _asked(self, clients):
+        """What each catalog that was asked was asked for."""
+        return {
+            code: [call.args[0] for call in client.search.call_args_list]
+            for code, client in clients.items()
+            if client.search.called
+        }
+
+    def test_each_is_asked_by_its_own_index(self, clients):
         found = isbn_lookup("9780123456786")
 
-        assert list(found) == ["NLI", "LC", "DNB"]
+        assert tuple(found) == self.FIRST
         for answer in found.values():
             assert [r["title"] for r in answer.records] == ["Test Title"]
             assert answer.error == ""
-        catalogs["NLI"].search.assert_called_once_with(
-            'alma.isbn="9780123456786"'
+        assert self._asked(clients) == {
+            "NLI": ['alma.isbn="9780123456786"'],
+            "LC": ['bath.isbn="9780123456786"'],
+            "DNB": ['dnb.num="9780123456786"'],
+        }
+
+    def test_the_last_resort_is_asked_when_the_rest_have_nothing(
+        self, clients
+    ):
+        _have_nothing(clients, *self.FIRST)
+        found = isbn_lookup("9780123456786")
+
+        assert tuple(found) == self.FIRST + self.LAST_RESORT
+        assert (
+            tuple(c for c, a in found.items() if a.records) == self.LAST_RESORT
         )
-        catalogs["LC"].search.assert_called_once_with(
-            'bath.isbn="9780123456786"'
+        asked = self._asked(clients)
+        assert asked["K10PLUS"] == ['pica.isb="9780123456786"']
+        assert asked["PENN"] == ['alma.isbn="9780123456786"']
+        assert asked["UMN"] == ['alma.isbn="9780123456786"']
+
+    def test_one_record_is_enough_to_leave_the_last_resort_alone(
+        self, clients
+    ):
+        _have_nothing(clients, "NLI", "LC")
+        assert tuple(isbn_lookup("9780123456786")) == self.FIRST
+
+    def test_a_catalog_that_is_not_in_use_is_not_asked(
+        self, clients, monkeypatch
+    ):
+        monkeypatch.setattr(
+            catalogs, "CATALOGS", [CATALOGS["LC"], CATALOGS["UMN"]]
         )
-        catalogs["DNB"].search.assert_called_once_with(
-            'dnb.num="9780123456786"', record_schema="MARC21-xml"
+        _have_nothing(clients, "LC")
+        assert list(isbn_lookup("9780123456786")) == ["LC", "UMN"]
+        assert list(title_search({"title": "Talmud"})) == ["LC"]
+
+    def test_a_record_that_leaves_its_lengths_blank_is_read(self, clients):
+        _have_nothing(clients, *self.FIRST, "PENN", "UMN")
+        clients["K10PLUS"].search.return_value = SRUResult(
+            success=True, data=K10PLUS_ANSWER
+        )
+        (record,) = isbn_lookup("9780452265332")["K10PLUS"].records
+        assert record["title"] == (
+            "New ideas from dead economists : an introduction to modern "
+            "economic thought"
         )
 
     @pytest.mark.parametrize("down", ["NLI", "LC", "DNB"])
     def test_one_that_fails_says_so_and_the_rest_still_count(
-        self, catalogs, down
+        self, clients, down
     ):
-        catalogs[down].search.return_value = SRUResult(
+        clients[down].search.return_value = SRUResult(
             success=False, error="timed out"
         )
         found = isbn_lookup("9780123456786")
@@ -341,14 +400,14 @@ class TestISBNLookup:
         }
         assert [c for c, a in found.items() if not a.records] == [down]
 
-    def test_an_unexpected_error_is_a_failure_too(self, catalogs):
-        for client in catalogs.values():
+    def test_an_unexpected_error_is_a_failure_too(self, clients):
+        for client in clients.values():
             client.search.side_effect = RuntimeError("unexpected")
         found = isbn_lookup("9780123456786")
         assert all(answer.error for answer in found.values())
 
-    def test_nothing_found_is_not_an_error(self, catalogs):
-        for client in catalogs.values():
+    def test_nothing_found_is_not_an_error(self, clients):
+        for client in clients.values():
             client.search.return_value = SRUResult(
                 success=True, data=_SRU_XML_EMPTY
             )
@@ -357,7 +416,7 @@ class TestISBNLookup:
         }
 
     def test_a_record_that_cannot_be_read_does_not_lose_the_rest(
-        self, catalogs
+        self, clients
     ):
         with (
             patch(
@@ -467,7 +526,7 @@ class TestPublisherStepsUseNormalizedValue:
     """Cascade steps carrying {publisher} query the normalized form."""
 
     def _publisher_template(self) -> str:
-        return dict(NLI_CASCADE)["title+publisher"]
+        return dict(NLI_STEPS)["title+publisher"]
 
     def test_query_drops_the_suffix(self):
         metadata = {

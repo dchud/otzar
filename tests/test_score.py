@@ -589,12 +589,11 @@ class TestSearchOrdersCandidatesByScore:
     def test_lc_match_outranks_nli_miss(
         self, client_logged_in, lc_record, nli_record
     ):
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(records=[nli_record])
-            mock_lc.return_value = CascadeResult(records=[lc_record])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=[nli_record]),
+                "LC": CascadeResult(records=[lc_record]),
+            }
             response = _search(client_logged_in, PAGE_FOR_LC)
 
         html = response.content.decode()
@@ -607,12 +606,11 @@ class TestSearchOrdersCandidatesByScore:
         self, client_logged_in, lc_record, nli_record
     ):
         others = [{**nli_record, "isbn": str(number)} for number in range(30)]
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(records=others)
-            mock_lc.return_value = CascadeResult(records=[lc_record])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=others),
+                "LC": CascadeResult(records=[lc_record]),
+            }
             response = _search(client_logged_in, PAGE_FOR_LC)
 
         found = ScanResult.objects.get().candidate_records
@@ -632,12 +630,11 @@ class TestSearchOrdersCandidatesByScore:
             ocr_output=PAGE_FOR_LC,
             scanned_by=user,
         )
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(records=[nli_record])
-            mock_lc.return_value = CascadeResult(records=[lc_record])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=[nli_record]),
+                "LC": CascadeResult(records=[lc_record]),
+            }
             _search(client_logged_in, PAGE_FOR_LC, scan_id=scan.pk)
 
         scan.refresh_from_db()
@@ -650,12 +647,11 @@ class TestSearchOrdersCandidatesByScore:
         self, client_logged_in, lc_record
     ):
         page = dict(PAGE_FOR_LC, date="1990")
-        with (
-            patch("ingest.views.search_nli") as mock_nli,
-            patch("ingest.views.search_lc") as mock_lc,
-        ):
-            mock_nli.return_value = CascadeResult(records=[])
-            mock_lc.return_value = CascadeResult(records=[lc_record])
+        with patch("ingest.views.title_search") as search:
+            search.return_value = {
+                "NLI": CascadeResult(records=[]),
+                "LC": CascadeResult(records=[lc_record]),
+            }
             response = _search(client_logged_in, page)
 
         text = " ".join(strip_tags(response.content.decode()).split())

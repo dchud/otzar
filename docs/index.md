@@ -31,10 +31,11 @@ their records.
 
 Cataloging a book means getting a bibliographic record with as little
 typing as possible. A barcode scan looks the ISBN up in three national
-catalogs at once over SRU. A photograph of the title page goes to a
-vision model that returns title, author, publisher, place and date,
-handling Hebrew typography, ALA-LC romanization and gematria dates. A
-form covers what the catalogs do not have.
+catalogs at once over SRU, and in three more when those have nothing. A
+photograph of the title page goes to a vision model that returns title,
+author, publisher, place and date, handling Hebrew typography, ALA-LC
+romanization and gematria dates. A form covers what the catalogs do not
+have.
 
 otzar is written with agentic coding: nearly all of its code, tests and
 documentation are produced by AI agents working from tickets, under

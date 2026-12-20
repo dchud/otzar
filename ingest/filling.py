@@ -22,11 +22,11 @@ from catalog.utils import strip_marc_punctuation
 from ingest.authority import normalize_for_comparison
 from ingest.candidates import (
     CLASSIFICATION,
-    CONTROL_NUMBER_TYPES,
     as_record,
     candidate_key,
     identifiers,
 )
+from sources.catalogs import OWN_NUMBERS
 from sources.marc import non_latin_letters
 
 # The details that are columns of the record, by the columns each takes.
@@ -141,7 +141,7 @@ class Addition:
         record. Its catalog's own number for it is not, nor is another
         library's number for a book that has one. A further ISBN is what
         the next barcode may say."""
-        if kind in CONTROL_NUMBER_TYPES:
+        if kind in OWN_NUMBERS:
             return False
         return kind == "ISBN" or kind not in self.kinds_before
 

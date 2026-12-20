@@ -350,7 +350,7 @@ Then check that the catalogs answer from AWS. Some catalogs throttle or block
 cloud address ranges, which no code can fix, so this comes before going on:
 
 ```sh
-ssh otzar 'for url in https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST http://lx2.loc.gov:210/LCDB https://services.dnb.de/sru/dnb https://viaf.org/viaf/search https://covers.openlibrary.org/b https://api.anthropic.com; do echo "$(curl -s -o /dev/null -m 15 -w "%{http_code}" "$url") $url"; done'
+ssh otzar 'for url in https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST http://lx2.loc.gov:210/LCDB https://services.dnb.de/sru/dnb https://sru.k10plus.de/opac-de-627 https://upenn.alma.exlibrisgroup.com/view/sru/01UPENN_INST https://umn.alma.exlibrisgroup.com/view/sru/01UMN_INST https://viaf.org/viaf/search https://covers.openlibrary.org/b https://api.anthropic.com; do echo "$(curl -s -o /dev/null -m 15 -w "%{http_code}" "$url") $url"; done'
 ```
 
 Each line starts with an HTTP status; `000` means no answer within 15 seconds.

@@ -10,11 +10,13 @@ import httpx
 import pytest
 
 from sources.cache import DEFAULT_TTL, EMPTY_TTL, ResponseCache
+from sources.catalogs import Catalog
 from sources.sru import (
     SRU_NS,
     SRUClient,
     SRUResult,
     build_sru_params,
+    client_for,
     cql_value,
     read_answer,
 )
@@ -264,31 +266,38 @@ class TestDelayConfig:
             assert client._get_delay() == 1.0
 
 
-# --- Pre-configured instances ---
+# --- The client for a catalog ---
 
 
-class TestPreConfiguredClients:
-    def test_nli_client_defaults(self):
-        from sources.sru import nli_client
+class TestClientForACatalog:
+    CATALOG = Catalog(
+        code="TEST",
+        name="Test Library",
+        short="Test",
+        url="https://example.com/sru",
+        version="1.2",
+        schema="MARC21-xml",
+        isbn_index="test.isbn",
+    )
 
-        assert "972NNL_INST" in nli_client.base_url
-        assert nli_client.version == "1.2"
+    @pytest.fixture(autouse=True)
+    def made_again(self):
+        client_for.cache_clear()
+        yield
+        client_for.cache_clear()
 
-    def test_lc_client_defaults(self):
-        from sources.sru import lc_client
+    def test_asks_as_the_table_says(self):
+        client = client_for(self.CATALOG)
+        assert client.base_url == "https://example.com/sru"
+        assert client.version == "1.2"
+        assert client.record_schema == "MARC21-xml"
 
-        assert "LCDB" in lc_client.base_url
+    def test_there_is_one_so_that_requests_wait_for_each_other(self):
+        assert client_for(self.CATALOG) is client_for(self.CATALOG)
 
-    def test_dnb_client_defaults(self):
-        from sources.sru import dnb_client
-
-        assert "services.dnb.de" in dnb_client.base_url
-        assert dnb_client.version == "1.1"
-
-    def test_viaf_client_defaults(self):
-        from sources.sru import viaf_client
-
-        assert "viaf.org" in viaf_client.base_url
+    def test_another_address_can_be_set(self, monkeypatch):
+        monkeypatch.setenv("SRU_TEST_URL", "http://mirror.example.com")
+        assert client_for(self.CATALOG).base_url == "http://mirror.example.com"
 
 
 # --- SRUResult dataclass ---

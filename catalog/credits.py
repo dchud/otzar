@@ -12,6 +12,8 @@ import unicodedata
 
 from django.utils.text import get_text_list
 
+from sources.catalogs import OWN_NUMBERS
+
 # The details a catalog can be credited with, by the name each has in a
 # sentence, in the order a sentence lists them.
 DETAILS = {
@@ -35,12 +37,11 @@ DETAILS = {
     "ISBN": "ISBN",
     "LCCN": "LCCN",
     "OCLC": "OCLC number",
-    "NLI": "NLI number",
-    "DNB": "DNB number",
+    **{code: f"{c.short} number" for code, c in OWN_NUMBERS.items()},
 }
 
 # The ones that are numbers, which go by their identifier type.
-NUMBERS = ("LCC", "DDC", "ISBN", "LCCN", "OCLC", "NLI", "DNB")
+NUMBERS = ("LCC", "DDC", "ISBN", "LCCN", "OCLC", *OWN_NUMBERS)
 
 
 def number_name(kind, count, beside=False):

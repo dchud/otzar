@@ -1,26 +1,26 @@
-"""Search cascade engine and ISBN lookup for library catalogs.
+"""Searching the catalogs in ``sources.catalogs``: for the book a title
+page names, and for an ISBN.
 
-Runs progressively broader CQL queries against NLI and LC catalogs,
-stopping at the first query that returns results. Cascade definitions
-are data structures, not hard-coded logic.
+A title search puts broader and broader CQL queries to a catalog and
+stops at the first that returns records. The queries are the steps in the
+catalog's entry.
 """
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from catalog.letters import words
+from sources.catalogs import Catalog, Steps, in_use, searched_by_title
 from sources.marc import extract_marc_records, parse_record
 from sources.normalize import page_years, publisher_words, set_title
 from sources.sru import (
     SRUClient,
     SRUResult,
+    client_for,
     cql_value,
-    dnb_client,
-    lc_client,
-    nli_client,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,83 +29,6 @@ logger = logging.getLogger(__name__)
 # Library of Israel gives at once, and what it gives is in no useful
 # order: the best of them are picked out afterwards.
 MAX_RECORDS = 50
-
-# --- Cascade definitions ---
-
-# Each entry: (step_name, CQL template string).
-# Template placeholders: {title}, {place}, {date}, {publisher}, {title_romanized}.
-# A step is skipped when any placeholder in its template is missing from metadata.
-# Each is filled with a quoted CQL string, so a template adds no quotes. How a
-# publisher and a date are filled is in _format_query.
-#
-# A date comes last in its template: the National Library of Israel refuses a
-# query with two years in it that goes on after them.
-
-# The publisher comes before the place, because most Hebrew books are from one
-# of a few cities.
-NLI_CASCADE: list[tuple[str, str]] = [
-    (
-        "title+publisher+date",
-        "alma.title={title} AND alma.publisher all {publisher} AND alma.main_pub_date={date}",
-    ),
-    (
-        "title+place+date",
-        "alma.title={title} AND alma.publisher_location={place} AND alma.main_pub_date={date}",
-    ),
-    (
-        "title+publisher",
-        "alma.title={title} AND alma.publisher all {publisher}",
-    ),
-    (
-        "title+place",
-        "alma.title={title} AND alma.publisher_location={place}",
-    ),
-    (
-        "title+date",
-        "alma.title={title} AND alma.main_pub_date={date}",
-    ),
-    (
-        "keywords+date",
-        "alma.all_for_ui={title} AND alma.main_pub_date={date}",
-    ),
-    (
-        "title",
-        "alma.title={title}",
-    ),
-]
-
-# A set is asked for without its year first: a catalog files it under the year
-# of its first volume, and the one in hand can be a later one. The year narrows
-# a list too long to be given whole.
-SET_PUBLISHER = (
-    "set+publisher",
-    "alma.title={title} AND alma.publisher all {publisher}",
-)
-SET_PUBLISHER_DATE = (
-    "set+publisher+date",
-    SET_PUBLISHER[1] + " AND alma.main_pub_date={date}",
-)
-
-# The Library of Congress reads plain Latin letters only: see _for_lc.
-LC_CASCADE: list[tuple[str, str]] = [
-    (
-        "romanized_title+date",
-        "dc.title={title_romanized} AND dc.date={date}",
-    ),
-    (
-        "title+date",
-        "dc.title={title} AND dc.date={date}",
-    ),
-    (
-        "romanized_title",
-        "dc.title={title_romanized}",
-    ),
-    (
-        "title",
-        "dc.title={title}",
-    ),
-]
-
 
 # --- Result type ---
 
@@ -140,7 +63,7 @@ def _extract_template_fields(template: str) -> list[str]:
     return re.findall(r"\{(\w+)\}", template)
 
 
-def _for_lc(metadata: dict) -> dict:
+def _in_latin(metadata: dict) -> dict:
     """*metadata* with its titles as the Library of Congress can read
     them: in plain Latin letters, or not at all.
 
@@ -198,7 +121,7 @@ def _format_query(template: str, metadata: dict) -> str | None:
 
 
 def _ask(
-    client: SRUClient, query: str, **options
+    client: SRUClient, query: str, max_records: int = MAX_RECORDS
 ) -> tuple[SRUResult, int, list[dict]]:
     """Put one query to a catalog: its answer, how many records it says
     it has, and the ones it gave.
@@ -207,7 +130,7 @@ def _ask(
     be read, costs what the others found nothing.
     """
     try:
-        result = client.search(query, **options)
+        result = client.search(query, max_records=max_records)
         total_hits, marc_records = (
             extract_marc_records(result.data) if result.success else (0, [])
         )
@@ -228,7 +151,7 @@ def _ask(
 
 def run_cascade(
     client: SRUClient,
-    cascade: list[tuple[str, str]],
+    cascade: Steps,
     metadata: dict,
     max_records: int = MAX_RECORDS,
 ) -> CascadeResult:
@@ -270,37 +193,45 @@ def run_cascade(
     return CascadeResult(error=error)
 
 
-# --- Convenience functions ---
+# --- Asking every catalog ---
 
 
-def at_once(
-    searches: dict[str, Callable[[], CascadeResult]],
+def _at_once(
+    catalogs: Iterable[Catalog], ask: Callable[[Catalog], CascadeResult]
 ) -> dict[str, CascadeResult]:
-    """Make *searches*, one to a catalog, at the same time: what each
-    found, by its code, in the order given."""
-    with ThreadPoolExecutor(len(searches)) as pool:
-        waiting = {code: pool.submit(s) for code, s in searches.items()}
-        return {code: answer.result() for code, answer in waiting.items()}
+    """*ask* each of *catalogs* at the same time: what each found, by its
+    code, in the order given."""
+    catalogs = list(catalogs)
+    if not catalogs:
+        return {}
+    with ThreadPoolExecutor(len(catalogs)) as pool:
+        answers = pool.map(ask, catalogs)
+        return {c.code: a for c, a in zip(catalogs, answers, strict=True)}
 
 
-def search_nli(
-    metadata: dict, max_records: int = MAX_RECORDS
-) -> CascadeResult:
-    """Search the National Library of Israel using the NLI cascade, and
-    for the set that a volume of the Talmud is part of."""
-    result = run_cascade(
-        nli_client, NLI_CASCADE, metadata, max_records=max_records
+# --- Title search ---
+
+
+def title_search(metadata: dict) -> dict[str, CascadeResult]:
+    """Look for the book a title page names: what each catalog found, by
+    its code."""
+    return _at_once(
+        searched_by_title(), lambda catalog: search_catalog(catalog, metadata)
     )
+
+
+def search_catalog(catalog: Catalog, metadata: dict) -> CascadeResult:
+    """Search one catalog for the book *metadata* names, and for the set
+    it is part of when it is a volume of the Talmud."""
+    if catalog.latin_only:
+        metadata = _in_latin(metadata)
+    client = client_for(catalog)
+    result = run_cascade(client, catalog.title_steps, metadata)
     whole = set_title(metadata)
     if not whole or whole == metadata.get("title"):
         return result
-    for step in (SET_PUBLISHER, SET_PUBLISHER_DATE):
-        found = run_cascade(
-            nli_client,
-            [step],
-            {**metadata, "title": whole},
-            max_records=max_records,
-        )
+    for step in catalog.set_steps:
+        found = run_cascade(client, [step], {**metadata, "title": whole})
         _add(result, found)
         if found.total_hits <= len(found.records):
             break
@@ -318,40 +249,28 @@ def _add(result: CascadeResult, found: CascadeResult) -> None:
     ]
 
 
-def search_lc(metadata: dict, max_records: int = MAX_RECORDS) -> CascadeResult:
-    """Search the Library of Congress using the LC cascade."""
-    return run_cascade(
-        lc_client, LC_CASCADE, _for_lc(metadata), max_records=max_records
-    )
-
-
 # --- ISBN lookup ---
 
 
 def isbn_lookup(isbn: str) -> dict[str, CascadeResult]:
-    """Look up an ISBN in each catalog: what each found, by its code.
+    """Look up an ISBN: what each catalog asked found, by its code.
 
+    The catalogs of last resort are asked when none of the others has it.
     One catalog failing does not lose what the others found; its result
     says what went wrong.
     """
-    number = cql_value(isbn)
-    return at_once(
-        {
-            "NLI": lambda: _find(nli_client, f"alma.isbn={number}"),
-            "LC": lambda: _find(lc_client, f"bath.isbn={number}"),
-            "DNB": lambda: _find(
-                dnb_client, f"dnb.num={number}", record_schema="MARC21-xml"
-            ),
-        }
-    )
 
+    def ask(catalog: Catalog) -> CascadeResult:
+        query = f"{catalog.isbn_index}={cql_value(isbn)}"
+        result, total_hits, records = _ask(client_for(catalog), query)
+        return CascadeResult(
+            query_used=query if records else "",
+            records=records,
+            total_hits=total_hits,
+            error=result.error,
+        )
 
-def _find(client: SRUClient, query: str, **options) -> CascadeResult:
-    """The records one query finds in one catalog."""
-    result, total_hits, records = _ask(client, query, **options)
-    return CascadeResult(
-        query_used=query if records else "",
-        records=records,
-        total_hits=total_hits,
-        error=result.error,
-    )
+    found = _at_once((c for c in in_use() if not c.last_resort), ask)
+    if any(answer.records for answer in found.values()):
+        return found
+    return found | _at_once((c for c in in_use() if c.last_resort), ask)

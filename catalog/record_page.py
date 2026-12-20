@@ -18,6 +18,7 @@ from catalog.language_codes import language_name
 from catalog.models import Record, Series
 from catalog.relators import role_names
 from catalog.results import Selection, series_url
+from sources.catalogs import OWN_NUMBERS
 
 # A summary or a set of notes longer than this, in characters, opens
 # folded, so that a long list of contents does not push the subjects and
@@ -41,8 +42,7 @@ IDENTIFIERS = (
     ("ISBN", "ISBN"),
     ("LCCN", "LCCN"),
     ("OCLC", "OCLC"),
-    ("NLI", "NLI"),
-    ("DNB", "DNB"),
+    *((code, catalog.short) for code, catalog in OWN_NUMBERS.items()),
     ("VIAF", "VIAF"),
 )
 

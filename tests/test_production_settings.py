@@ -21,6 +21,7 @@ from django.db import connection
 from django.test import Client, RequestFactory, override_settings
 
 from otzar.client_ip import client_ip
+from sources.catalogs import CATALOGS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -96,16 +97,17 @@ from django.conf import settings
 django.setup()
 from catalog.id_generation import get_prefix
 from sources import covers, sru, viaf
+from sources.catalogs import CATALOGS
 print(json.dumps({
     "data_dir": str(settings.DATA_DIR),
     "hosts": settings.ALLOWED_HOSTS,
     "prefix": get_prefix(),
     "covers": covers._get_base_url(),
-    "catalogs": [
-        c.base_url for c in (sru.nli_client, sru.lc_client, sru.dnb_client)
-    ],
+    "catalogs": [sru.client_for(c).base_url for c in CATALOGS],
     "viaf": viaf.VIAFClient().base_url,
-    "delays": [sru.nli_client._get_delay(), viaf.VIAFClient().delay],
+    "delays": [
+        sru.client_for(CATALOGS[0])._get_delay(), viaf.VIAFClient().delay
+    ],
 }))
 """
 
@@ -117,9 +119,7 @@ def test_an_empty_setting_means_its_default():
         "ALLOWED_HOSTS",
         "RECORD_ID_PREFIX",
         "COVER_API_URL",
-        "SRU_NLI_URL",
-        "SRU_LC_URL",
-        "SRU_DNB_URL",
+        *(f"SRU_{catalog.code}_URL" for catalog in CATALOGS),
         "SRU_VIAF_URL",
         "SRU_REQUEST_DELAY",
     ]

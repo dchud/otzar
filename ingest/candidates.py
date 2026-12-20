@@ -13,11 +13,8 @@ from collections import defaultdict
 from catalog.isbn import both_forms
 from catalog.models import ExternalIdentifier, Record
 from catalog.utils import description_text, strip_marc_punctuation
+from sources.catalogs import OWN_NUMBERS
 from sources.marc import coded_year, stored_control_field
-
-# The catalogs whose own number for a record is kept with it. LC's is
-# the LCCN, which every candidate carries in a field of its own.
-CONTROL_NUMBER_TYPES = {"NLI": "NLI", "DNB": "DNB"}
 
 
 def candidate_key(candidate):
@@ -85,11 +82,11 @@ def as_record(candidate):
 def control_number(candidate):
     """The type and value of the number its own catalog files this
     record under, or None."""
-    kind = CONTROL_NUMBER_TYPES.get(candidate.get("source_catalog"))
+    code = candidate.get("source_catalog")
     number = stored_control_field(candidate.get("source_marc"), "001")
-    if not kind or not number or not number.strip():
+    if code not in OWN_NUMBERS or not number or not number.strip():
         return None
-    return kind, number.strip()
+    return code, number.strip()
 
 
 def isbn_entries(candidate):

@@ -21,7 +21,8 @@ typing as possible. There are three ways in:
 
 - **Scan a barcode.** The ISBN is looked up simultaneously in the
   National Library of Israel, the Library of Congress and the Deutsche
-  Nationalbibliothek over SRU. Candidate records are shown for review.
+  Nationalbibliothek over SRU, and in three more catalogs when those have
+  nothing. Candidate records are shown for review.
 - **Photograph the title page.** The image is sent to the Anthropic API,
   which returns the title, author, publisher, place and date — handling Hebrew
   typography, ALA-LC romanization and gematria dates. The extracted

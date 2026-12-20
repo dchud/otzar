@@ -1,8 +1,8 @@
 """SRU (Search/Retrieve via URL) client for querying library catalogs.
 
-Provides a configurable SRU client with pre-built instances for NLI, LC,
-and VIAF catalogs. Uses httpx for HTTP, with polite delays between requests
-and structured error handling via result dataclasses.
+``client_for`` gives the client for a catalog in ``sources.catalogs``.
+Uses httpx for HTTP, with polite delays between requests and structured
+error handling via result dataclasses.
 
 Successful responses are cached; see :meth:`SRUClient.search`.
 """
@@ -13,10 +13,12 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import cache
 
 import httpx
 
 from sources.cache import ResponseCache, ttl_for_count
+from sources.catalogs import Catalog
 
 # One shared cache for every client instance. ResponseCache holds no
 # state of its own -- it is a thin wrapper over Django's cache framework,
@@ -167,6 +169,8 @@ class SRUClient:
         The SRU endpoint URL.
     version : str
         SRU protocol version (default ``"1.1"``).
+    record_schema : str
+        The format to ask for records in (default ``"marcxml"``).
     request_delay : float | None
         Seconds from one HTTP request to the next. If None, reads
         ``SRU_REQUEST_DELAY`` from the environment (default 1).
@@ -174,6 +178,7 @@ class SRUClient:
 
     base_url: str
     version: str = "1.1"
+    record_schema: str = "marcxml"
     request_delay: float | None = None
 
     def __post_init__(self):
@@ -200,7 +205,6 @@ class SRUClient:
         self,
         query: str,
         max_records: int = 20,
-        record_schema: str = "marcxml",
     ) -> SRUResult:
         """Execute an SRU searchRetrieve request.
 
@@ -222,7 +226,7 @@ class SRUClient:
             query=query,
             version=self.version,
             max_records=max_records,
-            record_schema=record_schema,
+            record_schema=self.record_schema,
         )
 
         cached = _response_cache.get(self.base_url, params)
@@ -257,33 +261,16 @@ class SRUClient:
         return result
 
 
-# --- Pre-configured catalog instances ---
+# --- The client for a catalog ---
 
 
-def _nli_client() -> SRUClient:
-    base = (
-        os.environ.get("SRU_NLI_URL")
-        or "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST"
+@cache
+def client_for(catalog: Catalog) -> SRUClient:
+    """The one client that asks *catalog*, so that every request to it
+    waits for its turn."""
+    address = os.environ.get(f"SRU_{catalog.code}_URL")
+    return SRUClient(
+        base_url=address or catalog.url,
+        version=catalog.version,
+        record_schema=catalog.schema,
     )
-    return SRUClient(base_url=base, version="1.2")
-
-
-def _lc_client() -> SRUClient:
-    base = os.environ.get("SRU_LC_URL") or "http://lx2.loc.gov:210/LCDB"
-    return SRUClient(base_url=base, version="1.1")
-
-
-def _dnb_client() -> SRUClient:
-    base = os.environ.get("SRU_DNB_URL") or "https://services.dnb.de/sru/dnb"
-    return SRUClient(base_url=base, version="1.1")
-
-
-def _viaf_client() -> SRUClient:
-    base = os.environ.get("SRU_VIAF_URL") or "https://viaf.org/viaf/search"
-    return SRUClient(base_url=base, version="1.1")
-
-
-nli_client = _nli_client()
-lc_client = _lc_client()
-dnb_client = _dnb_client()
-viaf_client = _viaf_client()

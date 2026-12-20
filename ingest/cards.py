@@ -23,6 +23,7 @@ from ingest.candidates import (
     identifiers,
     isbn_entries,
 )
+from sources.catalogs import OWN_NUMBERS
 from sources.score import AGREED, DISAGREED, PARTIAL
 
 
@@ -188,7 +189,7 @@ class Card:
             if kind == "ISBN":
                 if number := self._isbn():
                     yield number
-            elif kind in by_kind and kind not in ("NLI", "DNB"):
+            elif kind in by_kind and kind not in OWN_NUMBERS:
                 yield CardNumber(label, by_kind[kind])
 
     @property

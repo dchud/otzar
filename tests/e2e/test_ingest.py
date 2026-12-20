@@ -1,7 +1,8 @@
 """End-to-end tests for ingest workflows."""
 
 import re
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 from playwright.sync_api import expect
@@ -13,6 +14,10 @@ from sources.sru import SRUResult
 from tests.candidates import answers, named, published_by
 from tests.e2e.conftest import add_new, login
 from tests.test_marc import DNB_SRU_XML, LC_SUBJECTS_SRU_XML
+
+K10PLUS_ANSWER = (
+    Path(__file__).parents[1] / "fixtures" / "sru" / "new_ideas_k10plus.xml"
+).read_text()
 
 # Simulated ISBN lookup result (what sources.cascade.isbn_lookup returns)
 MOCK_ISBN_RESULT = {
@@ -296,6 +301,21 @@ class TestMarcParsingOnConfirmPage:
     record shape, exercised at both levels.
     """
 
+    @pytest.fixture
+    def only_found_at(self, monkeypatch):
+        """One catalog gives this answer, and the rest cannot be reached."""
+
+        def answer(code, xml):
+            def client_for(catalog):
+                found = SRUResult(success=False, error="no match")
+                if catalog.code == code:
+                    found = SRUResult(success=True, data=xml)
+                return Mock(search=Mock(return_value=found))
+
+            monkeypatch.setattr("sources.cascade.client_for", client_for)
+
+        return answer
+
     def _look_up(self, page, live_server, isbn):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
@@ -304,15 +324,10 @@ class TestMarcParsingOnConfirmPage:
         page.get_by_role("link", name="Use this record").click()
         page.wait_for_url("**/ingest/confirm/**", timeout=10000)
 
-    @patch("sources.cascade.dnb_client.search")
-    @patch("sources.cascade.lc_client.search")
-    @patch("sources.cascade.nli_client.search")
     def test_no_non_sorting_delimiters_reach_the_page(
-        self, mock_nli, mock_lc, mock_dnb, page, live_server, staff_user
+        self, page, live_server, staff_user, only_found_at
     ):
-        mock_nli.return_value = SRUResult(success=False, error="no match")
-        mock_lc.return_value = SRUResult(success=False, error="no match")
-        mock_dnb.return_value = SRUResult(success=True, data=DNB_SRU_XML)
+        only_found_at("DNB", DNB_SRU_XML)
         ensure_fts_table()
 
         self._look_up(page, live_server, "9783123456787")
@@ -324,23 +339,28 @@ class TestMarcParsingOnConfirmPage:
         series = page.get_by_text("Klavierbibliothek").first.inner_text()
         assert not any(0x80 <= ord(char) <= 0x9F for char in series)
 
-    @patch("sources.cascade.dnb_client.search")
-    @patch("sources.cascade.lc_client.search")
-    @patch("sources.cascade.nli_client.search")
-    def test_each_subject_listed_once_with_its_subdivisions(
-        self,
-        mock_nli,
-        mock_lc,
-        mock_dnb,
-        page,
-        live_server,
-        staff_user,
+    def test_a_book_only_a_catalog_of_last_resort_has(
+        self, page, live_server, staff_user, only_found_at
     ):
-        mock_nli.return_value = SRUResult(success=False, error="no match")
-        mock_dnb.return_value = SRUResult(success=False, error="no match")
-        mock_lc.return_value = SRUResult(
-            success=True, data=LC_SUBJECTS_SRU_XML
+        only_found_at("K10PLUS", K10PLUS_ANSWER)
+        ensure_fts_table()
+
+        self._look_up(page, live_server, "9780452265332")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "New ideas from dead economists : an introduction to modern"
         )
+        page.get_by_role("button", name="Add to catalog").click()
+        page.get_by_role("status").get_by_role("link").click()
+
+        expect(page.get_by_role("main")).to_contain_text(
+            "K10plus union catalog"
+        )
+        assert Record.objects.get().source_catalog == "K10PLUS"
+
+    def test_each_subject_listed_once_with_its_subdivisions(
+        self, page, live_server, staff_user, only_found_at
+    ):
+        only_found_at("LC", LC_SUBJECTS_SRU_XML)
         ensure_fts_table()
 
         self._look_up(page, live_server, "9780123456786")

@@ -65,16 +65,16 @@ def test_httpx_held_at_warning_regardless_of_debug():
         assert logging.getLogger(name).getEffectiveLevel() == logging.WARNING
 
 
-def test_unparseable_marc_record_logs_a_debug_line(caplog):
+def test_a_marc_record_that_cannot_be_read_is_logged(caplog):
     """The record mrrc can't parse is skipped, not silently dropped."""
-    with caplog.at_level(logging.DEBUG, logger="sources.marc"):
+    with caplog.at_level(logging.WARNING, logger="sources.marc"):
         count, records = extract_marc_records(UNPARSEABLE_SRU_XML)
 
     assert count == 1
     assert records == []
     assert any(
         record.name == "sources.marc"
-        and record.levelno == logging.DEBUG
+        and record.levelno == logging.WARNING
         and "could not parse" in record.getMessage()
         for record in caplog.records
     )

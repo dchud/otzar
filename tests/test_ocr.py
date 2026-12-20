@@ -906,28 +906,31 @@ class TestTitlePagePoll:
         response = c_staff.get("/ingest/scan-title/poll/")
         assert f"title-page-card-{scan.pk}".encode() in response.content
 
-    @patch("ingest.views.search_lc")
-    @patch("ingest.views.search_nli")
-    def test_search_cascade(self, mock_nli, mock_lc, client_logged_in):
+    @patch("ingest.views.title_search")
+    def test_search_cascade(self, search, client_logged_in):
         from sources.cascade import CascadeResult
 
-        mock_nli.return_value = CascadeResult(
-            query_used="test",
-            step="title",
-            records=[
-                {
-                    "title": "Test Book",
-                    "authors": [named("Some Author")],
-                    "date": "1900",
-                    "publishers": [published_by("Some Press", "Jerusalem")],
-                    "place": "Jerusalem",
-                    "isbn": "123",
-                    "source_catalog": "NLI",
-                }
-            ],
-            total_hits=1,
-        )
-        mock_lc.return_value = CascadeResult()
+        search.return_value = {
+            "NLI": CascadeResult(
+                query_used="test",
+                step="title",
+                records=[
+                    {
+                        "title": "Test Book",
+                        "authors": [named("Some Author")],
+                        "date": "1900",
+                        "publishers": [
+                            published_by("Some Press", "Jerusalem")
+                        ],
+                        "place": "Jerusalem",
+                        "isbn": "123",
+                        "source_catalog": "NLI",
+                    }
+                ],
+                total_hits=1,
+            ),
+            "LC": CascadeResult(),
+        }
 
         response = client_logged_in.post(
             "/ingest/upload-title/",
@@ -946,8 +949,7 @@ class TestTitlePagePoll:
         )
 
         assert response.status_code == 200
-        mock_nli.assert_called_once()
-        mock_lc.assert_called_once()
+        search.assert_called_once()
         # Candidates render fully \u2014 title, author, date, publisher, ISBN
         # all visible. Guards against the bug where the OCR cascade-search
         # path passed raw candidates instead of {"data": ..., "json": ...}
@@ -960,28 +962,27 @@ class TestTitlePagePoll:
         assert "ISBN 123" in strip_tags(response.content.decode())
         assert b"National Library of Israel" in response.content
 
-    @patch("ingest.views.search_lc")
-    @patch("ingest.views.search_nli")
-    def test_search_cascade_shows_matched_step(
-        self, mock_nli, mock_lc, client_logged_in
-    ):
+    @patch("ingest.views.title_search")
+    def test_search_cascade_shows_matched_step(self, search, client_logged_in):
         """The results header names which cascade step matched for each
         catalog, so a broad title-only fallback doesn't read the same
         as a match on publisher, place, and date."""
         from sources.cascade import CascadeResult
 
-        mock_nli.return_value = CascadeResult(
-            query_used='alma.title="Test Book"',
-            step="title",
-            records=[
-                {
-                    "title": "Test Book",
-                    "source_catalog": "NLI",
-                }
-            ],
-            total_hits=1,
-        )
-        mock_lc.return_value = CascadeResult()
+        search.return_value = {
+            "NLI": CascadeResult(
+                query_used='alma.title="Test Book"',
+                step="title",
+                records=[
+                    {
+                        "title": "Test Book",
+                        "source_catalog": "NLI",
+                    }
+                ],
+                total_hits=1,
+            ),
+            "LC": CascadeResult(),
+        }
 
         response = client_logged_in.post(
             "/ingest/upload-title/",
@@ -1005,17 +1006,18 @@ class TestTitlePagePoll:
         assert b"alma.title=&quot;Test Book&quot;" in response.content
         assert "LC: nothing matched" in text
 
-    @patch("ingest.views.search_lc")
-    @patch("ingest.views.search_nli")
+    @patch("ingest.views.title_search")
     def test_search_cascade_reports_a_failed_source(
-        self, mock_nli, mock_lc, client_logged_in
+        self, search, client_logged_in
     ):
         """A catalog that could not be searched is called out rather
         than silently contributing nothing to the candidate list."""
         from sources.cascade import CascadeResult
 
-        mock_nli.return_value = CascadeResult(error="timed out")
-        mock_lc.return_value = CascadeResult()
+        search.return_value = {
+            "NLI": CascadeResult(error="timed out"),
+            "LC": CascadeResult(),
+        }
 
         response = client_logged_in.post(
             "/ingest/upload-title/",

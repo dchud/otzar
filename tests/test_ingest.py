@@ -580,14 +580,11 @@ class TestScanLists:
         assert "From a barcode" in html
         assert "From a title page" not in html
 
-    @patch("ingest.views.search_lc")
-    @patch("ingest.views.search_nli")
-    def test_a_corrected_reading_is_kept(
-        self, mock_nli, mock_lc, client_logged_in
-    ):
+    @patch("ingest.views.title_search")
+    def test_a_corrected_reading_is_kept(self, search, client_logged_in):
         from sources.cascade import CascadeResult
 
-        mock_nli.return_value = mock_lc.return_value = CascadeResult()
+        search.return_value = {"NLI": CascadeResult(), "LC": CascadeResult()}
         scan = scan_with(scan_type="ocr", ocr_output={"title": "Sefor"})
         client_logged_in.post(
             "/ingest/upload-title/",
@@ -598,9 +595,9 @@ class TestScanLists:
         again = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/edit/")
         assert 'value="Sefer"' in again.content.decode()
 
-    @patch("ingest.views.search_nli")
+    @patch("ingest.views.title_search")
     def test_a_photo_already_dealt_with_is_not_searched_again(
-        self, mock_nli, client_logged_in
+        self, search, client_logged_in
     ):
         scan = scan_with(
             {"title": "Kept"}, scan_type="ocr", status="confirmed"
@@ -610,7 +607,7 @@ class TestScanLists:
             {"action": "search", "scan_id": scan.pk, "title": "Sefer"},
         )
         assert response.status_code == 409
-        mock_nli.assert_not_called()
+        search.assert_not_called()
         scan.refresh_from_db()
         assert scan.candidate_records == [{"title": "Kept"}]
 
@@ -651,10 +648,9 @@ class TestCandidatePayloadStaysOnTheServer:
         assert "00000nam a2200000 a 4500" not in html
         assert "/ingest/confirm/" in html
 
-    @patch("ingest.views.search_lc")
-    @patch("ingest.views.search_nli")
+    @patch("ingest.views.title_search")
     def test_title_page_search_result_carries_no_candidate_payload(
-        self, mock_nli, mock_lc, client_logged_in, user
+        self, search, client_logged_in, user
     ):
         from ingest.models import ScanResult
         from sources.cascade import CascadeResult
@@ -665,8 +661,10 @@ class TestCandidatePayloadStaysOnTheServer:
             ocr_output={"title": "Biblia Hebraica Stuttgartensia"},
             scanned_by=user,
         )
-        mock_nli.return_value = CascadeResult(records=[self.CANDIDATE])
-        mock_lc.return_value = CascadeResult(records=[])
+        search.return_value = {
+            "NLI": CascadeResult(records=[self.CANDIDATE]),
+            "LC": CascadeResult(records=[]),
+        }
 
         response = client_logged_in.post(
             "/ingest/upload-title/",
