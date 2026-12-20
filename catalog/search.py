@@ -606,21 +606,6 @@ class Spellings:
         ]
 
 
-def commonest_first(words):
-    """*words* with the one in most records first. Those in as many, or
-    in none, keep their order."""
-    ensure_fts_table()
-    counts = {}
-    with connection.cursor() as cursor:
-        for word in words:
-            cursor.execute(
-                f"SELECT COUNT(*) FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH %s",
-                [f"- sounds : {_phrase([_read_alike(word)])}"],
-            )
-            counts[word] = cursor.fetchone()[0]
-    return sorted(words, key=lambda word: -counts[word])
-
-
 def other_spellings(query, record_ids):
     """The spellings other than the typed ones that *query* found in the
     records *record_ids*, the commonest first."""

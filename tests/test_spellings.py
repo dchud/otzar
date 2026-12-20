@@ -10,7 +10,6 @@ from catalog.search import (
     FTS_COLUMNS,
     FTS_TABLE,
     MAX_QUERY_WORDS,
-    commonest_first,
     ensure_fts_table,
     find,
     index_record,
@@ -345,18 +344,6 @@ class TestNamingTheSpellings:
         only()
         _add("The Dybbuk, by An-ski")
         assert _others("Ansky") == ["An-ski"]
-
-    def test_a_group_is_put_in_the_order_of_the_records(self):
-        for title in ("Shabbos", "Shabbos", "Sabbath"):
-            _add(title)
-        assert commonest_first(
-            ["Shabbat", "Shabbes", "Sabbath", "Shabbos"]
-        ) == [
-            "Shabbos",
-            "Sabbath",
-            "Shabbat",
-            "Shabbes",
-        ]
 
 
 def _offers(text):
