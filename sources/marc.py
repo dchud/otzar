@@ -67,6 +67,57 @@ _DESCRIPTION_PUNCTUATION = {"b": " : ", "c": " ; ", "e": " + "}
 _EDITION_PUNCTUATION = {"b": " / "}
 _ELEMENT_END_RE = re.compile(r"\s*[:;,+/\u060c\u061b]?\s*$")
 
+# How a catalog says that it has no place or no publisher to give: in
+# words, as RDA has it, or with the abbreviations of AACR2 and of German,
+# Hebrew and Yiddish cataloging. Each stands for the whole of a subfield,
+# and an abbreviation has its periods or its gershayim, so that
+# "S.N. Adler" and a publisher called SN are names. Catalogs write many
+# marks for the gershayim: the National Library of Israel has חמו/ל.
+_NOT_KNOWN = (
+    r".*\bnot identified",
+    r".*\bnicht ermittelbar",
+    r".*\bלא ידוע",
+    r"(?:(?:place|publisher|name|location) .*)?unknown",
+    # Sine loco, sine nomine. Some records have the first in $b.
+    r"s\. ?[ln]",
+    # Ohne Ort, ohne Verlag.
+    r"o\. ?[ov]",
+    r"ohne (?:orts|verlags)angabe",
+    # "Lacking", alone or with what is lacking: the place, the publisher
+    # (short, in Hebrew letters and romanized), the printer's name.
+    r"חסר(?: (?:מקום|מוציא|שם).*)?",
+    r"ח\W*מו\W+ל",
+    r"[ḥh]\. ?mo\. ?l",
+    r"בלי שם ה?מדפיס",
+    # Yiddish for "without a publisher", and romanized.
+    r"אפ\W+ג",
+    r"o\. ?fg",
+)
+# Short for "place lacking". In $b the same letters are a person's
+# initials.
+_NO_PLACE = r"ח\W+מ"
+_NOT_KNOWN_RE = {
+    code: re.compile(rf"\W*(?:{'|'.join(forms)})\W*", re.IGNORECASE)
+    for code, forms in (("a", (*_NOT_KNOWN, _NO_PLACE)), ("b", _NOT_KNOWN))
+}
+
+_CLOSING = {"[": "]", "(": ")"}
+_OPENING = {"]": "[", ")": "("}
+_PARENTHESIZED_RE = re.compile(r"\([^()]*\)")
+
+# A series title that is nothing but what introduces a number: "#", or
+# the semicolon ISBD puts between the two, in "; 134".
+_NO_SERIES_TITLE_RE = re.compile(r"\W*(?:;.*)?")
+
+# A code in MARC's list of languages. A record can have three blanks
+# instead, for no information, or "|||" for no attempt to code.
+_LANGUAGE_CODE_RE = re.compile(r"[a-z]{3}")
+
+# How the Deutsche Nationalbibliothek enters a period at the end of a
+# chain of subjects: ":z Geschichte 1985-1995". The marker is part of its
+# input format and is left in some of the headings it makes by machine.
+_CHAIN_PERIOD_RE = re.compile(r":z\s")
+
 # The 5XX notes that describe the edition, and so any copy of it. The
 # rest are about the holding library: access and use (506, 540), how it
 # got its copy and from whom (541, 561), that copy's binding and repair
@@ -565,17 +616,25 @@ def _subfield_text(field: mrrc.Field, leave_out=frozenset()) -> str:
     return " ".join(filter(None, values))
 
 
-def _isbd(field: mrrc.Field, codes: str, punctuation: dict) -> str:
+def _transcribed(subfield: mrrc.Subfield) -> str:
+    """A subfield as the catalog wrote it, without invisible characters."""
+    value = strip_control_characters(subfield.value) or ""
+    return _DIRECTION_MARK_RE.sub("", value).strip()
+
+
+def _isbd(
+    field: mrrc.Field, codes: str, punctuation: dict, read=_transcribed
+) -> str:
     """The field's *codes* as one ISBD area: "Place : Publisher, date".
 
     Each element is set off by its own punctuation whether or not the
-    catalog wrote it in, and never by both.
+    catalog wrote it in, and never by both. *read* gives the text of a
+    subfield, or "" to leave it out.
     """
     area = ""
     for subfield in field.subfields():
-        value = strip_control_characters(subfield.value) or ""
-        value = _DIRECTION_MARK_RE.sub("", value).strip()
-        if subfield.code not in codes or not value:
+        value = read(subfield) if subfield.code in codes else ""
+        if not value:
             continue
         mark = punctuation.get(subfield.code, " ")
         if area and mark != " ":
@@ -630,6 +689,47 @@ def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
     ]
 
 
+def _is_not_known(subfield: mrrc.Subfield) -> bool:
+    """Whether a $a or $b says only that the place or publisher is not
+    known."""
+    form = _NOT_KNOWN_RE.get(subfield.code)
+    return bool(form and form.fullmatch(_clean(subfield.value)))
+
+
+def _whole_brackets(text: str) -> str:
+    """*text* with both halves of each of its brackets.
+
+    Brackets around several subfields leave half of the pair in one and
+    half in another: "[London :" and "Britons Pub. Co.]". Square ones mark
+    what the cataloger supplied, so each value gets a pair of its own, as
+    ISBD has it written. Parentheses around the whole of a value are
+    punctuation, and are left out.
+    """
+    body = strip_marc_punctuation(text)
+    if not body:
+        return text
+    before, after = "", ""
+    for char in body:
+        if char in _CLOSING:
+            after = _CLOSING[char] + after
+        elif after and char == after[0]:
+            after = after[1:]
+        elif char in _OPENING:
+            before = _OPENING[char] + before
+    whole = f"{before}{body}{after}"
+    if _PARENTHESIZED_RE.fullmatch(whole):
+        whole = whole[1:-1].strip()
+    return text.replace(body, whole, 1)
+
+
+def _place_or_publisher(subfield: mrrc.Subfield) -> str:
+    """The place in a $a or the publisher in a $b, or "" for one that is
+    not known."""
+    if _is_not_known(subfield):
+        return ""
+    return _whole_brackets(_clean(subfield.value))
+
+
 def _publication(record: mrrc.Record) -> dict:
     """Where, by whom and when the book was published.
 
@@ -640,6 +740,10 @@ def _publication(record: mrrc.Record) -> dict:
     Most catalogs romanize that field, and its 880 has the statement as
     printed, in the item's own script. An 880 linked to nothing can only
     be the same statement, since a record makes one.
+
+    A place or publisher that the field says is not known is left out, and
+    none is looked for elsewhere. The statement then goes with the record,
+    to say so in the catalog's words.
     """
 
     def preference(pair):
@@ -660,20 +764,24 @@ def _publication(record: mrrc.Record) -> dict:
             _isbd(each, "abc", _PUBLICATION_PUNCTUATION) if each else ""
             for each in (field, other)
         )
+        if non_latin_letters(printed) <= non_latin_letters(statement):
+            left_out = any(map(_is_not_known, field.subfields()))
+            printed = statement if left_out else None
         return {
             "publishers": _publishers(field),
-            "place": _isbd(field, "a", _PUBLICATION_PUNCTUATION) or None,
+            "place": (
+                _isbd(
+                    field, "a", _PUBLICATION_PUNCTUATION, _place_or_publisher
+                )
+                or None
+            ),
             # The date as printed, for display. The year a record sorts
             # and files by is the coded one in 008 (see ``coded_year``),
             # never this: $c carries Hebrew-calendar years, brackets,
             # ranges and corrections that no reading of its digits can
             # be trusted with.
             "date": " ".join(_subfield_values(field, ["c"])) or None,
-            "publication_statement": (
-                printed
-                if non_latin_letters(printed) > non_latin_letters(statement)
-                else None
-            ),
+            "publication_statement": printed,
         }
     return {
         "publishers": [],
@@ -688,18 +796,23 @@ def _publishers(field: mrrc.Field) -> list[dict]:
 
     A field can name several, each after the place or places it
     published from: "New York ; London : Schocken ; Jerusalem : Magnes".
-    One with no place of its own shares the place before it.
+    One with no place of its own shares the place before it, and one whose
+    place is not known has none.
     """
     publishers: dict[str, str] = {}
     places: list[str] = []
     named = False
     for subfield in field.subfields():
-        value = strip_marc_punctuation(_clean(subfield.value)).rstrip(" ;:")
-        if subfield.code == "a" and value:
+        if subfield.code not in ("a", "b"):
+            continue
+        value = strip_marc_punctuation(_place_or_publisher(subfield))
+        value = value.rstrip(" ;:")
+        if subfield.code == "a":
             places = [value] if named else [*places, value]
             named = False
-        elif subfield.code == "b" and value:
-            publishers.setdefault(value, " ; ".join(places))
+        else:
+            if value:
+                publishers.setdefault(value, " ; ".join(filter(None, places)))
             named = True
     return [
         {"name": name, "place": place} for name, place in publishers.items()
@@ -863,12 +976,56 @@ def _subject_headings(record: mrrc.Record) -> list[str]:
     A record catalogued in two vocabularies at once carries the same
     heading twice, once per field, and only $2 tells them apart. It is
     given once.
+
+    A period from a chain of subjects is left out. It dates the subjects
+    before it and is not one itself: where it is coded as a period, it is
+    in 648, which is not read here either.
     """
     return unique(
         heading
         for field in record.fields()
-        if field.tag in _SUBJECTS and (heading := _heading(field, field.tag))
+        if field.tag in _SUBJECTS
+        and (heading := _heading(field, field.tag))
+        and not _CHAIN_PERIOD_RE.match(heading)
     )
+
+
+def _series_statement(
+    record: mrrc.Record, tag: str
+) -> tuple[str | None, str | None]:
+    """The title and the volume in the first of the record's *tag* fields.
+
+    One with nothing in the title's place but a number names no series.
+    """
+    title, volume = (
+        value and _whole_brackets(value)
+        for value in (get_field_value(record, tag, [code]) for code in "av")
+    )
+    if title and _NO_SERIES_TITLE_RE.fullmatch(title):
+        title = None
+    return title, volume
+
+
+def _language(record: mrrc.Record) -> str | None:
+    """The code for the language of the text, from 008/35-37.
+
+    Where that holds no code, it is the one in 041 $a, which codes the
+    language of the text too. Of several there the first may be the main
+    one or only the first in the alphabet, so none is taken. A second
+    indicator of 7 means the code is from another list than MARC's.
+    """
+    code = (get_field_value(record, "008") or "")[35:38]
+    if _LANGUAGE_CODE_RE.fullmatch(code):
+        return code
+    codes = [
+        code
+        for field in record.get_fields("041")
+        if field.indicator2 != "7"
+        for code in _subfield_values(field, ["a"])
+    ]
+    if len(codes) == 1 and _LANGUAGE_CODE_RE.fullmatch(codes[0]):
+        return codes[0]
+    return None
 
 
 # How much of a coded year is known. A Date 1 of ``195u`` places the
@@ -937,18 +1094,20 @@ def parse_record(marc_record: mrrc.Record) -> dict:
       7XX, each a dict of its ``name`` in full, ``name_romanized`` where
       the record gives both scripts, and ``roles`` as MARC relator codes
     - ``publishers`` -- from 260 or 264, each a dict of its ``name`` and
-      its ``place``
-    - ``place`` -- the places in that field
+      its ``place``, without any that the field says is not known
+    - ``place`` -- the places in that field, likewise
     - ``date`` -- the date in that field, as printed
     - ``publication_statement`` -- place, publisher and date in the
       item's own script, from the 880 linked to that field, where the
-      field romanizes them
+      field romanizes them; or from the field itself, where it says that
+      the place or the publisher is not known
     - ``edition`` -- list of 250 statements, in the item's own script
     - ``physical_description`` -- list of 300 statements
     - ``summary`` -- list of 520 summaries
     - ``catalog_notes`` -- list of the 5XX notes about the edition,
       without those about the holding library's copy or its record
-    - ``language`` -- from 008 positions 35--37
+    - ``language`` -- from 008 positions 35--37, or 041$a where those
+      hold no code
     - ``isbn`` -- from 020$a
     - ``subjects`` -- list of the headings in 600, 610, 611, 630, 650 and
       651, each with its subdivisions, deduplicated
@@ -1028,8 +1187,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     result["catalog_notes"] = _edition_notes(marc_record)
 
     # --- Language ---
-    f008 = get_field_value(marc_record, "008")
-    result["language"] = f008[35:38] if f008 and len(f008) >= 38 else None
+    result["language"] = _language(marc_record)
 
     # --- ISBN ---
     isbns, invalid_isbns = _isbns(marc_record)
@@ -1064,10 +1222,10 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     result["dewey_classification"] = dewey
 
     # --- Series ---
-    authorized_title = get_field_value(marc_record, "830", ["a"])
-    transcribed_title = get_field_value(marc_record, "490", ["a"])
-    authorized_volume = get_field_value(marc_record, "830", ["v"])
-    transcribed_volume = get_field_value(marc_record, "490", ["v"])
+    authorized_title, authorized_volume = _series_statement(marc_record, "830")
+    transcribed_title, transcribed_volume = _series_statement(
+        marc_record, "490"
+    )
 
     # The authorized form decides identity; the transcribed form is kept
     # because it is what is printed on the volume in hand. See
@@ -1083,8 +1241,9 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     # where neither is present. Rare -- one record in the surveyed
     # corpus, and none published before 1970 -- but free to read.
     if not result["series_title"]:
-        result["series_title"] = get_field_value(marc_record, "440", ["a"])
-        result["series_volume"] = get_field_value(marc_record, "440", ["v"])
+        result["series_title"], result["series_volume"] = _series_statement(
+            marc_record, "440"
+        )
 
     # $x is the ISSN in a series field. The only assigned identifier
     # anywhere in the set problem, and nearly absent: six records of

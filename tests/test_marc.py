@@ -13,7 +13,7 @@ from sources.marc import (
     record_to_marcjson,
     strip_control_characters,
 )
-from tests.candidates import named
+from tests.candidates import marc_record, named
 
 # ---------------------------------------------------------------------------
 # Fixtures: minimal SRU XML envelopes with embedded MARCXML
@@ -1118,6 +1118,95 @@ class TestSeriesFormPreference:
 
         assert parsed["series_title"] is None
         assert parsed["series_traced"] is None
+
+
+class TestSeriesTitle:
+    @pytest.mark.parametrize("statement", ["$a#$v296", "$a ; 134", "$a ;$v7"])
+    def test_a_number_alone_names_no_series(self, statement):
+        parsed = parse_record(_record_with_series([("490", "0", statement)]))
+
+        assert parsed["series_title"] is None
+        assert parsed["series_title_transcribed"] is None
+
+    def test_a_number_alone_does_not_hide_the_authorized_title(self):
+        record = _record_with_series(
+            [("490", "1", "$a ; 134"), ("830", " ", "$aStudia Judaica")]
+        )
+
+        assert parse_record(record)["series_title"] == "Studia Judaica"
+
+    @pytest.mark.parametrize(
+        "title", ["1650-1850 ;", "10/18 ;", "dtv ; 134", "... Jahre"]
+    )
+    def test_a_title_with_numbers_or_marks_is_kept(self, title):
+        parsed = parse_record(
+            _record_with_series([("490", "1", f"$a{title}$v27")])
+        )
+
+        assert parsed["series_title"] == title
+
+    def test_brackets_around_title_and_number_are_whole_in_each(self):
+        record = _record_with_series(
+            [("440", "0", "$a[Thèses religieuses ;$vno 186]")]
+        )
+        parsed = parse_record(record)
+
+        assert parsed["series_title"] == "[Thèses religieuses] ;"
+        assert parsed["series_volume"] == "[no 186]"
+
+
+class TestLanguage:
+    """008/35-37 is read by position, and 041 where it holds no code."""
+
+    @staticmethod
+    def _language(f008, *fields):
+        return parse_record(
+            marc_record(("008", f008), ("245", "$aA volume"), *fields)
+        )["language"]
+
+    def test_the_code_in_008_is_the_one_used(self):
+        f008 = "930210s1925    gw       s    000 0 yid  "
+
+        assert self._language(f008, ("041", "$aheb")) == "yid"
+
+    @pytest.mark.parametrize(
+        "f008",
+        [
+            "840120s1950    xx            000 0 |||  ",
+            "210617k19601964xx                      d",
+            "160524s20",
+        ],
+        ids=["no attempt to code", "blank", "cut short"],
+    )
+    def test_no_code_is_no_language(self, f008):
+        assert self._language(f008) is None
+
+    # This one's 008 has seven characters for the four of a year, which
+    # moves its language code past the positions that hold one.
+    SHIFTED = "170412s[2015?]    sz ||||| |||| 00||||ger  "
+
+    def test_041_gives_the_language_where_008_has_none(self):
+        assert self._language(self.SHIFTED, ("041", "$ager")) == "ger"
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            [("041", "$aeng$aheb")],
+            [("041", "$aeng"), ("041", "$aheb")],
+            [("041", "$aengheb")],
+            [("041 7", "$adeu$2iso639-3")],
+            [("041", "$hger")],
+        ],
+        ids=[
+            "several",
+            "in several fields",
+            "run together",
+            "from another list",
+            "of the original",
+        ],
+    )
+    def test_041_gives_none_unless_it_is_one_marc_code(self, fields):
+        assert self._language(self.SHIFTED, *fields) is None
 
 
 class TestSeriesTracingIndicator:
