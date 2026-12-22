@@ -43,11 +43,15 @@ class TestIngestModeNav:
 
         page.click('#ingest-mode-nav a:text-is("Title page")')
         page.wait_for_url("**/ingest/scan-title/", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Scan title page")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Photograph a title page"
+        )
 
         page.click('#ingest-mode-nav a:text-is("Enter manually")')
         page.wait_for_url("**/ingest/new/", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Add a new record")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Enter a record manually"
+        )
 
     def test_bar_is_reachable_at_phone_width(
         self, page, live_server, staff_user
@@ -82,8 +86,11 @@ class TestIngestModeNav:
         page.click('#ingest-mode-nav a:text-is("Title page")')
         page.wait_for_url("**/ingest/scan-title/", timeout=5000)
 
-        expect(page.locator("h1")).to_contain_text("Title page capture")
-        expect(page.locator("text=Capture on your phone")).to_have_count(0)
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Photograph a title page"
+        )
+        expect(page.get_by_text("Use your phone")).to_have_count(0)
+        expect(page.get_by_label("Take a photo")).to_have_count(1)
 
     @pytest.mark.parametrize("path,_label", INGEST_PAGES)
     def test_no_template_comment_leaks(

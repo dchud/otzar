@@ -1,20 +1,27 @@
+{% comment %}The button that takes or chooses a photo of a title page. The
+photo is sent as soon as it is chosen: a phone's camera has already asked
+whether to use it, and one that is wrong is discarded from the list.
+
+Context:
+  phone_mode  true on a phone signed in by the code
+{% endcomment %}
 <form id="title-page-form"
       hx-post="{% url 'title_page_upload' %}"
       hx-target="#title-page-results"
       hx-encoding="multipart/form-data"
       hx-indicator="#upload-spinner"
       data-says-why
-      class="space-y-4">
+      class="space-y-3">
   {% csrf_token %}
 
-  <div>
+  <div class="flex flex-wrap items-center gap-3">
     <label for="image-input"
            class="btn btn-primary gap-2">
       <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h2l2-2h6l2 2h2a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
         <circle cx="12" cy="13" r="3.5"/>
       </svg>
-      <span>Take title page photo</span>
+      <span>{% if phone_mode %}Take a photo{% else %}Take or choose a photo{% endif %}</span>
     </label>
     <input type="file"
            id="image-input"
@@ -22,40 +29,26 @@
            accept="image/*"
            capture="environment"
            class="sr-only">
+
+    <div id="upload-spinner" class="htmx-indicator">
+      <p class="flex items-center gap-2 text-sm text-muted">
+        <svg class="animate-spin h-5 w-5 text-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        Sending the photo…
+      </p>
+    </div>
   </div>
 
   <p id="capture-error"
      role="alert"
      class="hidden text-danger text-sm"></p>
-
-  <div id="preview-container" class="hidden">
-    <img id="preview-image" class="max-w-sm rounded-control border border-line" alt="Preview of selected title page image">
-  </div>
-
-  <button type="submit"
-          id="upload-btn"
-          disabled
-          class="btn btn-primary">
-    Upload
-  </button>
-
-  <div id="upload-spinner" class="htmx-indicator mt-2">
-    <div class="flex items-center gap-3 text-sm text-muted p-3 bg-subtle rounded-control border border-line">
-      <svg class="animate-spin h-5 w-5 text-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-      </svg>
-      <p>Uploading...</p>
-    </div>
-  </div>
 </form>
 
 <script>
 (function () {
   const input = document.getElementById("image-input");
-  const preview = document.getElementById("preview-image");
-  const previewContainer = document.getElementById("preview-container");
-  const uploadBtn = document.getElementById("upload-btn");
   const captureError = document.getElementById("capture-error");
   const form = document.getElementById("title-page-form");
   const MAX_DIM = 1500;
@@ -72,8 +65,8 @@
 
   // A browser that cannot decode the file cannot resize it either, and
   // the resize only saves bandwidth, so JPEG goes up as it is. Anything
-  // else is refused: the OCR call declares image/jpeg for whatever it
-  // is handed, and the stored filename says .jpg to match.
+  // else is refused: the reading service is told image/jpeg for
+  // whatever it is handed, and the stored filename says .jpg to match.
   function isJpeg(file) {
     return file.type
       ? file.type === "image/jpeg"
@@ -92,20 +85,17 @@
       bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     } catch (err) {
       console.error("Image decode failed:", err);
-      preview.src = "";
-      previewContainer.classList.add("hidden");
       if (isJpeg(file)) {
         showError(
-          "This browser could not read the image, so there is no " +
-          "preview. Upload sends the photo as taken, at full size."
+          "This browser could not read the image, so it is sent as " +
+          "taken, at full size."
         );
-        uploadBtn.disabled = false;
+        form.requestSubmit();
       } else {
         showError(
           "This browser could not read the image. Take the photo " +
           "again, or choose a JPEG."
         );
-        uploadBtn.disabled = true;
         input.value = "";
       }
       return;
@@ -128,29 +118,23 @@
       const dt = new DataTransfer();
       dt.items.add(resizedFile);
       input.files = dt.files;
-      preview.src = URL.createObjectURL(blob);
-      previewContainer.classList.remove("hidden");
-      uploadBtn.disabled = false;
+      form.requestSubmit();
     }, "image/jpeg", 0.85);
   });
 
-  // Reset the form once the upload is complete so the user can take
-  // another photo immediately (especially useful on phone). A refused
-  // photo is cleared too, and the reason stays on screen.
+  // Clear the form once the photo is sent, so the next can be taken at
+  // once. A refused photo is cleared too, and the reason stays on screen.
   form.addEventListener("htmx:afterRequest", function (e) {
     const status = e.detail.xhr.status;
     if (!e.detail.successful && status !== 422 && status !== 413) {
-      showError("The photo was not uploaded. Try again.");
+      showError("The photo was not sent. Try again.");
       return;
     }
     input.value = "";
-    preview.src = "";
-    previewContainer.classList.add("hidden");
-    uploadBtn.disabled = true;
     if (status === 422) {
       showError(e.detail.xhr.responseText);
     } else if (status === 413) {
-      showError("This photograph is too large to upload.");
+      showError("This photograph is too large to send.");
     } else {
       clearError();
     }

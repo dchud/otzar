@@ -168,6 +168,18 @@ def _add_from_scan(scan, index, candidate, user, **choices):
     return record
 
 
+def _title_page_list(request):
+    """What the list of photos on the title page screen shows: the photos,
+    and which of them has its reading open above the list, as the page
+    says in ``open``."""
+    return {
+        "scans": _in_progress_title_scans(),
+        "open": _parse_int(
+            request.POST.get("open") or request.GET.get("open")
+        ),
+    }
+
+
 def _in_progress_title_scans():
     """Title-page scans the poll pane should be showing.
 
@@ -564,6 +576,7 @@ def isbn_scan(request):
         {
             "phone_scanner": is_phone_session(request),
             "opened": _parse_int(request.GET.get("open")),
+            "staging_retention_days": settings.STAGING_RETENTION_DAYS,
         },
     )
 
@@ -571,23 +584,42 @@ def isbn_scan(request):
 @login_required
 def scan_poll(request):
     """The current user's barcode scans still to be decided, as an HTMX
-    partial. Title pages are on a page of their own."""
-    scans = ScanResult.objects.filter(
+    partial. Title pages are on a page of their own.
+
+    The page asks again and again, saying which scans it shows already
+    in ``seen``; only the others come back, to be added at the top, so a
+    scan that is open stays open. With nothing new it gets no content.
+    Either way the ``X-Scans-Pending`` header lists every scan still to
+    be decided, so the page can drop one added or discarded elsewhere.
+    """
+    seen = {
+        int(part)
+        for part in request.GET.get("seen", "").split(",")
+        if part.isdigit()
+    }
+    pending = ScanResult.objects.filter(
         status="pending", scan_type="isbn", scanned_by=request.user
     ).exclude(
         # Its records are on the page already, from looking it up there.
         pk=_parse_int(request.GET.get("shown"))
     )
-    opened = _parse_int(request.GET.get("open"))
-    return render(
-        request,
-        "ingest/_scan_poll.html",
-        {
-            "scans": _for_queue(scans, opened),
-            "came_from": "scan",
-            "staging_retention_days": settings.STAGING_RETENTION_DAYS,
-        },
-    )
+    still = list(pending.values_list("pk", flat=True))
+    scans = pending.exclude(pk__in=seen)
+    if scans:
+        # The first answer opens one of them; later ones arrive closed.
+        opened = _parse_int(request.GET.get("open"))
+        response = render(
+            request,
+            "ingest/_scan_poll.html",
+            {
+                "scans": _for_queue(scans, opened, open_one=not seen),
+                "came_from": "scan",
+            },
+        )
+    else:
+        response = HttpResponse(status=204)
+    response["X-Scans-Pending"] = ",".join(str(pk) for pk in still)
+    return response
 
 
 @login_required
@@ -819,7 +851,7 @@ def title_page_upload(request):
     return render(
         request,
         "ingest/_title_page_poll.html",
-        {"scans": _in_progress_title_scans()},
+        _title_page_list(request),
     )
 
 
@@ -848,10 +880,12 @@ def run_ocr(request, scan_id):
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
     if not scan.image or scan.status == "discarded":
-        return _notice(request, "Image is no longer available.", status=409)
+        return _notice(request, "This photo has been discarded.", status=409)
 
     if not _take_ocr_lease(scan):
-        return _notice(request, "OCR is already running.", status=409)
+        return _notice(
+            request, "This photo is already being read.", status=409
+        )
 
     metadata, problem = None, None
     try:
@@ -865,8 +899,9 @@ def run_ocr(request, scan_id):
             zone = timezone.get_current_timezone_name()
             return _notice(
                 request,
-                f"Today's OCR limit of {APIUsageLog.daily_cap()} scans has "
-                f"been reached. Try again after midnight, {zone} time.",
+                f"Today's limit of {APIUsageLog.daily_cap()} title page "
+                f"readings has been reached. Try again after midnight, "
+                f"{zone} time.",
                 status=429,
             )
         metadata, usage = extract_metadata_from_image(image_bytes)
@@ -885,7 +920,7 @@ def run_ocr(request, scan_id):
     scan.refresh_from_db()
     if scan.status == "discarded" or not scan.image:
         return _notice(
-            request, "This photo was discarded while OCR was running."
+            request, "This photo was discarded while it was being read."
         )
 
     # Extraction separates a call that produced no reading (None) from a
@@ -957,7 +992,7 @@ def title_page_poll(request):
     return render(
         request,
         "ingest/_title_page_poll.html",
-        {"scans": _in_progress_title_scans()},
+        _title_page_list(request),
     )
 
 
@@ -971,7 +1006,9 @@ def edit_title_metadata(request, scan_id):
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
     if scan.status != "pending" or not scan.ocr_output:
-        return _notice(request, "Scan has no metadata to edit.", status=409)
+        return _notice(
+            request, "Nothing has been read from this photo.", status=409
+        )
     return _details_read(request, scan)
 
 
@@ -1106,11 +1143,12 @@ def _reading(scan):
     return [(label, read[key]) for key, label in _READINGS if read.get(key)]
 
 
-def _for_queue(scans, opened=None):
+def _for_queue(scans, opened=None, *, open_one=True):
     """*scans* with what a row of the queue shows. The one whose id is
-    *opened* starts open, or else the first."""
+    *opened* starts open, or else the first; with *open_one* false, only
+    the one whose id is *opened*."""
     scans = list(scans)
-    if scans and opened not in {scan.pk for scan in scans}:
+    if open_one and scans and opened not in {scan.pk for scan in scans}:
         opened = scans[0].pk
     for scan in scans:
         scan.found = _lay_out(scan)

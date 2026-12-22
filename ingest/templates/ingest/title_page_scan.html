@@ -1,84 +1,59 @@
 {% extends "base.html" %}
 
-{% block title %}Scan title page — otzar{% endblock %}
+{% block title %}Photograph a title page — otzar{% endblock %}
 
 {% block content %}
 {% include "ingest/_ingest_nav.html" %}
-{% if phone_mode %}
-{# ---------- Phone capture view ---------- #}
-<h1 class="text-2xl font-semibold mb-6">Title page capture</h1>
-
-<div class="max-w-2xl space-y-6">
-  <p class="text-sm text-muted">
-    Photograph the title page. The image will appear on your laptop for
-    review before OCR runs.
-  </p>
-
-  {% include "ingest/_title_page_form.html" %}
-
-  <div id="title-page-metadata" aria-live="polite"></div>
-
-  <section aria-live="polite">
-    <h2 class="text-lg font-medium mb-3">Photos awaiting review</h2>
-    <div id="title-page-results"
-         hx-get="{% url 'title_page_poll' %}"
-         hx-trigger="load, every 5s"
-         hx-swap="innerHTML">
-      <p class="text-base text-muted">
-        Take a photo to get started.
-      </p>
-    </div>
-  </section>
-</div>
-
-{% else %}
-{# ---------- Desktop view: form + QR + poll ---------- #}
-<h1 class="text-2xl font-semibold mb-6">Scan title page</h1>
+<h1 class="text-2xl font-semibold mb-4">Photograph a title page</h1>
 
 <div class="flex gap-8 flex-wrap">
   <div class="flex-1 min-w-0 space-y-6">
     <p class="text-sm text-muted max-w-2xl">
-      Upload a title page image directly, or scan the QR code with a phone
-      to take a photo there. Either way, the image shows up below for
-      review before OCR runs.
+      {% if phone_mode %}
+      Take a photo of the title page. Each photo is listed below, to read
+      and search the catalogs for, here or on the computer.
+      {% else %}
+      Take or choose a photo of the title page, or scan the code to take
+      it with your phone. Each photo is listed below: read it, check what
+      was read against the photo, then search the catalogs.
+      {% endif %}
     </p>
 
-    <div class="max-w-2xl">
-      {% include "ingest/_title_page_form.html" %}
-    </div>
+    {% include "ingest/_title_page_form.html" %}
 
     <div id="title-page-metadata" aria-live="polite"></div>
 
-    <section aria-live="polite">
-      <h2 class="text-lg font-medium mb-3">Incoming photos</h2>
+    <section aria-labelledby="photos-heading">
+      <h2 id="photos-heading" class="text-xl font-semibold mb-3">Photos to review</h2>
       <div id="title-page-results"
            hx-get="{% url 'title_page_poll' %}"
-           hx-trigger="load, every 3s"
-           hx-swap="innerHTML">
-        <p class="text-base text-muted">
-          Waiting for photos from your phone...
-        </p>
+           hx-trigger="load, every {% if phone_mode %}5s{% else %}3s{% endif %}, refresh-list"
+           hx-swap="innerHTML"
+           aria-live="polite">
+        <p class="text-muted">No photos to review.</p>
       </div>
     </section>
   </div>
 
-  {% include "ingest/_phone_code.html" with target="title" heading="Capture on your phone" alt="QR code to open title page capture on your phone" %}
+  {% if not phone_mode %}
+  {% include "ingest/_phone_code.html" with target="title" heading="Use your phone" alt="QR code to open title page capture on your phone" %}
+  {% endif %}
 </div>
-{% endif %}
 
 <script>
-  // When the metadata form is populated by Run OCR / Continue editing /
-  // Re-run OCR, scroll it into view so the user does not have to hunt
-  // for it after clicking a card deep in the list.
-  // A poll swap mid-OCR would replace the card, re-enabling its Run OCR
-  // button under the spinner and inviting a second call to the vision
-  // API. Hold the poll until the OCR request settles.
+  // When what was read from a photo opens above the list, it scrolls
+  // into view, so the person does not have to hunt for it after
+  // choosing a photo deep in the list.
+  // A poll swap while a photo is being read would replace its row,
+  // re-enabling its Read button under the spinner and inviting a second
+  // call to the reading service. Hold the poll until the reading
+  // settles.
   // htmx drops 4xx bodies rather than swapping them, so a 409 -- the
-  // other device already running OCR, or a photo discarded underneath
-  // this one -- or a 429 -- today's OCR cap reached -- reached the user
-  // as nothing at all: the button re-enabled itself and the pane stayed
-  // empty. These responses carry a rendered explanation, so let them
-  // through.
+  // other device already reading the photo, or a photo discarded
+  // underneath this one -- or a 429 -- today's limit reached -- reached
+  // the user as nothing at all: the button re-enabled itself and the
+  // pane stayed empty. These responses carry a rendered explanation, so
+  // let them through.
   document.body.addEventListener('htmx:beforeSwap', function (e) {
     if (e.detail.xhr.status === 409 || e.detail.xhr.status === 429) {
       e.detail.shouldSwap = true;
@@ -95,15 +70,31 @@
       e.preventDefault();
     }
   });
+  // Whatever changes above the list -- a reading opened, read again or
+  // discarded -- the list is asked for again once the request is over,
+  // so the row it concerns does not offer to read the photo a second
+  // time while the next poll is seconds away.
   document.body.addEventListener('htmx:afterRequest', function (e) {
     const path = (e.detail.requestConfig && e.detail.requestConfig.path) || '';
     if (path.indexOf('/ocr/') !== -1) ocrInFlight = false;
+    if (e.detail.target && e.detail.target.id === 'title-page-metadata') {
+      htmx.trigger('#title-page-results', 'refresh-list');
+    }
   });
 
   document.body.addEventListener('htmx:afterSwap', function (e) {
     if (e.detail.target.id === 'title-page-metadata' && e.detail.target.children.length > 0) {
       e.detail.target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  });
+
+  // The list marks the photo whose reading is open above it.
+  document.body.addEventListener('htmx:configRequest', function (e) {
+    if (e.detail.target.id !== 'title-page-results') return;
+    const open = document.querySelector(
+      '#title-page-metadata input[name="scan_id"]'
+    );
+    if (open) e.detail.parameters.open = open.value;
   });
 </script>
 {% endblock %}

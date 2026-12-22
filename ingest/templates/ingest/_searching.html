@@ -1,13 +1,14 @@
-{% comment %}Shown while an ISBN is being looked up.{% endcomment %}
+{% comment %}Shown while an ISBN is being looked up. The page fills in the
+ISBN as the request is sent.{% endcomment %}
 <div id="search-status" class="htmx-indicator">
   <div class="flex items-center gap-3 text-base text-ink p-4 bg-subtle rounded-control border border-line">
-    <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+    <svg class="animate-spin h-5 w-5 text-accent shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
       <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
       <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
     </svg>
     <div>
-      <p class="font-medium">Searching for <span class="search-isbn-display"></span>...</p>
-      <p class="text-sm text-muted mt-0.5">Asking three library catalogs. This can take a few seconds.</p>
+      <p class="font-medium">Searching for <span class="search-isbn-display">the ISBN</span>…</p>
+      <p class="text-sm text-muted mt-0.5">Asking the library catalogs. This usually takes a few seconds, and can take up to a minute.</p>
     </div>
   </div>
 </div>

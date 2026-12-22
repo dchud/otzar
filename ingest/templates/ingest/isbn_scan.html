@@ -21,9 +21,8 @@
       Stop scanning
     </button>
     <button id="torch-btn" type="button" aria-pressed="false"
-            class="btn btn-secondary hidden"
-            title="Toggle flashlight">
-      &#128294; Torch
+            class="btn btn-secondary hidden">
+      Light
     </button>
     <p id="scan-status" class="text-sm text-muted" aria-live="polite"></p>
   </div>
@@ -34,16 +33,9 @@
        style="max-width: 640px; aspect-ratio: 4/3;">
     <video id="barcode-video" autoplay playsinline muted
            class="w-full h-full object-cover"></video>
-    <style>
-      .scan-success {
-        outline: 4px solid #22c55e;
-        outline-offset: -4px;
-        transition: outline-color 0.3s;
-      }
-    </style>
   </div>
 
-  <!-- Manual ISBN input (hidden in phone mode but still functional) -->
+  <!-- An ISBN typed in, for a book whose barcode will not scan -->
   <form hx-post="{% url 'isbn_lookup' %}"
         hx-target="#results"
         hx-indicator="#search-status"
@@ -54,7 +46,7 @@
       <label for="isbn-input" class="block text-sm font-medium mb-1">ISBN</label>
       <input type="text" name="isbn" id="isbn-input"
              class="input w-full"
-             placeholder="e.g. 978-0-06-093546-7"
+             placeholder="978-0-06-093546-7"
              autocomplete="off">
     </div>
     <button type="submit"
@@ -111,7 +103,7 @@
       </form>
       <button id="start-scan-btn" type="button" class="btn btn-secondary">Scan with the camera</button>
       <button id="stop-scan-btn" type="button" class="btn btn-secondary hidden">Stop scanning</button>
-      <button id="torch-btn" type="button" aria-pressed="false" class="btn btn-secondary hidden">&#128294; Torch</button>
+      <button id="torch-btn" type="button" aria-pressed="false" class="btn btn-secondary hidden">Light</button>
     </div>
     <p id="scan-status" class="text-sm text-muted empty:hidden" aria-live="polite"></p>
 
@@ -120,13 +112,6 @@
          style="max-width: 640px; aspect-ratio: 4/3;">
       <video id="barcode-video" autoplay playsinline muted
              class="w-full h-full object-cover"></video>
-      <style>
-        .scan-success {
-          outline: 4px solid #22c55e;
-          outline-offset: -4px;
-          transition: outline-color 0.3s;
-        }
-      </style>
     </div>
 
     {% include "ingest/_searching.html" %}
@@ -135,46 +120,63 @@
 
     <section aria-labelledby="scans-heading">
       <h2 id="scans-heading" class="text-xl font-semibold mb-3">Scans to review</h2>
-      {% comment %}Asks every 3 seconds for scans from the phone. The scan
-      looked up on this page is left out, since its records are above.{% endcomment %}
+      {% comment %}Asks every 3 seconds for scans the page does not show
+      yet, from a phone or another computer, and adds them at the top.
+      Those already here are left as they are, so one that is open stays
+      open, unless the answer says they are no longer waiting: added or
+      discarded elsewhere. The scan looked up on this page is left out,
+      since its records are above.{% endcomment %}
       <div id="scan-poll"
            hx-get="{% url 'scan_poll' %}{% if opened %}?open={{ opened|urlencode }}{% endif %}"
            hx-include="#results"
            hx-trigger="load, every 3s"
-           hx-swap="innerHTML"
-           aria-live="polite">
-        <p class="text-muted">Waiting for scans from your phone...</p>
-      </div>
+           hx-swap="afterbegin"
+           aria-live="polite"></div>
+      <p id="no-scans" class="text-muted">No scans to review.</p>
+      <div id="scans-note" hidden>{% include "ingest/_discard_note.html" %}</div>
     </section>
     <script>
-      // Stop re-polling once scans have arrived so the DOM stays stable
-      // while the user reads and acts on results. Polling resumes on page
-      // reload (after confirm/discard redirects back here).
-      document.body.addEventListener('htmx:afterSwap', function(e) {
-        if (e.detail.target.id === 'scan-poll' && e.detail.target.querySelector('[id^="scan-"]')) {
-          e.detail.target.removeAttribute('hx-trigger');
-          e.detail.target.removeAttribute('hx-get');
-          htmx.process(e.detail.target);
+      document.body.addEventListener('htmx:configRequest', function (e) {
+        if (e.detail.elt.id !== 'scan-poll') return;
+        const seen = Array.from(
+          document.querySelectorAll('#scan-poll > article[id^="scan-"]'),
+          (row) => row.id.slice('scan-'.length)
+        );
+        if (seen.length) e.detail.parameters.seen = seen.join(',');
+      });
+      document.body.addEventListener('htmx:afterRequest', function (e) {
+        if (e.detail.elt.id !== 'scan-poll') return;
+        const list = e.detail.elt;
+        const pending = e.detail.xhr.getResponseHeader('X-Scans-Pending');
+        if (pending !== null) {
+          const still = new Set(pending.split(',').filter(Boolean));
+          list.querySelectorAll(':scope > article[id^="scan-"]').forEach(
+            function (row) {
+              if (!still.has(row.id.slice('scan-'.length))) row.remove();
+            }
+          );
         }
+        const any = list.querySelector('article') !== null;
+        document.getElementById('no-scans').hidden = any;
+        document.getElementById('scans-note').hidden = !any;
       });
     </script>
   </div>
 
   <!-- QR code sidebar for phone handoff (hidden on small/mobile screens) -->
-  {% include "ingest/_phone_code.html" with target="isbn" heading="Scan on your phone" alt="QR code to open barcode scanner on your phone" %}
+  {% include "ingest/_phone_code.html" with target="isbn" heading="Use your phone" alt="QR code to open barcode scanner on your phone" %}
 </div>
 
 <script src="{% static 'js/barcode-scan.js' %}" defer></script>
+{% endif %}
 <script>
-  // Show the ISBN being searched in the spinner indicator.
-  document.body.addEventListener('htmx:beforeRequest', function(e) {
-    var input = document.getElementById('isbn-input');
-    if (input && input.value) {
-      document.querySelectorAll('.search-isbn-display').forEach(function(el) {
-        el.textContent = 'ISBN ' + input.value;
-      });
-    }
+  // Name the ISBN being looked up in the message shown meanwhile.
+  document.body.addEventListener('htmx:beforeRequest', function (e) {
+    const input = document.getElementById('isbn-input');
+    if (!input || !input.value || !e.detail.elt.contains(input)) return;
+    document.querySelectorAll('.search-isbn-display').forEach(function (el) {
+      el.textContent = 'ISBN ' + input.value;
+    });
   });
 </script>
-{% endif %}
 {% endblock %}

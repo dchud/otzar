@@ -1,7 +1,9 @@
 """End-to-end tests for the marks of ownership a copy carries.
 
 A bookplate, a dedication and a stamp are entered on the record form,
-read on the record page under Provenance, and reach search.
+read on the record page under Provenance, and reach search. On the
+form they fold under one line, which opens by itself when a record
+already has any of them.
 """
 
 import pytest
@@ -17,15 +19,22 @@ MARKS = {
     ),
     "stamp_text": "Alliance Israelite Universelle, Paris",
 }
+LABELS = {
+    "bookplate_text": "Bookplate",
+    "dedication_text": "Dedication",
+    "stamp_text": "Stamp",
+}
+FOLD = "Ownership history, bookplate, dedication, stamp"
 
 
 def add_record_with_marks(page, live_server, title="Sefer ha-Kuzari"):
     """Enter a record through the manual entry form, with every mark."""
     page.goto(f"{live_server.url}/ingest/new/")
-    page.fill("#id_title", title)
+    page.get_by_label("Title", exact=True).fill(title)
+    page.get_by_text(FOLD).click()
     for field, value in MARKS.items():
-        page.fill(f"#id_{field}", value)
-    page.click('button:text("Add record")')
+        page.get_by_label(LABELS[field], exact=True).fill(value)
+    page.get_by_role("button", name="Add record").click()
     added = page.get_by_role("status").filter(has_text="Added ")
     added.get_by_role("link", name=title).click()
     page.wait_for_url("**/catalog/**", timeout=10000)
@@ -72,11 +81,28 @@ class TestOwnershipMarks:
         login(page, live_server)
 
         page.goto(f"{live_server.url}/ingest/edit/{sample_record.record_id}/")
-        page.fill("#id_stamp_text", MARKS["stamp_text"])
-        page.click('button:text("Save changes")')
+        stamp = page.get_by_label("Stamp", exact=True)
+        expect(stamp).to_be_hidden()
+        page.get_by_text(FOLD).click()
+        stamp.fill(MARKS["stamp_text"])
+        page.get_by_role("button", name="Save changes").click()
         page.wait_for_url("**/catalog/**", timeout=10000)
 
         expect(page.get_by_text(MARKS["stamp_text"])).to_be_visible()
+
+    def test_the_fold_opens_by_itself_when_a_record_has_a_mark(
+        self, page, live_server, sample_record
+    ):
+        sample_record.stamp_text = MARKS["stamp_text"]
+        sample_record.save()
+        login(page, live_server)
+
+        page.goto(f"{live_server.url}/ingest/edit/{sample_record.record_id}/")
+
+        expect(page.get_by_label("Stamp", exact=True)).to_have_value(
+            MARKS["stamp_text"]
+        )
+        expect(page.get_by_label("Bookplate", exact=True)).to_be_visible()
 
     def test_a_record_with_no_marks_omits_the_section(
         self, page, live_server, sample_record

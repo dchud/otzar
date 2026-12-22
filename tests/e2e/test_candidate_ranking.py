@@ -59,8 +59,10 @@ class TestCandidateRanking:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
-        page.click('button:text("Continue editing")')
-        expect(page.locator("text=Extracted metadata")).to_be_visible(
+        page.get_by_role(
+            "button", name="Open what was read from this photograph"
+        ).click()
+        expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=10000
         )
         page.click('#search-controls button[type="submit"]')

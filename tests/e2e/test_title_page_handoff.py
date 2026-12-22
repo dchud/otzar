@@ -197,11 +197,13 @@ class TestTitlePageHandoff:
         page.goto(live_server.url + phone_path(staff_user, "title"))
         page.wait_for_url("**/ingest/scan-title/", timeout=5000)
 
-        expect(page.locator("h1")).to_contain_text("Title page capture")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Photograph a title page"
+        )
         # Phone view: no QR sidebar.
-        expect(page.get_by_text("Capture on your phone")).to_have_count(0)
-        # Capture form is present.
-        expect(page.locator("#image-input")).to_have_count(1)
+        expect(page.get_by_text("Use your phone")).to_have_count(0)
+        # The phone's button takes a photo; it does not offer to choose one.
+        expect(page.get_by_label("Take a photo")).to_have_count(1)
         # Guard against multi-line {# ... #} comment leaks: Django's
         # short-comment syntax is single-line only and silently leaks
         # multi-line comments as visible text.
@@ -225,7 +227,9 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        expect(page.locator("h1")).to_contain_text("Scan title page")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Photograph a title page"
+        )
         qr_img = page.locator('img[alt*="QR code"]')
         expect(qr_img).to_be_visible()
         src = qr_img.get_attribute("src")
@@ -242,7 +246,7 @@ class TestTitlePageHandoff:
         desktop_page.goto(f"{live_server.url}/ingest/scan-title/")
 
         # Initial poll shows empty state.
-        expect(desktop_page.get_by_text("Waiting for photos")).to_be_visible()
+        expect(desktop_page.get_by_text("No photos to review")).to_be_visible()
 
         # Phone context — authenticates via QR token.
         phone = browser.new_context()
@@ -250,12 +254,8 @@ class TestTitlePageHandoff:
         phone_page.goto(live_server.url + phone_path(staff_user, "title"))
         phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
 
-        # Phone uploads the fixture image.
-        phone_page.set_input_files("#image-input", FIXTURE_IMAGE)
-        # The form's client-side resize is async; wait for the upload button
-        # to become enabled before submitting.
-        expect(phone_page.locator("#upload-btn")).to_be_enabled(timeout=5000)
-        phone_page.click("#upload-btn")
+        # Phone takes the photo, which is sent as soon as it is chosen.
+        phone_page.get_by_label("Take a photo").set_input_files(FIXTURE_IMAGE)
 
         # Phone view shows the card.
         expect(phone_page.locator("[id^='title-page-card-']")).to_be_visible(
@@ -267,14 +267,14 @@ class TestTitlePageHandoff:
             timeout=10000
         )
         expect(
-            desktop_page.locator('button:has(.btn-idle:text-is("Run OCR"))')
+            desktop_page.get_by_role("button", name="Read this photograph")
         ).to_be_visible()
         expect(desktop_page.locator('button:text("Discard")')).to_be_visible()
 
         # The card must actually display the uploaded image, not a broken
         # img tag. Fetch the src and verify it 200s.
-        card_img = desktop_page.locator(
-            "[id^='title-page-card-'] img[alt='Uploaded title page']"
+        card_img = desktop_page.get_by_role(
+            "img", name="The photograph, full size (opens in a new tab)"
         )
         expect(card_img).to_be_visible()
         img_src = card_img.get_attribute("src")
@@ -321,9 +321,9 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        # Click Run OCR; the metadata edit partial appears.
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
-        expect(page.get_by_text("Extracted metadata")).to_be_visible(
+        # Read the photo; what was read appears above the list.
+        page.get_by_role("button", name="Read this photograph").click()
+        expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=10000
         )
         expect(page.locator('input[name="title_romanized"]')).to_have_value(
@@ -333,7 +333,7 @@ class TestTitlePageHandoff:
         # The metadata form must survive a poll cycle (>3s) without being
         # wiped by the polling div.
         page.wait_for_timeout(4000)
-        expect(page.get_by_text("Extracted metadata")).to_be_visible()
+        expect(page.get_by_text("Read from the photo")).to_be_visible()
         expect(page.locator('input[name="title_romanized"]')).to_have_value(
             "Mishneh Torah"
         )
@@ -346,7 +346,7 @@ class TestTitlePageHandoff:
     def test_re_run_ocr_from_metadata_form(
         self, mock_ocr, page, live_server, staff_user
     ):
-        """The Re-run OCR button on the metadata form re-extracts and
+        """The Read it again button on the reading form re-extracts and
         replaces the metadata."""
         mock_ocr.side_effect = [
             (
@@ -375,12 +375,12 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
+        page.get_by_role("button", name="Read this photograph").click()
         expect(page.locator('input[name="title_romanized"]')).to_have_value(
             "First Title", timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Re-run OCR"))')
+        page.get_by_role("button", name="Read it again").click()
         expect(page.locator('input[name="title_romanized"]')).to_have_value(
             "Second Title", timeout=10000
         )
@@ -417,16 +417,16 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        page.get_by_role("button", name="Run OCR", exact=True).click()
+        page.get_by_role("button", name="Read this photograph").click()
         expect(page.get_by_label("Title (romanized)")).to_have_value(
             "First Title", timeout=10000
         )
 
-        page.get_by_role("button", name="Re-run OCR", exact=True).click()
+        page.get_by_role("button", name="Read it again").click()
         expect(
-            page.get_by_text("did not produce a new reading")
+            page.get_by_text("Reading it again found nothing")
         ).to_be_visible(timeout=10000)
-        expect(page.get_by_text("Extracted metadata")).to_be_visible()
+        expect(page.get_by_text("Read from the photo")).to_be_visible()
         expect(page.get_by_label("Title (romanized)")).to_have_value(
             "First Title"
         )
@@ -461,8 +461,8 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
-        expect(page.get_by_text("Extracted metadata")).to_be_visible(
+        page.get_by_role("button", name="Read this photograph").click()
+        expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=10000
         )
 
@@ -470,7 +470,7 @@ class TestTitlePageHandoff:
         # Use the Discard button inside the metadata form (avoid card-level Discard).
         page.locator('#title-page-metadata button:text("Discard")').click()
 
-        expect(page.get_by_text("Extracted metadata")).to_have_count(0)
+        expect(page.get_by_text("Read from the photo")).to_have_count(0)
         scan.refresh_from_db()
         assert scan.status == "discarded"
         assert not scan.image
@@ -539,22 +539,26 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        run_ocr = page.locator('button:has(.btn-idle:text-is("Run OCR"))')
-        busy = run_ocr.locator(".btn-busy")
-        expect(busy).to_be_hidden()
+        card = page.locator(f"#title-page-card-{scan.pk}")
+        card.get_by_role("button", name="Read this photograph").click()
 
-        run_ocr.click()
-
-        # The button that started the work reports it: the label swaps for
-        # a spinner and the button stops taking clicks.
+        # The button that started the work reports it: its label becomes
+        # "Reading…" and it stops taking clicks.
+        busy = card.get_by_role("button", name="Reading…")
         expect(busy).to_be_visible(timeout=2000)
-        expect(run_ocr.locator(".btn-idle")).to_be_hidden()
-        expect(run_ocr).to_be_disabled()
+        expect(busy).to_be_disabled()
 
-        expect(page.get_by_text("Extracted metadata")).to_be_visible(
+        expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=15000
         )
-        expect(page.locator(".btn-busy:visible")).to_have_count(0)
+        expect(page.get_by_role("button", name="Reading…")).to_have_count(0)
+
+        # The row says its reading is open above at once, rather than
+        # offer to read the photo again until the next poll.
+        expect(card.get_by_text("Open above")).to_be_visible(timeout=1000)
+        expect(
+            card.get_by_role("button", name="Read this photograph")
+        ).to_have_count(0)
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_failed_ocr_shows_the_photo_once(
@@ -579,12 +583,16 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
+        page.get_by_role("button", name="Read this photograph").click()
         expect(
-            page.get_by_text("OCR could not extract metadata")
+            page.get_by_text("Nothing could be read from this photo")
         ).to_be_visible(timeout=10000)
 
-        expect(page.locator("img[alt='Uploaded title page']")).to_have_count(1)
+        expect(
+            page.get_by_role(
+                "img", name="The photograph, full size (opens in a new tab)"
+            )
+        ).to_have_count(1)
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_have_count(1)
 
     def test_a_site_without_a_key_does_not_blame_the_photo(
@@ -599,7 +607,7 @@ class TestTitlePageHandoff:
 
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role("button", name="Run OCR").click()
+        page.get_by_role("button", name="Read this photograph").click()
 
         expect(page.get_by_text("Title pages cannot be read")).to_be_visible(
             timeout=10000
@@ -615,7 +623,7 @@ class TestTitlePageHandoff:
         The extraction reports it as a reading — every key present, every
         value null — rather than as a failed call. On screen it is the
         same dead end as a failed call, and a metadata form with eight
-        empty boxes is a worse answer than Try OCR again and Discard.
+        empty boxes is a worse answer than Read it again and Discard.
         """
         mock_ocr.return_value = (dict.fromkeys(OCR_FIELDS), SAMPLE_USAGE)
 
@@ -635,14 +643,16 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
+        page.get_by_role("button", name="Read this photograph").click()
         expect(
-            page.get_by_text("OCR could not extract metadata")
+            page.get_by_text("Nothing could be read from this photo")
         ).to_be_visible(timeout=10000)
-        expect(page.get_by_text("Try OCR again")).to_be_visible()
-        expect(page.get_by_text("Extracted metadata")).to_have_count(0)
+        expect(
+            page.get_by_role("button", name="Read it again")
+        ).to_be_visible()
+        expect(page.get_by_text("Read from the photo")).to_have_count(0)
 
-        # The card keeps its Run OCR button, so the photo stays workable.
+        # The row keeps its Read button, so the photo stays workable.
         scan.refresh_from_db()
         assert scan.status == "awaiting_ocr"
 
@@ -658,13 +668,13 @@ class TestTitlePageHandoff:
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
         def upload():
-            page.set_input_files("#image-input", FIXTURE_IMAGE)
-            expect(page.locator("#upload-btn")).to_be_enabled(timeout=5000)
-            page.click("#upload-btn")
+            page.get_by_label("Take or choose a photo").set_input_files(
+                FIXTURE_IMAGE
+            )
             card = page.locator("[id^='title-page-card-']").first
             expect(card).to_be_visible(timeout=5000)
-            return card.locator(
-                "img[alt='Uploaded title page']"
+            return card.get_by_role(
+                "img", name="The photograph, full size (opens in a new tab)"
             ).get_attribute("src")
 
         first_src = upload()
@@ -683,8 +693,8 @@ class TestTitlePageHandoff:
         self, page, live_server, staff_user
     ):
         """The client-side resize saves bandwidth; it is not a condition
-        of uploading. A browser that fails to decode the file cannot
-        resize or preview it, and says so.
+        of sending. A browser that fails to decode the file cannot resize
+        it, says so, and sends it as taken.
         """
         page.add_init_script(
             "window.createImageBitmap = () => Promise.reject(new Error('no'))"
@@ -692,13 +702,12 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        page.set_input_files("#image-input", FIXTURE_IMAGE)
+        page.get_by_label("Take or choose a photo").set_input_files(
+            FIXTURE_IMAGE
+        )
         expect(page.get_by_role("alert")).to_contain_text(
             "could not read the image"
         )
-        expect(page.locator("#preview-container")).to_be_hidden()
-
-        page.get_by_role("button", name="Upload").click()
         expect(page.locator("[id^='title-page-card-']")).to_be_visible(
             timeout=5000
         )
@@ -714,8 +723,7 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        page.set_input_files(
-            "#image-input",
+        page.get_by_label("Take or choose a photo").set_input_files(
             files=[
                 {
                     "name": "title-page.jpg",
@@ -724,12 +732,11 @@ class TestTitlePageHandoff:
                 }
             ],
         )
-        page.get_by_role("button", name="Upload").click()
 
         expect(page.get_by_role("alert")).to_contain_text(
             "not a JPEG photograph"
         )
-        expect(page.get_by_role("button", name="Upload")).to_be_disabled()
+        expect(page.get_by_text("No photos to review")).to_be_visible()
         assert not ScanResult.objects.exists()
 
     def test_undecodable_non_jpeg_is_refused_with_a_reason(
@@ -743,8 +750,7 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        page.set_input_files(
-            "#image-input",
+        page.get_by_label("Take or choose a photo").set_input_files(
             files=[
                 {
                     "name": "IMG_0042.heic",
@@ -754,10 +760,9 @@ class TestTitlePageHandoff:
             ],
         )
 
-        error = page.locator("#capture-error")
+        error = page.get_by_role("alert")
         expect(error).to_be_visible(timeout=5000)
         expect(error).to_contain_text("choose a JPEG")
-        expect(page.locator("#upload-btn")).to_be_disabled()
         assert ScanResult.objects.count() == 0
 
     def test_the_records_fit_beside_the_qr_code(
@@ -790,8 +795,10 @@ class TestTitlePageHandoff:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
-            page.click('button:text("Continue editing")')
-            expect(page.get_by_text("Extracted metadata")).to_be_visible(
+            page.get_by_role(
+                "button", name="Open what was read from this photograph"
+            ).click()
+            expect(page.get_by_text("Read from the photo")).to_be_visible(
                 timeout=10000
             )
             page.click('#search-controls button[type="submit"]')
@@ -838,8 +845,10 @@ class TestTitlePageHandoff:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
-            page.click('button:text("Continue editing")')
-            expect(page.get_by_text("Extracted metadata")).to_be_visible(
+            page.get_by_role(
+                "button", name="Open what was read from this photograph"
+            ).click()
+            expect(page.get_by_text("Read from the photo")).to_be_visible(
                 timeout=10000
             )
             page.click('#search-controls button[type="submit"]')
@@ -872,7 +881,9 @@ class TestTheDetailsRead:
         )
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role("button", name="Continue editing").click()
+        page.get_by_role(
+            "button", name="Open what was read from this photograph"
+        ).click()
         return page
 
     def test_a_hebrew_year_is_shown_in_gregorian_years(self, form):
@@ -924,7 +935,7 @@ class TestSharedOCRProgress:
     ):
         """The whole point of the lease.
 
-        Before it existed the desktop kept a live Run OCR button through
+        Before it existed the desktop kept a live Read button through
         the entire run, and pressing it spent a second vision call on
         the same image.
         """
@@ -954,9 +965,9 @@ class TestSharedOCRProgress:
 
         with ocr_held_open(mock_ocr) as ocr_reached:
             # Phone starts the run and does not wait for it.
-            phone_page.click(
-                'button:has(.btn-idle:text-is("Run OCR"))', no_wait_after=True
-            )
+            phone_page.get_by_role(
+                "button", name="Read this photograph"
+            ).click(no_wait_after=True)
             assert ocr_reached.wait(timeout=15), (
                 "the phone's request never reached the vision call: "
                 f"{phone_posts}"
@@ -966,15 +977,17 @@ class TestSharedOCRProgress:
             # open until this passes, so the wait is bounded by the poll
             # alone and cannot lose a race against the run finishing.
             reading = desktop_page.locator(
-                f"#title-page-card-{scan.pk} button:text('Reading...')"
+                f"#title-page-card-{scan.pk} button:text('Reading…')"
             )
             expect(reading).to_be_visible(timeout=15000)
             expect(reading).to_be_disabled()
 
         # And once the run finishes the desktop moves on with it.
         expect(
-            desktop_page.locator(f"#title-page-card-{scan.pk}")
-        ).to_contain_text("OCR done", timeout=20000)
+            desktop_page.locator(f"#title-page-card-{scan.pk}").get_by_role(
+                "button", name="Open what was read from this photograph"
+            )
+        ).to_be_visible(timeout=20000)
 
         assert mock_ocr.call_count == 1
 
@@ -1003,8 +1016,10 @@ class TestSharedOCRProgress:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
-            page.click('button:text("Continue editing")')
-            expect(page.get_by_text("Extracted metadata")).to_be_visible(
+            page.get_by_role(
+                "button", name="Open what was read from this photograph"
+            ).click()
+            expect(page.get_by_text("Read from the photo")).to_be_visible(
                 timeout=10000
             )
 
@@ -1016,7 +1031,7 @@ class TestSharedOCRProgress:
             )
 
             # The button itself carries the state and stops taking clicks.
-            expect(search_btn).to_contain_text("Searching...", timeout=3000)
+            expect(search_btn).to_contain_text("Searching…", timeout=3000)
             expect(search_btn).to_be_disabled()
             # The detail beside it names what is being queried.
             expect(page.locator("#search-controls")).to_contain_text(
@@ -1079,9 +1094,9 @@ class TestConcurrentDeviceFeedback:
 
         with ocr_held_open(mock_ocr) as ocr_reached:
             # Phone starts the run.
-            phone_page.click(
-                'button:has(.btn-idle:text-is("Run OCR"))', no_wait_after=True
-            )
+            phone_page.get_by_role(
+                "button", name="Read this photograph"
+            ).click(no_wait_after=True)
             # The lease has to be taken before the desktop clicks, or the
             # second click is not the second click.
             assert ocr_reached.wait(timeout=15), (
@@ -1091,12 +1106,12 @@ class TestConcurrentDeviceFeedback:
 
             # Desktop clicks on its stale view. The request is refused,
             # and the refusal has to be visible.
-            desktop_page.click(
-                'button:has(.btn-idle:text-is("Run OCR"))', no_wait_after=True
-            )
+            desktop_page.get_by_role(
+                "button", name="Read this photograph"
+            ).click(no_wait_after=True)
             expect(
                 desktop_page.locator("#title-page-metadata")
-            ).to_contain_text("already running", timeout=15000)
+            ).to_contain_text("already being read", timeout=15000)
 
         assert mock_ocr.call_count == 1
 
@@ -1122,10 +1137,8 @@ class TestConcurrentDeviceFeedback:
             timeout=10000
         )
 
-        page.click('button:has(.btn-idle:text-is("Run OCR"))')
-        expect(page.get_by_text("Today's OCR limit")).to_be_visible(
-            timeout=10000
-        )
+        page.get_by_role("button", name="Read this photograph").click()
+        expect(page.get_by_text("Today's limit")).to_be_visible(timeout=10000)
         expect(
             page.get_by_text(
                 f"Try again after midnight, {settings.TIME_ZONE} time."

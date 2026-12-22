@@ -1,17 +1,25 @@
 {% extends "base.html" %}
-{% load static_version %}
+{% load static_version bidi %}
 
-{% block title %}{% if record %}Edit record{% else %}Add record{% endif %} — otzar{% endblock %}
+{% block title %}{% if record %}Edit record{% else %}Enter a record manually{% endif %} — otzar{% endblock %}
 
 {% block content %}
 {% if not record %}{% include "ingest/_ingest_nav.html" %}{% endif %}
-<h1 class="text-2xl font-semibold mb-6">{% if record %}Edit record{% else %}Add a new record{% endif %}</h1>
+{% comment %}One column on a phone. From tablet width up, short fields
+that belong together sit side by side, so the form is not a long single
+column down a wide screen.{% endcomment %}
+{% if record %}
+<h1 class="text-2xl font-semibold">Edit record</h1>
+<p class="mt-1 mb-6"><a href="{{ record_url }}" class="text-link hover:underline">{{ record.title|bdi }}</a></p>
+{% else %}
+<h1 class="text-2xl font-semibold mb-6">Enter a record manually</h1>
+{% endif %}
 
 {{ form.chosen|json_script:"chosen" }}
 <script src="{% versioned_static 'js/picker.js' %}"></script>
 
-<div class="max-w-2xl">
-<form method="post" class="space-y-6">
+<div class="max-w-5xl">
+<form method="post" class="space-y-8">
   {% csrf_token %}
 
   {% if form.errors %}
@@ -20,12 +28,13 @@
   </div>
   {% endif %}
 
-  <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Title</legend>
+  <div class="grid gap-4 md:grid-cols-2">
     {% include "ingest/_field.html" with field=form.title label="Title" %}
     {% include "ingest/_field.html" with field=form.title_romanized label="Title (romanized)" %}
-    {% include "ingest/_field.html" with field=form.subtitle label="Subtitle" %}
-  </fieldset>
+    <div class="md:col-span-2">
+      {% include "ingest/_field.html" with field=form.subtitle label="Subtitle" %}
+    </div>
+  </div>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">People</legend>
@@ -33,21 +42,23 @@
       {{ form.people }}
       <ol x-show="items.length" x-cloak class="border-y border-line divide-y divide-line" aria-label="People on this record">
         <template x-for="(person, index) in items" :key="person.key">
-          <li class="py-3 space-y-2">
-            <div class="flex items-center gap-2">
-              <div class="min-w-0 flex-1">
-                <p class="font-medium"><bdi x-text="person.label"></bdi> <template x-if="person.value === null"><span class="badge">New</span></template></p>
-                <p x-show="person.value !== null && person.romanized" class="text-sm text-muted" x-text="person.romanized"></p>
+          <li class="py-3 grid gap-2 md:grid-cols-2 md:gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="font-medium"><bdi x-text="person.label"></bdi> <template x-if="person.value === null"><span class="badge">New</span></template></p>
+                  <p x-show="person.value !== null && person.romanized" class="text-sm text-muted" x-text="person.romanized"></p>
+                </div>
+                <button type="button" x-show="index > 0" @click="moveUp(index)" class="btn btn-secondary">Move up<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
+                <button type="button" @click="remove(index)" class="btn btn-secondary">Remove<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
               </div>
-              <button type="button" x-show="index > 0" @click="moveUp(index)" class="btn btn-secondary">Move up<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
-              <button type="button" @click="remove(index)" class="btn btn-secondary">Remove<span class="sr-only"> <bdi x-text="person.label"></bdi></span></button>
+              <template x-if="person.value === null">
+                <div x-id="['romanized']">
+                  <label :for="$id('romanized')" class="block text-sm font-medium mb-1">Name in Latin letters, if it is in another script</label>
+                  <input type="text" :id="$id('romanized')" x-model="person.romanized" @keydown.enter.prevent maxlength="500" class="input w-full">
+                </div>
+              </template>
             </div>
-            <template x-if="person.value === null">
-              <div x-id="['romanized']">
-                <label :for="$id('romanized')" class="block text-sm font-medium mb-1">Name in Latin letters, if it is in another script</label>
-                <input type="text" :id="$id('romanized')" x-model="person.romanized" @keydown.enter.prevent maxlength="500" class="input w-full">
-              </div>
-            </template>
             <div x-data="picker({ items: person.roles, url: '{% url 'suggestions' 'role' %}' })">
               {% include "ingest/_picker.html" with label="Role" for_whom="person.label" %}
             </div>
@@ -56,14 +67,16 @@
       </ol>
       <p x-show="items.length" x-cloak class="text-sm text-muted">Roles are chosen from a list that libraries share, so that an editor is the same thing on every record. If you are not sure of one, leave it out. <a href="https://www.loc.gov/marc/relators/relaterm.html" target="_blank" rel="noopener" class="text-link hover:underline">What each role means<span class="sr-only"> (opens in a new tab)</span></a></p>
       {% if form.people.errors %}<p class="text-danger text-sm">{{ form.people.errors.0 }}</p>{% endif %}
-      {% include "ingest/_picker.html" with label="Add a person" adds="person" apart=True %}
+      <div class="md:w-1/2 md:pe-2">
+        {% include "ingest/_picker.html" with label="Add a person" adds="person" apart=True %}
+      </div>
       <p class="text-sm text-muted">Everybody the book names: its author, an editor, a translator. The first is the one it is listed under. Type a surname first: “Duguid, Paul”.</p>
     </div>
   </fieldset>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Publication</legend>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl">
       {% include "ingest/_field.html" with field=form.date_of_publication label="Year" %}
       <div>
         <label for="id_date_of_publication_precision" class="block text-sm font-medium mb-1">Known to the</label>
@@ -72,56 +85,66 @@
       {% include "ingest/_field.html" with field=form.date_of_publication_display label="Date as printed" %}
     </div>
     <p id="id_date_of_publication_precision_helptext" class="text-sm text-muted">{{ form.date_of_publication_precision.help_text }}</p>
-    {% include "ingest/_field.html" with field=form.place_of_publication label="Place of publication" %}
-    <div x-data="picker({ items: chosenNow('publishers'), url: '{% url 'suggestions' 'publisher' %}', adds: 'publisher' })">
-      {{ form.publishers }}
-      {% include "ingest/_picker.html" with label="Publisher" adds="publisher" %}
-      {% if form.publishers.errors %}<p class="text-danger text-sm mt-1">{{ form.publishers.errors.0 }}</p>{% endif %}
-    </div>
-    {% include "ingest/_field.html" with field=form.publication_statement label="Publication statement as printed" %}
-    <div x-data="picker({ items: chosenNow('language'), url: '{% url 'suggestions' 'language' %}', single: true })">
-      {{ form.language }}
-      {% include "ingest/_picker.html" with label="Language" %}
-      <p class="text-sm text-muted mt-1">Chosen from a list that libraries share, so that each language has one name. If you are not sure, leave it blank. <a href="https://www.loc.gov/marc/languages/language_name.html" target="_blank" rel="noopener" class="text-link hover:underline">See the whole list<span class="sr-only"> (opens in a new tab)</span></a></p>
-      {% if form.language.errors %}<p class="text-danger text-sm mt-1">{{ form.language.errors.0 }}</p>{% endif %}
+    <div class="grid gap-4 md:grid-cols-2">
+      {% include "ingest/_field.html" with field=form.place_of_publication label="Place of publication" %}
+      <div x-data="picker({ items: chosenNow('publishers'), url: '{% url 'suggestions' 'publisher' %}', adds: 'publisher' })">
+        {{ form.publishers }}
+        {% include "ingest/_picker.html" with label="Publisher" adds="publisher" %}
+        {% if form.publishers.errors %}<p class="text-danger text-sm mt-1">{{ form.publishers.errors.0 }}</p>{% endif %}
+      </div>
+      {% include "ingest/_field.html" with field=form.publication_statement label="Publication statement as printed" %}
+      <div x-data="picker({ items: chosenNow('language'), url: '{% url 'suggestions' 'language' %}', single: true })">
+        {{ form.language }}
+        {% include "ingest/_picker.html" with label="Language" %}
+        <p class="text-sm text-muted mt-1">Chosen from a list that libraries share, so that each language has one name. If you are not sure, leave it blank. <a href="https://www.loc.gov/marc/languages/language_name.html" target="_blank" rel="noopener" class="text-link hover:underline">See the whole list<span class="sr-only"> (opens in a new tab)</span></a></p>
+        {% if form.language.errors %}<p class="text-danger text-sm mt-1">{{ form.language.errors.0 }}</p>{% endif %}
+      </div>
     </div>
   </fieldset>
 
   <fieldset class="space-y-4">
     <legend class="text-lg font-medium mb-2">Description</legend>
-    {% include "ingest/_field.html" with field=form.edition label="Edition" %}
-    {% include "ingest/_field.html" with field=form.physical_description label="Physical description" %}
-    {% include "ingest/_field.html" with field=form.summary label="Summary" %}
-    {% include "ingest/_field.html" with field=form.catalog_notes label="Catalog notes" %}
+    <div class="grid gap-4 md:grid-cols-2">
+      {% include "ingest/_field.html" with field=form.edition label="Edition" %}
+      {% include "ingest/_field.html" with field=form.physical_description label="Physical description" %}
+      {% include "ingest/_field.html" with field=form.summary label="Summary" %}
+      {% include "ingest/_field.html" with field=form.catalog_notes label="Catalog notes" %}
+    </div>
   </fieldset>
 
-  <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Subjects</legend>
+  <div class="grid gap-4 md:grid-cols-2">
     <div x-data="picker({ items: chosenNow('subjects'), url: '{% url 'suggestions' 'subject' %}', adds: 'subject' })">
       {{ form.subjects }}
       {% include "ingest/_picker.html" with label="Subject" adds="subject" %}
       <p class="text-sm text-muted mt-1">What the book is about. Choosing one the catalog has keeps books on one subject together.</p>
       {% if form.subjects.errors %}<p class="text-danger text-sm mt-1">{{ form.subjects.errors.0 }}</p>{% endif %}
     </div>
-  </fieldset>
-
-  <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Location</legend>
     <div x-data="picker({ items: chosenNow('shelves'), url: '{% url 'suggestions' 'shelf' %}', adds: 'shelf' })">
       {{ form.shelves }}
       {% include "ingest/_picker.html" with label="Shelf" adds="shelf" %}
       <p class="text-sm text-muted mt-1">Where this copy is kept: “Floor 1, Room B, Shelf 4a”.</p>
       {% if form.shelves.errors %}<p class="text-danger text-sm mt-1">{{ form.shelves.errors.0 }}</p>{% endif %}
     </div>
-  </fieldset>
+  </div>
 
   <fieldset class="space-y-4">
-    <legend class="text-lg font-medium mb-2">Your copy</legend>
+    <legend class="text-lg font-medium mb-2">This copy</legend>
     {% include "ingest/_field.html" with field=form.notes label="Notes" %}
-    {% include "ingest/_field.html" with field=form.provenance label="Ownership history" %}
-    {% include "ingest/_field.html" with field=form.bookplate_text label="Bookplate" %}
-    {% include "ingest/_field.html" with field=form.dedication_text label="Dedication" %}
-    {% include "ingest/_field.html" with field=form.stamp_text label="Stamp" %}
+    {% comment %}Most copies have none of these, so they are folded under
+    one line, which opens by itself when one of them has something in
+    it.{% endcomment %}
+    <details class="form-more"{% if form.provenance.value or form.bookplate_text.value or form.dedication_text.value or form.stamp_text.value or form.provenance.errors or form.bookplate_text.errors or form.dedication_text.errors or form.stamp_text.errors %} open{% endif %}>
+      <summary>
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+        <span>Ownership history, bookplate, dedication, stamp</span>
+      </summary>
+      <div class="grid gap-4 md:grid-cols-2 mt-2">
+        {% include "ingest/_field.html" with field=form.provenance label="Ownership history" %}
+        {% include "ingest/_field.html" with field=form.bookplate_text label="Bookplate" %}
+        {% include "ingest/_field.html" with field=form.dedication_text label="Dedication" %}
+        {% include "ingest/_field.html" with field=form.stamp_text label="Stamp" %}
+      </div>
+    </details>
   </fieldset>
 
   <div class="flex gap-4 pt-4">

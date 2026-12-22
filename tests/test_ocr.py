@@ -334,14 +334,14 @@ class TestTitlePageScanView:
     def test_desktop_view(self, client_logged_in):
         response = client_logged_in.get("/ingest/scan-title/")
         assert response.status_code == 200
-        assert b"Scan title page" in response.content
+        assert b"Take or choose a photo" in response.content
         assert b'accept="image/*"' in response.content
         # Desktop view shows the QR handoff sidebar.
-        assert b"Capture on your phone" in response.content
+        assert b"Use your phone" in response.content
         assert b"target=title" in response.content
         # Polling pane is wired up.
         assert b'id="title-page-results"' in response.content
-        assert b"Waiting for photos" in response.content
+        assert b"No photos to review" in response.content
 
     def test_phone_view(self, user, client_logged_in):
         # Switch the session to phone-mode. phone_scan_auth always sets
@@ -354,9 +354,9 @@ class TestTitlePageScanView:
 
         response = client_logged_in.get("/ingest/scan-title/")
         assert response.status_code == 200
-        assert b"Title page capture" in response.content
+        assert b"<span>Take a photo</span>" in response.content
         # No QR sidebar in phone mode.
-        assert b"Capture on your phone" not in response.content
+        assert b"Use your phone" not in response.content
         # Capture form and poll pane are present.
         assert b'accept="image/*"' in response.content
         assert b'id="title-page-results"' in response.content
@@ -387,8 +387,8 @@ class TestTitlePageUploadView:
         )
 
         assert response.status_code == 200
-        # Card is rendered so the user can preview and trigger OCR.
-        assert b"Run OCR" in response.content
+        # The photo's row is rendered, with the button that reads it.
+        assert b"Read<span" in response.content
         # OCR is NOT invoked at upload time.
         mock_ocr.assert_not_called()
 
@@ -484,7 +484,7 @@ class TestTitlePageUploadView:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
         assert response.status_code == 200
-        assert b"Extracted metadata" in response.content
+        assert b"Read from the photo" in response.content
         assert "משנה תורה".encode() in response.content
         assert b"Mishneh Torah" in response.content
 
@@ -549,7 +549,7 @@ class TestTitlePageUploadView:
 
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
         assert response.status_code == 200
-        assert b"OCR could not extract metadata" in response.content
+        assert b"Nothing could be read from this photo" in response.content
 
         scan.refresh_from_db()
         assert scan.status == "awaiting_ocr"
@@ -577,7 +577,7 @@ class TestTitlePageUploadView:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
         assert response.status_code == 200
-        assert b"OCR could not extract metadata" in response.content
+        assert b"Nothing could be read from this photo" in response.content
 
         scan.refresh_from_db()
         assert scan.status == "awaiting_ocr"
@@ -604,8 +604,8 @@ class TestTitlePageUploadView:
 
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
-        assert b"OCR could not extract metadata" in response.content
-        assert b"Try OCR again" in response.content
+        assert b"Nothing could be read from this photo" in response.content
+        assert b"Read it again" in response.content
         assert b"<img" not in response.content
         assert (
             f'id="title-page-card-{scan.pk}"'.encode() not in response.content
@@ -626,9 +626,9 @@ class TestTitlePageUploadView:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
         assert response.status_code == 200
-        assert b"Extracted metadata" in response.content
+        assert b"Read from the photo" in response.content
         assert b"first attempt" in response.content
-        assert b"did not produce a new reading" in response.content
+        assert b"Reading it again found nothing" in response.content
 
         scan.refresh_from_db()
         assert scan.status == "pending"
@@ -647,7 +647,7 @@ class TestTitlePageUploadView:
         scan = self._upload_scan(client_logged_in, tmp_path, settings)
 
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
-        assert b"Re-run OCR" in response.content
+        assert b"Read it again" in response.content
         assert b"Discard" in response.content
 
     @patch("ingest.views.extract_metadata_from_image")
@@ -778,7 +778,7 @@ class TestTitlePagePoll:
     def test_empty_state(self, client_logged_in):
         response = client_logged_in.get("/ingest/scan-title/poll/")
         assert response.status_code == 200
-        assert b"Waiting for photos" in response.content
+        assert b"No photos to review" in response.content
 
     def test_returns_owner_awaiting_scans(
         self, client_logged_in, user, tmp_path, settings
@@ -823,15 +823,15 @@ class TestTitlePagePoll:
 
         response = client_logged_in.get("/ingest/scan-title/poll/")
         assert f"title-page-card-{scan.pk}".encode() not in response.content
-        assert b"Waiting for photos" in response.content
+        assert b"No photos to review" in response.content
 
     def test_includes_pending_with_ocr_output(
         self, client_logged_in, tmp_path, settings
     ):
         # Scans where OCR has succeeded but the user hasn't confirmed a
         # candidate yet must still appear so they can be resumed or
-        # discarded. The card has a "Continue editing" affordance instead
-        # of "Run OCR".
+        # discarded. The row opens what was read, instead of reading the
+        # photo again.
         scan = self._upload(client_logged_in, tmp_path, settings)
         scan.status = "pending"
         scan.ocr_output = {"title": "Some title"}
@@ -839,8 +839,8 @@ class TestTitlePagePoll:
 
         response = client_logged_in.get("/ingest/scan-title/poll/")
         assert f"title-page-card-{scan.pk}".encode() in response.content
-        assert b"Continue editing" in response.content
-        assert b"Run OCR" not in response.content
+        assert b"Open<span" in response.content
+        assert b"Read<span" not in response.content
 
     def test_edit_metadata_endpoint_returns_form(
         self, client_logged_in, tmp_path, settings
@@ -855,10 +855,10 @@ class TestTitlePagePoll:
 
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/edit/")
         assert response.status_code == 200
-        assert b"Extracted metadata" in response.content
+        assert b"Read from the photo" in response.content
         assert b"Some Title" in response.content
         # Form has the retry/discard buttons too.
-        assert b"Re-run OCR" in response.content
+        assert b"Read it again" in response.content
         assert b"Discard" in response.content
 
     def test_edit_metadata_409_when_no_ocr(
@@ -882,7 +882,7 @@ class TestTitlePagePoll:
         c.force_login(User.objects.get(username="other"))
         response = c.post(f"/ingest/scan-title/{scan.pk}/edit/")
         assert response.status_code == 200
-        assert b"Extracted metadata" in response.content
+        assert b"Read from the photo" in response.content
 
     def test_staff_sees_all_awaiting(self, user, tmp_path, settings):
         from ingest.models import ScanResult
@@ -1047,7 +1047,7 @@ class TestOCRLease:
     The spinner on the button is driven by htmx's .htmx-request class,
     which only ever lands in the browser that started the request. The
     other device polls, renders from the database, and saw a row still
-    in awaiting_ocr — an idle, clickable Run OCR button inviting a
+    in awaiting_ocr — an idle, clickable Read button inviting a
     second call to the vision API on the same image.
 
     ``ocr_started_at`` is that missing shared state, held as a lease
@@ -1179,7 +1179,7 @@ class TestOCRLease:
         response = client_logged_in.get("/ingest/scan-title/poll/")
 
         assert f"title-page-card-{scan.pk}".encode() in response.content
-        assert b"Reading..." in response.content
+        assert "Reading…".encode() in response.content
         assert b"disabled" in response.content
 
     def test_poll_card_offers_run_ocr_when_no_lease(
@@ -1190,7 +1190,7 @@ class TestOCRLease:
         response = client_logged_in.get("/ingest/scan-title/poll/")
 
         assert f"title-page-card-{scan.pk}".encode() in response.content
-        assert b"Run OCR" in response.content
+        assert b"Read<span" in response.content
 
 
 class TestSearchProgress:
@@ -1198,8 +1198,8 @@ class TestSearchProgress:
 
     A catalog can be asked several questions, spaced by
     ``SRU_REQUEST_DELAY``, so the wait is long enough that a static
-    "Searching..." beside the button reads as though nothing is
-    happening. The button carries its own state, as Run OCR already
+    "Searching…" beside the button reads as though nothing is
+    happening. The button carries its own state, as Read already
     does, and the detail beside it names the catalogs being queried.
     """
 
@@ -1230,7 +1230,7 @@ class TestSearchProgress:
         button = body[body.index("Search catalogs") - 900 :]
         assert "btn-idle" in button
         assert "btn-busy" in button
-        assert "Searching..." in button
+        assert "Searching…" in button
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_search_detail_names_the_catalogs_queried(
@@ -1258,7 +1258,7 @@ class TestSearchProgress:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
         body = response.content.decode()
 
-        assert body.count("Searching...") == 1
+        assert body.count("Searching…") == 1
 
 
 class TestOCRLeaseRaces:
@@ -1349,7 +1349,7 @@ class TestOCRLeaseRaces:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
         assert response.status_code == 409
-        assert b"already running" in response.content
+        assert b"already being read" in response.content
         assert b"<" in response.content, "409 body must be renderable HTML"
         mock_ocr.assert_not_called()
 
@@ -1458,7 +1458,7 @@ class TestOCRDailyCap:
         response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
 
         assert response.status_code == 429
-        assert b"OCR limit of 1 scans" in response.content
+        assert b"limit of 1 title page readings" in response.content
         assert b"midnight" in response.content
         assert b"<" in response.content, "429 body must be renderable HTML"
 
@@ -1618,7 +1618,7 @@ class TestAPIUsageLogWriteFailure:
             )
 
         assert response.status_code == 200
-        assert b"Extracted metadata" in response.content
+        assert b"Read from the photo" in response.content
 
         scan.refresh_from_db()
         assert scan.status == "pending"
