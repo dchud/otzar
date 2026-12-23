@@ -265,6 +265,14 @@ jobs:
   # merges in quick succession can finish out of order. GHCR creates the
   # package private on its first push; it is set public once, so the
   # instance pulls without credentials.
+  #
+  # BuildKit sends the image itself, from a docker-container builder:
+  # GHCR refuses the daemon's `docker push` of this image with `unknown
+  # blob` partway through the layers. Provenance and SBOM are off, so
+  # what is pushed is one image manifest. GHCR also refuses a push now
+  # and then with the same error, so the push is tried up to three
+  # times; the builder keeps its cache, and a later attempt only sends
+  # the image again.
   publish-image:
     needs: [lint, test, test-e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -279,18 +287,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build the image
-        run: >-
-          docker build --platform linux/arm64
-          --build-arg GIT_COMMIT="$GITHUB_SHA"
-          --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:main" .
-
-      - name: Push the image
+      - name: Build and push the image
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" |
             docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:main"
-          docker logout ghcr.io
+          trap 'docker logout ghcr.io' EXIT
+          docker buildx create --name publish --driver docker-container --use
+          for attempt in 1 2 3; do
+            if docker buildx build --platform linux/arm64 \
+                --build-arg GIT_COMMIT="$GITHUB_SHA" \
+                --provenance=false --sbom=false \
+                --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:main" \
+                --push .; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed."
+            sleep 15
+          done
+          exit 1
