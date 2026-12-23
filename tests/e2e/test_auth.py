@@ -188,5 +188,5 @@ class TestSitePasswordGate:
 
         expect(phone).to_have_url(f"{live_server.url}/ingest/scan-title/")
         expect(
-            phone.get_by_role("heading", name="Title page capture")
+            phone.get_by_role("heading", name="Photograph a title page")
         ).to_be_visible()

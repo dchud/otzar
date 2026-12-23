@@ -1,14 +1,13 @@
-<div class="notice notice-success text-center"
-     id="phone-scan-result">
-  <p class="text-success font-medium">
-    Sent ISBN {{ isbn }} to review
-  </p>
-  <p class="text-sm text-success mt-1">
-    {% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %} found. Check your laptop.
-  </p>
-  {% include "ingest/_unanswered.html" %}
+{% comment %}What a phone signed in by the code shows once it has looked
+an ISBN up: that the book is in the queue, how much was found, and
+whether the catalog has it already. The records are chosen from the
+queue.{% endcomment %}
+<div id="phone-scan-result" class="space-y-3">
+  <div class="notice notice-success" role="status">
+    <p class="font-medium">Sent ISBN {{ isbn }} to the queue.</p>
+    <p>{% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %} found.</p>
+  </div>
   {% include "ingest/_held.html" %}
-  <p class="text-xs text-muted mt-3">
-    Ready to scan another book.
-  </p>
+  {% include "ingest/_unanswered.html" %}
+  <p class="text-sm text-muted">Ready for the next book.</p>
 </div>

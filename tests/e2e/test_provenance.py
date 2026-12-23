@@ -10,14 +10,16 @@ PROVENANCE = (
     "Inscribed on the flyleaf by Solomon Schechter, Cambridge 1897; "
     "bookplate of the Sassoon family."
 )
+FOLD = "Ownership history, bookplate, dedication, stamp"
 
 
 def add_record_with_provenance(page, live_server, title="Sefer ha-Kuzari"):
     """Enter a record through the manual entry form, with provenance."""
     page.goto(f"{live_server.url}/ingest/new/")
-    page.fill("#id_title", title)
-    page.fill("#id_provenance", PROVENANCE)
-    page.click('button:text("Add record")')
+    page.get_by_label("Title", exact=True).fill(title)
+    page.get_by_text(FOLD).click()
+    page.get_by_label("Ownership history").fill(PROVENANCE)
+    page.get_by_role("button", name="Add record").click()
     added = page.get_by_role("status").filter(has_text="Added ")
     added.get_by_role("link", name=title).click()
     page.wait_for_url("**/catalog/**", timeout=10000)
@@ -55,8 +57,9 @@ class TestProvenance:
         login(page, live_server)
 
         page.goto(f"{live_server.url}/ingest/edit/{sample_record.record_id}/")
-        page.fill("#id_provenance", PROVENANCE)
-        page.click('button:text("Save changes")')
+        page.get_by_text(FOLD).click()
+        page.get_by_label("Ownership history").fill(PROVENANCE)
+        page.get_by_role("button", name="Save changes").click()
         page.wait_for_url("**/catalog/**", timeout=10000)
 
         expect(page.get_by_text(PROVENANCE)).to_be_visible()

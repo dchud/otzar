@@ -34,7 +34,9 @@ class TestNoAnswer:
         scan.image.save("page.jpg", ContentFile(jpeg_bytes()))
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role("button", name="Continue editing").click()
+        page.get_by_role(
+            "button", name="Open what was read from this photograph"
+        ).click()
         expect(page.get_by_label("Title", exact=True)).to_have_value("Gesher")
         return page
 

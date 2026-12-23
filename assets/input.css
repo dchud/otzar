@@ -1515,6 +1515,98 @@
     }
   }
 
+  /* The barcode viewfinder, for a moment after it reads a barcode. */
+  .scan-success {
+    outline: 4px solid var(--color-success);
+    outline-offset: -4px;
+    transition: outline-color 0.3s;
+  }
+
+  /* One photograph of a title page, in the list on the title page
+     screen: the photo small at the start, what was read from it beside
+     it, and its buttons at the end. On a phone the buttons go under the
+     text, and the rows run to the edges of the screen, as the queue's
+     do. */
+  .photo-row {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 4);
+    align-items: start;
+    margin-bottom: calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-panel);
+    background-color: var(--color-surface);
+  }
+
+  .photo-row-open {
+    background-color: var(--color-selected);
+  }
+
+  .photo-row-image {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .photo-row-image > img {
+    width: 4rem;
+    height: 5rem;
+    object-fit: cover;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+  }
+
+  .photo-row-text {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .photo-row-actions {
+    grid-column: 3;
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  @media (width < 40rem) {
+    .photo-row {
+      grid-template-columns: 4rem minmax(0, 1fr);
+      margin-inline: calc(var(--spacing) * -4);
+      margin-bottom: -1px;
+      border-inline-width: 0;
+      border-radius: 0;
+    }
+
+    .photo-row-actions {
+      grid-column: 2;
+      grid-row: 2;
+    }
+  }
+
+  /* Part of a form that most records leave empty, folded under one
+     line that names what is in it. */
+  .form-more > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .form-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .form-more[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
   /* The marks a copy carries, each labelled in line. */
   .record-marks {
     display: grid;

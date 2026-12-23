@@ -39,7 +39,7 @@ class TestManualEntry:
     def test_form_loads(self, client_logged_in):
         response = client_logged_in.get("/ingest/new/")
         assert response.status_code == 200
-        assert b"Add a new record" in response.content
+        assert b"Enter a record manually" in response.content
 
     def test_create_record(self, client_logged_in):
         response = client_logged_in.post(
@@ -205,7 +205,7 @@ class TestIngestModeNav:
         response = client_logged_in.get("/ingest/scan-title/")
         body = response.content.decode()
 
-        assert b"Title page capture" in response.content
+        assert b"<span>Take a photo</span>" in response.content
         assert 'id="ingest-mode-nav"' in body
         assert 'href="/ingest/scan/"' in body
 
@@ -227,13 +227,13 @@ class TestIngestModeNav:
 
         response = client_logged_in.get("/ingest/scan-title/")
 
-        assert b"Title page capture" in response.content
-        assert b"Capture on your phone" not in response.content
+        assert b"<span>Take a photo</span>" in response.content
+        assert b"Use your phone" not in response.content
 
     def test_desktop_session_still_gets_desktop_layout(self, client_logged_in):
         response = client_logged_in.get("/ingest/scan-title/")
-        assert b"Scan title page" in response.content
-        assert b"Capture on your phone" in response.content
+        assert b"Take or choose a photo" in response.content
+        assert b"Use your phone" in response.content
 
 
 @pytest.mark.django_db

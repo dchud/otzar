@@ -1,8 +1,5 @@
-{% comment %}The signed-in person's barcode scans still to be decided, on
-the barcode page.{% endcomment %}
+{% comment %}The signed-in person's barcode scans still to be decided that
+the barcode page does not show yet, newest first.{% endcomment %}
 {% for scan in scans %}
 {% include "ingest/_queue_item.html" %}
-{% empty %}
-<p class="text-muted">Waiting for scans from your phone...</p>
 {% endfor %}
-{% if scans %}{% include "ingest/_discard_note.html" %}{% endif %}

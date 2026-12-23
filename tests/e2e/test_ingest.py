@@ -216,7 +216,9 @@ class TestManualEntryFlow:
         login(page, live_server)
 
         page.goto(f"{live_server.url}/ingest/new/")
-        expect(page.locator("h1")).to_contain_text("Add a new record")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Enter a record manually"
+        )
 
         # Fill the form
         page.fill("#id_title", "Test Manual Entry Book")
@@ -256,6 +258,34 @@ class TestManualEntryFlow:
             page.get_by_role("button", name="Remove German")
         ).to_be_visible()
 
+    def test_short_fields_sit_side_by_side_on_a_wide_screen(
+        self, page, live_server, staff_user
+    ):
+        page.set_viewport_size({"width": 1280, "height": 900})
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/new/")
+
+        title = page.get_by_label("Title", exact=True).bounding_box()
+        romanized = page.get_by_label("Title (romanized)").bounding_box()
+        assert romanized["y"] == title["y"]
+        assert romanized["x"] >= title["x"] + title["width"]
+
+    def test_the_form_is_one_column_on_a_phone(
+        self, page, live_server, staff_user
+    ):
+        page.set_viewport_size({"width": 390, "height": 844})
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/new/")
+
+        title = page.get_by_label("Title", exact=True).bounding_box()
+        romanized = page.get_by_label("Title (romanized)").bounding_box()
+        assert romanized["y"] > title["y"] + title["height"]
+        overflow = page.evaluate(
+            "() => document.documentElement.scrollWidth"
+            " - document.documentElement.clientWidth"
+        )
+        assert overflow <= 0, f"page scrolls sideways by {overflow}px"
+
     def test_manual_entry_validation(self, page, live_server, staff_user):
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/new/")
@@ -274,17 +304,25 @@ class TestRecordManagement:
             f"{live_server.url}/catalog/{sample_record.record_id}/{sample_record.slug}/"
         )
 
-        # Click edit
-        page.click("text=Edit")
-        expect(page.locator("h1")).to_contain_text("Edit record")
+        page.get_by_role("link", name="Edit", exact=True).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(
+            "Edit record"
+        )
+        # The page names the record it edits, and leads back to it.
+        expect(
+            page.get_by_role("link", name="The social life of information")
+        ).to_have_attribute(
+            "href", f"/catalog/{sample_record.record_id}/{sample_record.slug}/"
+        )
 
-        # Change title
-        page.fill("#id_title", "Updated Title")
-        page.click('button:text("Save changes")')
+        page.get_by_label("Title", exact=True).fill("Updated Title")
+        page.get_by_role("button", name="Save changes").click()
 
         # Should redirect to detail with new title
         page.wait_for_url("**/catalog/**", timeout=5000)
-        expect(page.locator("h1")).to_contain_text("Updated Title")
+        expect(page.get_by_role("heading", level=1)).to_contain_text(
+            "Updated Title"
+        )
 
         # Verify DB
         sample_record.refresh_from_db()

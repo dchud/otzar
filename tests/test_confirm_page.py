@@ -179,6 +179,41 @@ class TestTheRestOfARecord:
 
 
 class TestScansOnTheBarcodePage:
+    def test_with_nothing_new_the_list_is_left_alone(self, client, user):
+        listed = scan_with({"title": "Listed already"}, scanned_by=user)
+        response = client.get("/ingest/scan/poll/", {"seen": listed.pk})
+        assert response.status_code == 204
+
+    def test_every_answer_names_the_scans_still_waiting(self, client, user):
+        listed = scan_with({"title": "Listed already"}, scanned_by=user)
+        response = client.get("/ingest/scan/poll/", {"seen": listed.pk})
+        assert response["X-Scans-Pending"] == str(listed.pk)
+        listed.status = "confirmed"
+        listed.save()
+        response = client.get("/ingest/scan/poll/", {"seen": listed.pk})
+        assert response["X-Scans-Pending"] == ""
+
+    def test_only_scans_not_listed_yet_are_sent(self, client, user):
+        listed = scan_with({"title": "Listed already"}, scanned_by=user)
+        scan_with({"title": "Just sent"}, scanned_by=user)
+        text = _text(
+            client.get("/ingest/scan/poll/", {"seen": f"{listed.pk},x"})
+        )
+        assert "Just sent" in text
+        assert "Listed already" not in text
+
+    def test_the_first_answer_opens_one_and_later_ones_come_closed(
+        self, client, user
+    ):
+        listed = scan_with({"title": "Listed already"}, scanned_by=user)
+        scan_with({"title": "Just sent"}, scanned_by=user)
+        first = client.get("/ingest/scan/poll/").content.decode()
+        later = client.get(
+            "/ingest/scan/poll/", {"seen": listed.pk}
+        ).content.decode()
+        assert first.count("<details open>") == 1
+        assert "<details open>" not in later
+
     def test_the_one_just_looked_up_is_not_listed_twice(self, client, user):
         shown = scan_with({"title": "Looked up here"}, scanned_by=user)
         scan_with({"title": "From the phone"}, scanned_by=user)

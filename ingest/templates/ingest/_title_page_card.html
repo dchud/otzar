@@ -1,32 +1,38 @@
+{% comment %}One photograph of a title page, as a row of the list on the
+title page screen: the photo, what was read from it, and what to do
+next. The row whose reading is open above the list says so in place of
+its Open button.
+
+Context:
+  scan  a ScanResult whose photo is waiting to be read, or was read
+  open  the id of the scan whose reading is open above the list
+{% endcomment %}
 {% load bidi %}
-<div id="title-page-card-{{ scan.id }}"
-     class="border border-line rounded-control p-4 space-y-3">
-  {% if scan.status == "pending" and scan.ocr_output %}
-  <div class="space-y-1">
-    <p class="text-sm font-medium"{{ scan.ocr_output.title|text_attrs }}>
-      {{ scan.ocr_output.title|default:"[OCR result]"|truncatewords:12 }}
-    </p>
-    {% if scan.ocr_output.title_romanized %}
-    <p class="text-xs text-muted"{{ scan.ocr_output.title_romanized|text_attrs }}>{{ scan.ocr_output.title_romanized }}</p>
-    {% endif %}
-    <p class="text-xs text-muted">OCR done — pending review</p>
-  </div>
-  {% endif %}
-
+{% with reading=scan.ocr_output found=scan.candidate_records|length %}
+<article id="title-page-card-{{ scan.id }}"
+         class="photo-row{% if scan.id == open %} photo-row-open{% endif %}"
+         aria-labelledby="photo-{{ scan.id }}-heading">
   {% if scan.image %}
-  <img src="{{ scan.image.url }}" alt="Uploaded title page"
-       class="max-h-48 rounded-control border border-line">
+  <a href="{{ scan.image.url }}" target="_blank" rel="noopener" class="photo-row-image">
+    <img src="{{ scan.image.url }}" alt="The photograph, full size (opens in a new tab)" loading="lazy">
+  </a>
   {% endif %}
-
-  <div class="flex gap-3">
+  <div class="photo-row-text">
+    <h3 id="photo-{{ scan.id }}-heading" class="font-semibold">{% if reading.title %}{{ reading.title|bdi }}{% else %}Title page photograph{% endif %}</h3>
+    {% if reading.title_romanized %}<p class="text-sm">{{ reading.title_romanized|bdi }}</p>{% endif %}
+    <p class="text-sm text-muted">{% if scan.ocr_is_running %}Being read{% elif scan.status == "pending" and reading %}Read{% if found %}, {{ found }} record{{ found|pluralize }} found{% endif %}{% else %}Not read yet{% endif %} · {% if scan.scanned_by %}{{ scan.scanned_by.username }}, {% endif %}{{ scan.created_at|timesince }} ago</p>
+  </div>
+  <div class="photo-row-actions">
     {% if scan.ocr_is_running %}
-    {% comment %}Another device (or this one) has a run in flight. The button is
+    {% comment %}Another device (or this one) is reading it. The button is
        inert everywhere until the lease clears or ages out.{% endcomment %}
     <button type="button" disabled
             class="btn btn-primary gap-2 opacity-50 cursor-not-allowed">
       <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-      Reading...
+      Reading…
     </button>
+    {% elif scan.status == "pending" and scan.id == open %}
+    <p class="text-sm font-medium">Open above</p>
     {% elif scan.status == "pending" %}
     <button type="button"
             hx-post="{% url 'edit_title_metadata' scan.id %}"
@@ -35,7 +41,7 @@
             hx-disabled-elt="this"
             hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
             class="btn btn-primary">
-      Continue editing
+      Open<span class="sr-only"> what was read from this photograph</span>
     </button>
     {% else %}
     <button type="button"
@@ -45,10 +51,10 @@
             hx-disabled-elt="this"
             hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
             class="btn btn-primary">
-      <span class="btn-idle">Run OCR</span>
+      <span class="btn-idle">Read<span class="sr-only"> this photograph</span></span>
       <span class="btn-busy items-center gap-2">
         <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-        Reading...
+        Reading…
       </span>
     </button>
     {% endif %}
@@ -59,7 +65,8 @@
             hx-confirm="Discard this photo?"
             hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
             class="btn btn-secondary">
-      Discard
+      Discard<span class="sr-only"> this photograph</span>
     </button>
   </div>
-</div>
+</article>
+{% endwith %}

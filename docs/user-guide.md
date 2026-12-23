@@ -173,7 +173,7 @@ form is there again, empty, with a link to the book just added.
 #### Scan or enter an ISBN
 
 Choose **Scan or enter ISBN**, which is **ISBN** on a phone. Use your phone or
-laptop camera to scan the barcode on a book. The app reads the ISBN from the
+computer camera to scan the barcode on a book. The app reads the ISBN from the
 camera feed and looks for the book in the National Library of Israel, the
 Library of Congress and the Deutsche Nationalbibliothek. If none of them has
 it, the app tries three more: K10plus, the union catalog of many German
@@ -185,22 +185,34 @@ of an ISBN is calculated from the others, so the app can usually tell when a
 number has been mistyped, and says so without searching. Some books are printed
 with a wrong ISBN. Search for those by title page instead.
 
-What the catalogs have appears under the box; see
-[Choosing a record](#choosing-a-record). Books scanned with your phone are
-listed below it. If no catalog has the book, you can photograph the title page
-or enter the record manually.
+A search usually takes a few seconds, and can take up to a minute when a
+catalog is slow to answer. What the catalogs have appears under the box; see
+[Choosing a record](#choosing-a-record). If no catalog has the book, you can
+photograph the title page or enter the record manually.
+
+On a phone, the page says the ISBN was sent to the queue and how many records
+were found, and is ready for the next book. On the computer, books scanned
+with the phone are listed under **Scans to review**. Each is added at the top
+as it arrives, closed, so the one you have open stays open.
 
 If a catalog did not answer, the page says which one could not be searched. The
 book may be there: use **Search again** in the review queue later.
 
 #### Title page photograph
 
-Choose **Title page**. Photograph the title page with your phone camera.
-The image is sent to the Anthropic API, which reads the title, the author, the
-edition, the publisher, the place and the date, and romanizes the title and the
-author. Check them against the photograph, correct what is wrong, and press
-**Search catalogs** to look for the book in the National Library of Israel and
-the Library of Congress.
+Choose **Title page**, and press **Take or choose a photo**, which is **Take a
+photo** on a phone. The photo is sent as soon as it is taken or chosen, and
+listed under **Photos to review**, one row for each. If a photo is not right,
+**Discard** it and take another.
+
+Nothing is read from a photo until you press **Read** on its row. The photo is
+then sent to the Anthropic API, which reads the title, the author, the edition,
+the publisher, the place and the date, and romanizes the title and the author.
+What was read opens above the list, under **Read from the photo**, and its row
+says **Open above**. Check it against the photograph, correct what is wrong,
+and press **Search catalogs** to look for the book in the National Library of
+Israel and the Library of Congress. **Open** on a row brings back what was read
+from that photo, without reading it again.
 
 The date is kept as the book prints it. A Hebrew year runs from one autumn to
 the next, so תש"ע is 2009 or 2010. The form says so under the date, and the
@@ -221,8 +233,8 @@ list, goes back to the details that were searched for.
 The photograph leaves your machine to be read. Nothing else about the book
 is sent with it, and the ISBN and manual paths do not use it at all.
 
-Best for older materials without ISBNs. The image is resized client-side before
-upload for speed.
+Best for older materials without ISBNs. The photo is made smaller in the
+browser before it is sent, so that it is sent faster.
 
 The photograph must be a JPEG, which is what phone cameras and the resized
 image produce. The app checks the file when it arrives, and the page says so if
@@ -230,7 +242,7 @@ the file is damaged, is not a JPEG, or is too large to be read.
 
 If the photograph cannot be read, the page says why. When the reason is the
 photograph, take a sharper one. When it is the reading service, the photograph
-stays on the page: choose **Run OCR** again later.
+stays on the page: press **Read** on its row again later.
 
 #### When a search does not find the book
 
@@ -299,7 +311,7 @@ If you rewrite a detail yourself, it is no longer credited to the catalog.
 
 Books that were scanned, by ISBN or by title page, wait in the **Queue** until
 somebody adds or discards them. One or more people can scan books on their
-phones while another reviews the matches on a laptop.
+phones while another reviews the matches on a computer.
 
 Each scan is one row: the title, how many records were found and in which
 catalogs, and who scanned it. The newest is open. Press a row to open or close
@@ -343,11 +355,11 @@ delete them.
 
 A typical session:
 
-1. Log in on your laptop and open the ISBN or title page screen.
+1. Log in on your computer and open the ISBN or title page screen.
 2. Scan the QR code with your phone.
 3. Walk to the shelves and scan barcodes or photograph title pages on your
    phone.
-4. Return to your laptop and review the queue.
+4. Return to your computer and review the queue.
 
 ### Series
 
@@ -406,8 +418,11 @@ manually**, with what the record has.
 - **The first person** is the one the book is listed under. **Move up** changes
   the order.
 - **A year** can be known to the year, the decade or the century.
-- **Your copy** has notes, the history of who owned the book, and the text of a
-  bookplate, a dedication or a stamp.
+- **This copy** has notes. The history of who owned the book, and the text of a
+  bookplate, a dedication or a stamp, are under one line that opens them. It
+  opens by itself when the record has any of them.
+- **On a wide screen** short fields that go together sit side by side, such as
+  the title and the romanized title. On a phone the form is one column.
 
 Only staff can delete a record. **Delete record** is under **More**, and is not
 there on a phone signed in with the QR code.
