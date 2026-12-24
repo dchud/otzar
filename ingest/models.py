@@ -128,6 +128,15 @@ class ScanResult(models.Model):
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at"]
 
+    @classmethod
+    def queue_count(cls):
+        """How many scans wait in the review queue.
+
+        Every cataloger sees the same queue, so the count is not scoped
+        to one user.
+        """
+        return cls.objects.filter(status="pending").count()
+
     @property
     def ocr_is_running(self):
         """True while a live OCR lease is held on this scan.
