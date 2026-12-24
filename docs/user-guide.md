@@ -180,6 +180,11 @@ it, the app tries three more: K10plus, the union catalog of many German
 libraries, and the libraries of the University of Pennsylvania and the
 University of Minnesota.
 
+To scan, choose **Scan with the camera** and hold the barcode inside the box on
+the screen, about 20 cm from the camera: a phone's camera does not focus much
+closer than that. Only the picture inside the box is read. Where the browser
+allows it, **Light** turns on the phone's light.
+
 You can also type the ISBN, with or without hyphens and spaces. The last digit
 of an ISBN is calculated from the others, so the app can usually tell when a
 number has been mistyped, and says so without searching. Some books are printed
