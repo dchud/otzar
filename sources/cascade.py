@@ -196,27 +196,58 @@ def run_cascade(
 # --- Asking every catalog ---
 
 
+# Told of each catalog as a search asks it, with no answer yet, and again
+# when it answers, with what it found: for a page to show while it waits.
+Progress = Callable[[Catalog, CascadeResult | None], None]
+
+
+def _tell(progress: Progress | None, catalog, answer) -> None:
+    """Tell *progress* of *catalog*. What it does with that cannot cost
+    the search anything."""
+    if progress is None:
+        return
+    try:
+        progress(catalog, answer)
+    except Exception:
+        logger.exception("Could not record how %s answered", catalog.code)
+
+
 def _at_once(
-    catalogs: Iterable[Catalog], ask: Callable[[Catalog], CascadeResult]
+    catalogs: Iterable[Catalog],
+    ask: Callable[[Catalog], CascadeResult],
+    progress: Progress | None = None,
 ) -> dict[str, CascadeResult]:
     """*ask* each of *catalogs* at the same time: what each found, by its
-    code, in the order given."""
+    code, in the order given. *progress* hears of each as it is asked
+    and as it answers."""
     catalogs = list(catalogs)
     if not catalogs:
         return {}
+    for catalog in catalogs:
+        _tell(progress, catalog, None)
+
+    def asked(catalog: Catalog) -> CascadeResult:
+        answer = ask(catalog)
+        _tell(progress, catalog, answer)
+        return answer
+
     with ThreadPoolExecutor(len(catalogs)) as pool:
-        answers = pool.map(ask, catalogs)
+        answers = pool.map(asked, catalogs)
         return {c.code: a for c, a in zip(catalogs, answers, strict=True)}
 
 
 # --- Title search ---
 
 
-def title_search(metadata: dict) -> dict[str, CascadeResult]:
+def title_search(
+    metadata: dict, progress: Progress | None = None
+) -> dict[str, CascadeResult]:
     """Look for the book a title page names: what each catalog found, by
     its code."""
     return _at_once(
-        searched_by_title(), lambda catalog: search_catalog(catalog, metadata)
+        searched_by_title(),
+        lambda catalog: search_catalog(catalog, metadata),
+        progress,
     )
 
 
@@ -252,10 +283,13 @@ def _add(result: CascadeResult, found: CascadeResult) -> None:
 # --- ISBN lookup ---
 
 
-def isbn_lookup(isbn: str) -> dict[str, CascadeResult]:
+def isbn_lookup(
+    isbn: str, progress: Progress | None = None
+) -> dict[str, CascadeResult]:
     """Look up an ISBN: what each catalog asked found, by its code.
 
-    The catalogs of last resort are asked when none of the others has it.
+    The catalogs of last resort are asked when none of the others has it,
+    and only then does *progress* hear of them.
     One catalog failing does not lose what the others found; its result
     says what went wrong.
     """
@@ -270,7 +304,9 @@ def isbn_lookup(isbn: str) -> dict[str, CascadeResult]:
             error=result.error,
         )
 
-    found = _at_once((c for c in in_use() if not c.last_resort), ask)
+    found = _at_once((c for c in in_use() if not c.last_resort), ask, progress)
     if any(answer.records for answer in found.values()):
         return found
-    return found | _at_once((c for c in in_use() if c.last_resort), ask)
+    return found | _at_once(
+        (c for c in in_use() if c.last_resort), ask, progress
+    )
