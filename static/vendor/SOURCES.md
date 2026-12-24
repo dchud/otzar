@@ -11,6 +11,13 @@ swap. A CDN that does not answer leaves the page rendered and inert,
 with no error a user can see or retry, and cataloguing happens at the
 shelves on whatever wifi is there.
 
+The barcode reader, `zxing-wasm`, is here for the same reason, and so
+that every browser reads a barcode with the same decoder: ZXing-C++,
+compiled to WebAssembly. Its script fetches the WebAssembly from
+jsdelivr unless told otherwise; `static/js/barcode-scan.js` points it at
+the copy here, and `tests/e2e/test_camera_scan.py` fails if reading a
+barcode fetches anything from another site.
+
 They are served by WhiteNoise from `static/vendor/` and compressed at
 `collectstatic` time.
 
@@ -20,11 +27,21 @@ They are served by WhiteNoise from `static/vendor/` and compressed at
 |---|---|---|---|---|
 | `htmx-2.0.4.min.js` | `htmx.org` | 2.0.4 | `https://unpkg.com/htmx.org@2.0.4` (redirects to `/dist/htmx.min.js`) | `sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+` |
 | `alpine-3.14.8.min.js` | `alpinejs` | 3.14.8 | `https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js` | `sha384-X9kJyAubVxnP0hcA+AMMs21U445qsnqhnUF8EBlEpP3a42Kh/JwWjlv2ZcvGfphb` |
+| `zxing-reader-3.1.9.js` | `zxing-wasm` | 3.1.9 | `dist/iife/reader/index.js` in the package's npm tarball | `sha384-4bgR7L4gLLFj4JAqkIitb1UdvY6YljSWi2e40joYsNNWINRFTKQuWvMBMVIeFOgh` |
+| `zxing-reader-3.1.9.wasm` | `zxing-wasm` | 3.1.9 | `dist/reader/zxing_reader.wasm` in the package's npm tarball | `sha384-e1dVFHrX4R8BrSuqYyKC65taezRJ6znlrUR+y30+08/evqUQM6lF441rMNJmrBbu` |
 
-Both files were also fetched from
+The HTMX and Alpine files were also fetched from
 `https://cdn.jsdelivr.net/npm/<package>@<version>/<path>` and are
 byte-identical to the unpkg copies, which is the check that the bytes
 here are the published release and not something a single mirror served.
+The `zxing-wasm` tarball matches the npm registry's `sha512` integrity
+value for 3.1.9, and both files in it are byte-identical to the same
+paths on jsdelivr.
+
+`zxing-reader-3.1.9.js` is the reader-only browser build, which sets
+`window.ZXingWASM`; the `full` build also writes barcodes and is twice
+the size. The `.wasm` file must come from the same version as the
+script.
 
 `htmx.min.js` is the standard build, not `htmx.esm.js` or any extension
 bundle. `cdn.min.js` is Alpine's browser build, which registers itself on
@@ -45,7 +62,10 @@ browser holds a stale copy.
    ```
 3. Update the `<script>` tags in `templates/base.html`, this table, and
    the version assertions in `tests/test_views.py` and
-   `tests/e2e/test_asset_delivery.py`.
+   `tests/e2e/test_asset_delivery.py`. For `zxing-wasm`, take both files
+   from the new version's npm tarball, check its `sha512` against the
+   registry, and update the two `<script>` tags in
+   `ingest/templates/ingest/isbn_scan.html`.
 4. Delete the file for the old version.
 5. Run `./scripts/check.sh`. The end-to-end tests load the pages with
    every off-origin request aborted, so a script that did not actually
@@ -99,6 +119,17 @@ without leaving it.
 
 MIT requires that notice to travel with the code, which is what
 committing it here does.
+
+`zxing-reader-3.1.9.js` — MIT, per `zxing-wasm@3.1.9/LICENSE`, committed
+beside it as `zxing-wasm-LICENSE`.
+
+`zxing-reader-3.1.9.wasm` — the compiled ZXing-C++ library and
+`zxing-wasm`'s C++ bindings, under the Apache License 2.0. The licence,
+with those projects' copyright lines, is committed beside it as
+`zxing-cpp-LICENSE`, from `src/cpp/LICENSE` in `Sec-ant/zxing-wasm` at
+tag `v3.1.9`. ZXing-C++ at the commit that release builds,
+`16f1d281f280700abb73ea14b16f6af197a98a09`, has no `NOTICE` file, so the
+licence is all there is to carry.
 
 ## Fonts
 
