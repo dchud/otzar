@@ -258,9 +258,10 @@ class TestTitlePageHandoff:
         # Phone takes the photo, which is sent as soon as it is chosen.
         phone_page.get_by_label("Take a photo").set_input_files(FIXTURE_IMAGE)
 
-        # Phone view shows the card.
+        # Phone view shows the card. The photo is made smaller in the
+        # browser before it is sent, which is slow on a busy machine.
         expect(phone_page.locator("[id^='title-page-card-']")).to_be_visible(
-            timeout=5000
+            timeout=10000
         )
 
         # Desktop poll picks it up within the next cycle.

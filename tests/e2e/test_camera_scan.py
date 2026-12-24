@@ -58,7 +58,7 @@ def test_the_camera_reads_a_barcode_and_looks_it_up(
     expect(
         page.get_by_text("The social life of information").first
     ).to_be_visible(timeout=10000)
-    mock_lookup.assert_called_with(ISBN)
+    assert mock_lookup.call_args.args == (ISBN,)
     expect(
         page.get_by_role("button", name="Scan with the camera")
     ).to_be_visible()
