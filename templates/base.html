@@ -28,6 +28,7 @@
   {% endcomment %}
   <script src="{% static 'vendor/htmx-2.0.4.min.js' %}" defer></script>
   <script src="{% static 'vendor/alpine-3.14.8.min.js' %}" defer></script>
+  {% if user.is_authenticated %}<script src="{% versioned_static 'js/search-progress.js' %}" data-address="{% url 'search_progress' %}" defer></script>{% endif %}
 </head>
 <body class="min-h-screen bg-surface text-ink font-sans pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
   <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:text-ink">Skip to content</a>

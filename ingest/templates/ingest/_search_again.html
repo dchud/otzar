@@ -1,5 +1,7 @@
+{% load search_progress %}
 {% comment %}A button that puts a scan's search to the catalogs again, and
-shows its row with what comes back.
+shows its row with what comes back. Beneath it while the search runs,
+each catalog it asks and what that catalog has said.
 
 Context:
   scan       the ScanResult
@@ -9,7 +11,8 @@ Context:
 <form hx-post="{% url 'isbn_lookup' %}"
       hx-target="closest .scan"
       hx-swap="outerHTML"
-      hx-disabled-elt="find button[type='submit']">
+      hx-disabled-elt="find button[type='submit']"
+      data-search-progress="#search-progress-{{ scan.pk }}">
   {% csrf_token %}
   <input type="hidden" name="isbn" value="{{ scan.isbn }}">
   <input type="hidden" name="scan_id" value="{{ scan.pk }}">
@@ -18,13 +21,15 @@ Context:
           class="btn btn-secondary">
     Search again
   </button>
+  <div id="search-progress-{{ scan.pk }}" class="htmx-indicator mt-2" aria-live="polite">{% catalogs_asked "isbn" %}</div>
 </form>
 
 {% elif scan.ocr_output %}
 <form hx-post="{% url 'title_page_upload' %}"
       hx-target="closest .scan"
       hx-swap="outerHTML"
-      hx-disabled-elt="find button[type='submit']">
+      hx-disabled-elt="find button[type='submit']"
+      data-search-progress="#search-progress-{{ scan.pk }}">
   {% csrf_token %}
   <input type="hidden" name="action" value="search">
   <input type="hidden" name="scan_id" value="{{ scan.pk }}">
@@ -42,5 +47,6 @@ Context:
           class="btn btn-secondary">
     Search again
   </button>
+  <div id="search-progress-{{ scan.pk }}" class="htmx-indicator mt-2" aria-live="polite">{% catalogs_asked "title" %}</div>
 </form>
 {% endif %}

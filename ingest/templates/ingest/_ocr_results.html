@@ -1,3 +1,4 @@
+{% load search_progress %}
 <div class="border-2 border-accent rounded-control p-4 space-y-4">
   {% if ocr_failed %}
   <div class="notice notice-danger"
@@ -55,6 +56,7 @@
           hx-target="#title-page-metadata"
           hx-indicator="#search-controls"
           hx-disabled-elt="find button[type='submit']"
+          data-search-progress="#title-search-progress"
           class="space-y-4 min-w-0">
       {% csrf_token %}
       <input type="hidden" name="action" value="search">
@@ -143,7 +145,7 @@
          state rather than deferring to a grey span alongside it, and the
          detail names what is being asked and counts real elapsed
          seconds.{% endcomment %}
-      <div id="search-controls" class="flex items-center gap-4 pt-2 flex-wrap">
+      <div id="search-controls" class="flex items-start gap-4 pt-2 flex-wrap">
         <button type="submit"
                 class="btn btn-primary">
           <span class="btn-idle">Search catalogs</span>
@@ -152,9 +154,10 @@
             Searching…
           </span>
         </button>
-        <span class="htmx-indicator text-sm text-muted" aria-live="polite">
-          Asking {{ catalogs }}<span data-search-elapsed></span>
-        </span>
+        <div class="htmx-indicator text-sm text-muted space-y-1">
+          <p>Asking the catalogs<span data-search-elapsed></span></p>
+          <div id="title-search-progress" aria-live="polite">{% catalogs_asked "title" %}</div>
+        </div>
       </div>
     </form>
   </div>

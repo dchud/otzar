@@ -130,7 +130,7 @@ class TestIsbnLookup:
         self, mock_lookup, client_logged_in, typed
     ):
         client_logged_in.post("/ingest/isbn-lookup/", {"isbn": typed})
-        mock_lookup.assert_called_once_with("9780827609426")
+        mock_lookup.assert_called_once_with("9780827609426", progress=None)
         assert ScanResult.objects.get().isbn == "9780827609426"
 
     @patch("ingest.views.isbn_lookup")
@@ -150,7 +150,7 @@ class TestIsbnLookup:
         ):
             assert source in response.content.decode()
         assert b"Use this record" in response.content
-        mock_lookup.assert_called_once_with("9781234567897")
+        mock_lookup.assert_called_once_with("9781234567897", progress=None)
 
     @patch("ingest.views.isbn_lookup")
     def test_no_results(self, mock_lookup, client_logged_in):

@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 from catalog.models import Record
 from ingest.models import APIUsageLog, ScanResult
 from ingest.ocr import OCR_FIELDS
+from sources import catalogs
 from sources.cascade import CascadeResult
 from tests.e2e.conftest import add_from_queue, login
 from tests.phones import phone_path
@@ -801,7 +802,7 @@ class TestTitlePageHandoff:
             expect(page.get_by_text("Read from the photo")).to_be_visible(
                 timeout=10000
             )
-            page.click('#search-controls button[type="submit"]')
+            page.get_by_role("button", name="Search catalogs").click()
             use = page.get_by_role("link", name="Use this record")
             expect(use.first).to_be_visible(timeout=10000)
 
@@ -851,7 +852,7 @@ class TestTitlePageHandoff:
             expect(page.get_by_text("Read from the photo")).to_be_visible(
                 timeout=10000
             )
-            page.click('#search-controls button[type="submit"]')
+            page.get_by_role("button", name="Search catalogs").click()
             page.get_by_text("How each catalog was searched").click()
 
         searched = page.get_by_role("listitem")
@@ -1007,8 +1008,14 @@ class TestSharedOCRProgress:
 
         login(page, live_server)
 
-        def slow_search(_metadata):
-            time.sleep(3)
+        nli, lc = catalogs.CATALOGS[:2]
+
+        def slow_search(_metadata, progress=None):
+            progress(nli, None)
+            progress(lc, None)
+            time.sleep(2)
+            progress(nli, CascadeResult(records=WIDE_CANDIDATES[:2]))
+            time.sleep(2)
             return {"NLI": CascadeResult(records=WIDE_CANDIDATES[:2])}
 
         with patch("ingest.views.title_search", side_effect=slow_search):
@@ -1023,20 +1030,24 @@ class TestSharedOCRProgress:
                 timeout=10000
             )
 
-            search_btn = page.locator('#search-controls button[type="submit"]')
-            expect(search_btn).to_contain_text("Search catalogs")
-
-            page.click(
-                '#search-controls button[type="submit"]', no_wait_after=True
+            page.get_by_role("button", name="Search catalogs").click(
+                no_wait_after=True
             )
 
             # The button itself carries the state and stops taking clicks.
-            expect(search_btn).to_contain_text("Searching…", timeout=3000)
-            expect(search_btn).to_be_disabled()
-            # The detail beside it names what is being queried.
-            expect(page.locator("#search-controls")).to_contain_text(
-                "Asking the National Library of Israel and the Library of Congress"
-            )
+            busy = page.get_by_role("button", name="Searching…")
+            expect(busy).to_be_visible(timeout=3000)
+            expect(busy).to_be_disabled()
+            # Beside it, each catalog being asked, and then what it said.
+            expect(
+                page.get_by_text("National Library of Israel: asking…")
+            ).to_be_visible()
+            expect(
+                page.get_by_text("Library of Congress: asking…")
+            ).to_be_visible()
+            expect(
+                page.get_by_text("National Library of Israel: found 2 records")
+            ).to_be_visible(timeout=4000)
 
             expect(
                 page.get_by_role("link", name="Use this record").first

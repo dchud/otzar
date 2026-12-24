@@ -21,7 +21,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.text import get_text_list
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -63,6 +62,7 @@ from ingest.ocr import (
     extract_metadata_from_image,
 )
 from ingest.photographs import PhotographRefused, checked
+from ingest.progress import SearchProgress, heard
 from ingest.series_workflow import (
     create_series_volumes,
     detect_series_from_marc,
@@ -71,7 +71,6 @@ from ingest.series_workflow import (
 from ingest.suggestions import KINDS, suggest
 from otzar.staff import is_phone_session
 from sources.cascade import isbn_lookup, title_search
-from sources.catalogs import searched_by_title
 from sources.covers import fetch_cover
 from sources.normalize import in_gregorian
 from sources.score import rank_candidates, score_candidate
@@ -648,7 +647,7 @@ def isbn_lookup_view(request):
 
     # Create a ScanResult so the scan appears in the review queue, or
     # refresh the one this search was launched from.
-    answers = isbn_lookup(isbn)
+    answers = isbn_lookup(isbn, progress=SearchProgress.for_request(request))
     scan = _scan_for_repeat_search(
         _parse_int(request.POST.get("scan_id"))
     ) or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
@@ -676,6 +675,19 @@ def isbn_lookup_view(request):
     return _results(
         request, scan, came_from="scan", held=held_under_isbn(isbn)
     )
+
+
+@login_required
+@require_GET
+@never_cache
+def search_progress(request):
+    """What the search named by ``progress`` has heard from each
+    catalog so far, for the page that started it to show while it
+    waits. With nothing recorded yet it gets no content."""
+    lines = heard(request.user, request.GET.get("progress"))
+    if lines is None:
+        return HttpResponse(status=204)
+    return render(request, "ingest/_search_progress.html", {"lines": lines})
 
 
 @login_required
@@ -777,7 +789,9 @@ def title_page_upload(request):
         metadata = {
             field: request.POST.get(field, "").strip() for field in OCR_FIELDS
         }
-        answers = title_search(metadata)
+        answers = title_search(
+            metadata, progress=SearchProgress.for_request(request)
+        )
         candidates, scan.unanswered = _found(scan, answers)
         # cascade_info carries which step matched (or didn't) for each
         # catalog, so the template can tell a precise match from a
@@ -969,9 +983,6 @@ def _details_read(request, scan, **context):
         {
             "metadata": scan.ocr_output,
             "scan": scan,
-            "catalogs": get_text_list(
-                [f"the {c.name}" for c in searched_by_title()], "and"
-            ),
             **context,
         },
     )

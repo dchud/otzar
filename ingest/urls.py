@@ -19,6 +19,7 @@ urlpatterns = [
     path("scan/", views.isbn_scan, name="isbn_scan"),
     path("scan/poll/", views.scan_poll, name="scan_poll"),
     path("isbn-lookup/", views.isbn_lookup_view, name="isbn_lookup"),
+    path("search-progress/", views.search_progress, name="search_progress"),
     path("suggest/<str:kind>/", views.suggestions, name="suggestions"),
     path("series/<int:series_id>/", views.series_manage, name="series_manage"),
     path("scan-title/", views.title_page_scan, name="title_page_scan"),

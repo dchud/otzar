@@ -1,0 +1,13 @@
+{% comment %}Each catalog a search is asking, and what it has said so far.
+Drawn with the page as the search starts, and put in place again by
+search-progress.js each time the search hears from a catalog.
+
+Context:
+  lines  each with the catalog's name, its state (asking, found,
+         nothing or unanswered) and, when found, how many records
+{% endcomment %}
+<ul class="space-y-0.5 text-sm">
+  {% for line in lines %}
+  <li><span class="font-medium">{{ line.name }}</span>: <span class="text-muted">{% if line.state == "asking" %}asking…{% elif line.state == "found" %}found {{ line.found }} record{{ line.found|pluralize }}{% elif line.state == "nothing" %}nothing found{% else %}no answer{% endif %}</span></li>
+  {% endfor %}
+</ul>
