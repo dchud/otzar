@@ -5,10 +5,11 @@
   The link to the section the page belongs to carries aria-current:
   "page" when it is that section's own page, "true" on any other page
   in the section. `count`, given for the queue, is the number of scans
-  waiting; the badge is left out at zero, and the link's name says
-  how many are waiting.
+  waiting; the badge is hidden and empty at zero, and the link's name
+  says how many are waiting. queue-count.js keeps both in step with the
+  count every htmx answer carries, through the data-queue attributes.
 {% endcomment %}
-<a href="{{ href }}" class="{% if bar %}nav-bar-link{% else %}nav-link{% endif %}"{% if count %} aria-label="{{ label }}, {{ count }} waiting"{% endif %}{% if nav_section == section %} aria-current="{% if request.path == href %}page{% else %}true{% endif %}"{% endif %}>
+<a href="{{ href }}" class="{% if bar %}nav-bar-link{% else %}nav-link{% endif %}"{% if section == "queue" %} data-queue-link="{{ label }}"{% endif %}{% if count %} aria-label="{{ label }}, {{ count }} waiting"{% endif %}{% if nav_section == section %} aria-current="{% if request.path == href %}page{% else %}true{% endif %}"{% endif %}>
   {% if bar %}
   <span class="relative inline-flex">
     <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -17,10 +18,10 @@
       {% elif section == "add" %}<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>
       {% else %}<path d="M4 6h16M4 12h16M4 18h10"/>{% endif %}
     </svg>
-    {% if count %}<span class="count absolute -top-1.5 start-4">{{ count }}</span>{% endif %}
+    {% if section == "queue" %}<span class="count absolute -top-1.5 start-4" data-queue-count data-hide-at-zero{% if not count %} hidden{% endif %}>{% if count %}{{ count }}{% endif %}</span>{% endif %}
   </span>
   {{ label }}
   {% else %}
-  {{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}
+  {{ label }}{% if section == "queue" %}<span class="count" data-queue-count data-hide-at-zero{% if not count %} hidden{% endif %}>{% if count %}{{ count }}{% endif %}</span>{% endif %}
   {% endif %}
 </a>

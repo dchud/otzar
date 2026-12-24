@@ -16,9 +16,9 @@ register = template.Library()
 
 @register.simple_tag
 def pending_scan_count():
-    """Count of ScanResults awaiting review.
+    """How many scans wait in the review queue, as the page is drawn.
 
-    Every logged-in cataloger sees the same review queue, so the count
-    is not scoped to the current user.
+    The badges it fills are kept in step after that by the count every
+    htmx answer carries; see ``ingest.middleware``.
     """
-    return ScanResult.objects.filter(status="pending").count()
+    return ScanResult.queue_count()

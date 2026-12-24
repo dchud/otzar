@@ -313,6 +313,11 @@ Books that were scanned, by ISBN or by title page, wait in the **Queue** until
 somebody adds or discards them. One or more people can scan books on their
 phones while another reviews the matches on a computer.
 
+The number beside **Queue** is how many scans are waiting, from everyone. The
+ISBN and title page screens keep it up to date while they stay open, so a scan
+sent from a phone shows in it within a few seconds. Elsewhere it can lag until
+the page is loaded again.
+
 Each scan is one row: the title, how many records were found and in which
 catalogs, and who scanned it. The newest is open. Press a row to open or close
 it. A title page scan also keeps its photograph and what was read from it,

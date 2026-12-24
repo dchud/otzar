@@ -158,5 +158,6 @@
     <button type="button" class="min-h-[44px] px-2 underline">Close</button>
   </div>
   <script src="{% versioned_static 'js/no-answer.js' %}"></script>
+  {% if user.is_authenticated %}<script src="{% versioned_static 'js/queue-count.js' %}"></script>{% endif %}
 </body>
 </html>
