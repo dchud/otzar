@@ -1522,6 +1522,19 @@
     transition: outline-color 0.3s;
   }
 
+  /* The box in the barcode viewfinder that the barcode goes inside.
+  Only the picture inside it is read, so its size here matches GUIDE in
+  static/js/barcode-scan.js: 80% of the width, 40% of the height. The
+  shadow darkens the rest of the picture. */
+  .scan-guide {
+    position: absolute;
+    inset: 30% 10%;
+    border: 2px solid rgb(255 255 255 / 0.9);
+    border-radius: var(--radius-control);
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35);
+    pointer-events: none;
+  }
+
   /* One photograph of a title page, in the list on the title page
      screen: the photo small at the start, what was read from it beside
      it, and its buttons at the end. On a phone the buttons go under the

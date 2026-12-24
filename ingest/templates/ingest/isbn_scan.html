@@ -33,6 +33,7 @@
        style="max-width: 640px; aspect-ratio: 4/3;">
     <video id="barcode-video" autoplay playsinline muted
            class="w-full h-full object-cover"></video>
+    <div class="scan-guide" aria-hidden="true"></div>
   </div>
 
   <!-- An ISBN typed in, for a book whose barcode will not scan -->
@@ -61,7 +62,8 @@
   <div id="results" aria-live="polite"></div>
 </div>
 
-<script src="{% static 'js/barcode-scan.js' %}" defer></script>
+<script src="{% static 'vendor/zxing-reader-3.1.9.js' %}" defer></script>
+<script src="{% static 'js/barcode-scan.js' %}" data-zxing-wasm="{% static 'vendor/zxing-reader-3.1.9.wasm' %}" defer></script>
 <script>
   // Auto-restart camera after a scan is sent in phone mode.
   document.addEventListener('htmx:afterSwap', function(e) {
@@ -112,6 +114,7 @@
          style="max-width: 640px; aspect-ratio: 4/3;">
       <video id="barcode-video" autoplay playsinline muted
              class="w-full h-full object-cover"></video>
+      <div class="scan-guide" aria-hidden="true"></div>
     </div>
 
     {% include "ingest/_searching.html" %}
@@ -167,7 +170,8 @@
   {% include "ingest/_phone_code.html" with target="isbn" heading="Use your phone" alt="QR code to open barcode scanner on your phone" %}
 </div>
 
-<script src="{% static 'js/barcode-scan.js' %}" defer></script>
+<script src="{% static 'vendor/zxing-reader-3.1.9.js' %}" defer></script>
+<script src="{% static 'js/barcode-scan.js' %}" data-zxing-wasm="{% static 'vendor/zxing-reader-3.1.9.wasm' %}" defer></script>
 {% endif %}
 <script>
   // Name the ISBN being looked up in the message shown meanwhile.

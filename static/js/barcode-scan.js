@@ -1,11 +1,20 @@
 /**
- * Barcode scanning via camera.
+ * Reading an ISBN barcode with the camera.
  *
- * Strategy: use the native BarcodeDetector API when available (Chrome, Safari
- * on mobile), otherwise fall back to the QuaggaJS library loaded from CDN.
+ * Every browser decodes with ZXing-C++, compiled to WebAssembly and
+ * served from static/vendor/, so a phone reads a barcode the same way
+ * whichever browser it runs and nothing comes from another site. Chrome
+ * and Safari on an iPhone have no barcode reader of their own.
  *
- * On successful detection of an EAN-13 / ISBN barcode the value is placed into
- * the ISBN input field and the lookup form is submitted automatically via HTMX.
+ * The camera is asked for 1920x1080 frames. A phone's main camera does
+ * not focus closer than about 15 to 20 cm, and at that distance a
+ * barcode in a small frame is too few pixels across to read. Where the
+ * browser offers it, the camera is asked to keep focusing. Only the part
+ * of each frame inside the guide box is decoded.
+ *
+ * A number is taken once two reads in a row agree on it and it is an
+ * ISBN-13 whose check digit is right. It goes into the ISBN field and
+ * the lookup form is sent.
  */
 
 (function () {
@@ -18,37 +27,42 @@
   const statusEl = document.getElementById("scan-status");
   const isbnInput = document.getElementById("isbn-input");
   const viewfinder = document.getElementById("viewfinder");
+  const wasmUrl = document.currentScript
+    ? document.currentScript.dataset.zxingWasm
+    : null;
 
   if (!video || !isbnInput) return;
 
-  function isbnCheckDigit(digits) {
-    // Verify ISBN-13 check digit (mod 10, alternating weights 1 and 3).
-    var sum = 0;
-    for (var i = 0; i < 12; i++) {
-      sum += parseInt(digits[i], 10) * (i % 2 === 0 ? 1 : 3);
-    }
-    var check = (10 - (sum % 10)) % 10;
-    return check === parseInt(digits[12], 10);
-  }
+  const REQUIRED_READS = 2;
+  // The guide box, as a share of the picture the viewfinder shows. The
+  // .scan-guide rule in assets/input.css draws the same box.
+  const GUIDE = { width: 0.8, height: 0.4 };
+  const READER_OPTIONS = {
+    formats: ["EAN13"],
+    tryHarder: true,
+    maxNumberOfSymbols: 1,
+  };
+  const HOLD_IT_HERE =
+    "Hold the barcode inside the box, about 20 cm from the camera.";
 
-  function isISBN(val) {
-    if (!val || !/^\d{10,13}$/.test(val)) return false;
-    // ISBN-13 must start with 978 or 979 and pass checksum
-    if (val.length === 13) {
-      return (val.startsWith("978") || val.startsWith("979")) && isbnCheckDigit(val);
-    }
-    // ISBN-10 is any 10-digit string
-    return val.length === 10;
-  }
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
 
   let scanning = false;
   let stream = null;
   let animationId = null;
   let torchOn = false;
-  let usingQuagga = false;
   let lastRead = null;
   let readCount = 0;
-  var REQUIRED_READS = 3;
+
+  function isISBN13(value) {
+    if (!/^97[89]\d{10}$/.test(value)) return false;
+    let sum = 0;
+    for (let i = 0; i < 12; i++) {
+      sum += Number(value[i]) * (i % 2 === 0 ? 1 : 3);
+    }
+    return (10 - (sum % 10)) % 10 === Number(value[12]);
+  }
 
   function setStatus(msg, isWarning) {
     if (!statusEl) return;
@@ -62,95 +76,103 @@
     setTimeout(() => viewfinder.classList.remove("scan-success"), 600);
   }
 
+  function confirmRead(value) {
+    if (value === lastRead) {
+      readCount++;
+    } else {
+      lastRead = value;
+      readCount = 1;
+    }
+    return readCount >= REQUIRED_READS;
+  }
+
   function onDetected(isbn) {
     if (!scanning) return;
     scanning = false;
     isbnInput.value = isbn;
     flashSuccess();
 
-    // Trigger the HTMX form submission.
     const form = isbnInput.closest("form");
     if (form) htmx.trigger(form, "submit");
 
     stopScanning();
   }
 
-  // --- Native BarcodeDetector path ---
+  // --- Decoding ---
 
-  function confirmRead(val) {
-    // Require REQUIRED_READS consistent reads before accepting.
-    if (val === lastRead) {
-      readCount++;
-    } else {
-      lastRead = val;
-      readCount = 1;
-    }
-    return readCount >= REQUIRED_READS;
-  }
-
-  async function scanWithNative(detector) {
-    if (!scanning) return;
-    try {
-      const barcodes = await detector.detect(video);
-      for (const b of barcodes) {
-        const val = b.rawValue;
-        if (val && isISBN(val) && confirmRead(val)) {
-          onDetected(val);
-          return;
-        }
-      }
-    } catch (_) {
-      // Frame not ready yet — ignore.
-    }
-    animationId = requestAnimationFrame(() => scanWithNative(detector));
-  }
-
-  // --- QuaggaJS fallback path ---
-
-  function startQuagga() {
-    usingQuagga = true;
-    Quagga.init(
-      {
-        inputStream: {
-          name: "Live",
-          type: "LiveStream",
-          target: video.parentElement,
-          constraints: {
-            facingMode: "environment",
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-        },
-        decoder: {
-          readers: ["ean_reader"],
-        },
-        locate: true,
+  function prepareDecoder() {
+    // Loads the WebAssembly the first time; afterwards it is ready.
+    return ZXingWASM.prepareZXingModule({
+      overrides: {
+        locateFile: (path, prefix) =>
+          path.endsWith(".wasm") ? wasmUrl : prefix + path,
       },
-      function (err) {
-        if (err) {
-          setStatus("Camera error: " + err.message);
-          return;
-        }
-        Quagga.start();
-        setStatus("Point camera at a barcode…");
-      },
-    );
-
-    Quagga.onDetected(function (result) {
-      const code = result.codeResult.code;
-      if (code && isISBN(code) && confirmRead(code)) {
-        Quagga.stop();
-        onDetected(code);
-      }
+      fireImmediately: true,
     });
   }
 
-  // --- Camera helpers ---
+  function guideRegion() {
+    // The video fills the viewfinder with object-fit: cover, so the
+    // camera's frame is cut to the viewfinder's shape and the guide box
+    // is a share of what is left.
+    const frameWidth = video.videoWidth;
+    const frameHeight = video.videoHeight;
+    const scale = Math.max(
+      viewfinder.clientWidth / frameWidth,
+      viewfinder.clientHeight / frameHeight
+    );
+    const width = Math.round((viewfinder.clientWidth / scale) * GUIDE.width);
+    const height = Math.round(
+      (viewfinder.clientHeight / scale) * GUIDE.height
+    );
+    return {
+      x: Math.round((frameWidth - width) / 2),
+      y: Math.round((frameHeight - height) / 2),
+      width: width,
+      height: height,
+    };
+  }
+
+  async function readFrame() {
+    if (!scanning) return;
+    if (video.readyState >= 2 && video.videoWidth) {
+      const box = guideRegion();
+      canvas.width = box.width;
+      canvas.height = box.height;
+      context.drawImage(
+        video,
+        box.x, box.y, box.width, box.height,
+        0, 0, box.width, box.height
+      );
+      try {
+        const results = await ZXingWASM.readBarcodes(
+          context.getImageData(0, 0, box.width, box.height),
+          READER_OPTIONS
+        );
+        for (const result of results) {
+          if (result.isValid && isISBN13(result.text)
+              && confirmRead(result.text)) {
+            onDetected(result.text);
+            return;
+          }
+        }
+      } catch (_) {
+        // A frame the decoder could not take; the next one will do.
+      }
+    }
+    if (scanning) animationId = requestAnimationFrame(readFrame);
+  }
+
+  // --- Camera ---
 
   async function startCamera() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
       });
       video.srcObject = stream;
       await video.play();
@@ -163,14 +185,22 @@
           true,
         );
       } else if (e.name === "NotFoundError") {
-        setStatus("No camera found on this device. Use the manual input below.", true);
+        setStatus("No camera was found on this device. Type the ISBN instead.", true);
       } else {
-        setStatus("Camera error: " + e.message + ". Use the manual input below.", true);
+        setStatus("Camera error: " + e.message + ". Type the ISBN instead.", true);
       }
-      stopBtn.classList.add("hidden");
-      startBtn.classList.remove("hidden");
-      viewfinder.classList.add("hidden");
+      stopScanning({ keepStatus: true });
       return false;
+    }
+  }
+
+  function keepFocusing() {
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+      track
+        .applyConstraints({ advanced: [{ focusMode: "continuous" }] })
+        .catch(() => {});
     }
   }
 
@@ -202,46 +232,36 @@
     viewfinder.classList.remove("hidden");
     startBtn.classList.add("hidden");
     stopBtn.classList.remove("hidden");
-    setStatus("Starting camera…");
+    setStatus("Starting the camera…");
 
-    const hasNative =
-      typeof BarcodeDetector !== "undefined" &&
-      (await BarcodeDetector.getSupportedFormats()).includes("ean_13");
-
-    if (hasNative) {
-      const ok = await startCamera();
-      if (!ok) return;
-      const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8"] });
-      setStatus("Point camera at a barcode…");
-      scanWithNative(detector);
-    } else if (typeof Quagga !== "undefined") {
-      startQuagga();
-    } else {
-      // Dynamically load QuaggaJS.
-      setStatus("Loading barcode library…");
-      const script = document.createElement("script");
-      script.src =
-        "https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.8.4/dist/quagga.min.js";
-      script.onload = () => startQuagga();
-      script.onerror = () =>
-        setStatus("Could not load barcode library. Use manual input.");
-      document.head.appendChild(script);
+    if (typeof ZXingWASM === "undefined" || !wasmUrl) {
+      setStatus("The barcode reader did not load. Type the ISBN instead.", true);
+      stopScanning({ keepStatus: true });
+      return;
     }
-
-    if (stream && supportsTorch()) {
-      torchBtn.classList.remove("hidden");
+    const decoder = prepareDecoder().then(
+      () => true,
+      () => false
+    );
+    if (!(await startCamera())) return;
+    if (!(await decoder)) {
+      setStatus("The barcode reader did not load. Type the ISBN instead.", true);
+      stopScanning({ keepStatus: true });
+      return;
     }
+    if (!scanning) return;
+
+    keepFocusing();
+    if (supportsTorch()) torchBtn.classList.remove("hidden");
+    setStatus(HOLD_IT_HERE);
+    animationId = requestAnimationFrame(readFrame);
   }
 
-  function stopScanning() {
+  function stopScanning(options) {
     scanning = false;
     if (animationId) {
       cancelAnimationFrame(animationId);
       animationId = null;
-    }
-    if (usingQuagga && typeof Quagga !== "undefined") {
-      try { Quagga.stop(); } catch (_) {}
-      usingQuagga = false;
     }
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
@@ -253,10 +273,10 @@
     startBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
     torchBtn.classList.add("hidden");
-    setStatus("");
+    if (!(options && options.keepStatus)) setStatus("");
   }
 
   startBtn.addEventListener("click", startScanning);
-  stopBtn.addEventListener("click", stopScanning);
+  stopBtn.addEventListener("click", () => stopScanning());
   torchBtn.addEventListener("click", toggleTorch);
 })();
