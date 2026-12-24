@@ -186,9 +186,12 @@ number has been mistyped, and says so without searching. Some books are printed
 with a wrong ISBN. Search for those by title page instead.
 
 A search usually takes a few seconds, and can take up to a minute when a
-catalog is slow to answer. What the catalogs have appears under the box; see
-[Choosing a record](#choosing-a-record). If no catalog has the book, you can
-photograph the title page or enter the record manually.
+catalog is slow to answer. While it runs, the page lists each catalog it is
+asking and what that catalog has said so far: asking, how many records it
+found, nothing found, or no answer. The three tried last are listed only when
+they are asked. When the search is done, what the catalogs have appears under
+the box; see [Choosing a record](#choosing-a-record). If no catalog has the
+book, you can photograph the title page or enter the record manually.
 
 On a phone, the page says the ISBN was sent to the queue and how many records
 were found, and is ready for the next book. On the computer, books scanned
@@ -211,8 +214,9 @@ the publisher, the place and the date, and romanizes the title and the author.
 What was read opens above the list, under **Read from the photo**, and its row
 says **Open above**. Check it against the photograph, correct what is wrong,
 and press **Search catalogs** to look for the book in the National Library of
-Israel and the Library of Congress. **Open** on a row brings back what was read
-from that photo, without reading it again.
+Israel and the Library of Congress. While the search runs, the two are listed
+beside the button with what each has said so far. **Open** on a row brings
+back what was read from that photo, without reading it again.
 
 The date is kept as the book prints it. A Hebrew year runs from one autumn to
 the next, so תש"ע is 2009 or 2010. The form says so under the date, and the
@@ -322,8 +326,9 @@ From the queue, you can:
 
 - **Use this record**: look over a match and add it to the catalog.
 - **Search again**: repeat the search with the same details. This is offered
-  when nothing was found, and when a catalog could not be searched. If a
-  catalog fails again, the records it gave before are kept.
+  when nothing was found, and when a catalog could not be searched. While it
+  runs, the row lists each catalog it is asking and what that catalog has said
+  so far. If a catalog fails again, the records it gave before are kept.
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
   found.
 

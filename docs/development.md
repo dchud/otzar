@@ -419,6 +419,22 @@ catalogs whose result has an `error`. The search results, the incoming scans
 list, the phone page and the review queue name them. When a search is repeated,
 a catalog that fails keeps the candidates it gave that scan before.
 
+### Progress while a search runs
+
+`isbn_lookup()` and `title_search()` take a `progress` callable. It is called
+with each catalog as the search asks it, with no answer, and again with the
+catalog's `CascadeResult` when it answers. The catalogs of last resort are
+reported only when they are asked. An exception raised by `progress` is logged
+and does not stop the search.
+
+The search stays inside the request that starts it. A form marked
+`data-search-progress` sends a token it makes up, and `ingest/progress.py`
+records each catalog's line under the user and that token in the default
+cache, which the worker processes share. `static/js/search-progress.js` asks
+`/ingest/search-progress/` for the lines once a second while the form waits,
+and stops when the answer arrives or after five minutes. The list drawn with
+the page, from the `catalogs_asked` tag, names the catalogs asked first.
+
 ## OCR integration
 
 `ingest/ocr.py` processes title page images using the Anthropic Messages API
