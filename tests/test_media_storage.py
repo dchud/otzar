@@ -10,9 +10,11 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
@@ -22,7 +24,7 @@ from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import override_settings
 from django.utils import timezone
 from moto import mock_aws
@@ -215,3 +217,115 @@ def test_staging_sweep_leaves_recent_orphans_on_s3(s3_media):
     )
 
     assert s3_media.exists(orphan)
+
+
+@contextmanager
+def bucket_answers(storage, operation, name, status):
+    """Have the bucket answer *operation* on *name* with *status*, as
+    S3 does for a policy that refuses it (403) or an object deleted
+    meanwhile (404). Every other request reaches moto."""
+    events = storage.connection.meta.client.meta.events
+    code = {403: "AccessDenied", 404: "NoSuchKey"}[status]
+
+    def answer(params, **kwargs):
+        if params["url_path"].endswith("/" + name):
+            return (
+                SimpleNamespace(status_code=status, headers={}),
+                {
+                    "Error": {"Code": code, "Message": code},
+                    "ResponseMetadata": {"HTTPStatusCode": status},
+                },
+            )
+        return None
+
+    event = f"before-call.s3.{operation}"
+    events.register(event, answer)
+    try:
+        yield
+    finally:
+        events.unregister(event, answer)
+
+
+def sweep_later(settings, ping=None):
+    """Run the applied sweep 31 days on, past the retention period;
+    objects cannot be backdated in S3. Returns stdout and the error the
+    command raised, if any."""
+    settings.STAGING_SWEEP_PING_URL = ping or ""
+    later = timezone.now() + timedelta(days=31)
+    out = StringIO()
+    error = None
+    with patch(
+        "ingest.management.commands.cleanup_staging.timezone.now",
+        return_value=later,
+    ):
+        try:
+            call_command(
+                "cleanup_staging", "--apply", stdout=out, stderr=StringIO()
+            )
+        except CommandError as exc:
+            error = exc
+    return out.getvalue(), error
+
+
+@pytest.mark.django_db
+def test_a_refused_delete_on_s3_is_reported_and_passed_over(
+    s3_media, settings
+):
+    """One object the bucket will not delete does not stop the sweep:
+    the rest go, and the run fails so the ping says so."""
+    refused = s3_media.save("staging/2026/01/02/a.jpg", ContentFile(b"a"))
+    orphan = s3_media.save("staging/2026/01/02/b.jpg", ContentFile(b"b"))
+    held = s3_media.save("staging/2026/01/03/c.jpg", ContentFile(b"c"))
+    released = s3_media.save("staging/2026/01/03/d.jpg", ContentFile(b"d"))
+    for image in (held, released):
+        ScanResult.objects.create(
+            scan_type="ocr", status="discarded", image=image
+        )
+    ScanResult.objects.update(updated_at=timezone.now() - timedelta(days=40))
+
+    with (
+        bucket_answers(s3_media, "DeleteObject", refused, 403),
+        bucket_answers(s3_media, "DeleteObject", held, 403),
+        patch("otzar.pings.httpx.post") as post,
+    ):
+        out, error = sweep_later(settings, ping="https://hc-ping.example/s")
+
+    assert s3_media.exists(refused)
+    assert not s3_media.exists(orphan)
+    assert not s3_media.exists(released)
+    # Its row goes regardless; the next sweep finds the file an orphan.
+    assert s3_media.exists(held)
+    assert not ScanResult.objects.exists()
+    assert error is not None
+    assert f"could not delete {refused}" in str(error)
+    assert f"could not delete {held}" in str(error)
+    assert "Errors:" in out
+    assert post.call_args.args == ("https://hc-ping.example/s/fail",)
+
+
+@pytest.mark.django_db
+def test_an_object_gone_before_its_age_is_read_is_passed_over(
+    s3_media, settings
+):
+    gone = s3_media.save("staging/2026/01/02/a.jpg", ContentFile(b"a"))
+    orphan = s3_media.save("staging/2026/01/02/b.jpg", ContentFile(b"b"))
+
+    with bucket_answers(s3_media, "HeadObject", gone, 404):
+        out, error = sweep_later(settings)
+
+    assert error is None
+    assert f"orphan {gone}" not in out
+    assert not s3_media.exists(orphan)
+
+
+@pytest.mark.django_db
+def test_an_age_the_bucket_will_not_give_is_reported(s3_media, settings):
+    refused = s3_media.save("staging/2026/01/02/a.jpg", ContentFile(b"a"))
+    orphan = s3_media.save("staging/2026/01/02/b.jpg", ContentFile(b"b"))
+
+    with bucket_answers(s3_media, "HeadObject", refused, 403):
+        _, error = sweep_later(settings)
+
+    assert s3_media.exists(refused)
+    assert not s3_media.exists(orphan)
+    assert f"could not read the age of {refused}" in str(error)

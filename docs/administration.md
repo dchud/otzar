@@ -340,11 +340,11 @@ that should match.
 
 ### `cleanup_staging`
 
-Deletes old discarded scan results and orphaned staging images. It
-reports what it would delete and removes nothing unless `--apply` is
-passed, because none of these deletions can be undone. On the deployed
-site a daily timer runs it with `--apply`; see
-[Scheduled jobs](deployment.md#scheduled-jobs).
+Deletes old discarded scan results and orphaned staging images, and
+finishes moving title page photographs to their records. It reports what it
+would do and changes nothing unless `--apply` is passed, because none of these
+deletions can be undone. On the deployed site a daily timer runs it with
+`--apply`; see [Scheduled jobs](deployment.md#scheduled-jobs).
 
 ```bash
 uv run python manage.py cleanup_staging [--days N] [--apply]
@@ -362,14 +362,22 @@ This removes:
    the media bucket's `staging/`) that no `ScanResult` references, whose
    modification time is older than the cutoff.
 
+Adding a record from a title page scan saves the record first and then moves
+the scan's photograph to it. When the request is cut off between the two, by a
+deploy, a restart or a stopped worker, the confirmed scan keeps its photograph
+under `staging/`. The sweep moves each such photograph to its record. When the
+record has been deleted since, the photograph is deleted instead, as the
+record's own photographs were, once the scan is older than the cutoff.
+
 Scans awaiting OCR are left alone at any age. They are unfinished work
 rather than rejected work, and nothing else in the application removes
 them.
 
-A file that cannot be deleted, or a sweep that cannot run at all, makes the
-command exit non-zero. With `--apply` and `STAGING_SWEEP_PING_URL` set, it
-requests that URL after a clean sweep and the URL with `/fail` appended,
-carrying the errors, after a failed one.
+A file whose age cannot be read or that cannot be deleted is reported and
+left for the next run, and the sweep goes on to the rest. Any such file, or a
+sweep that cannot run at all, makes the command exit non-zero. With `--apply`
+and `STAGING_SWEEP_PING_URL` set, it requests that URL after a clean sweep and
+the URL with `/fail` appended, carrying the errors, after a failed one.
 
 ### `snapshot_db`
 
@@ -470,11 +478,13 @@ uploads it:
 |---|---|---|
 | `snapshots/YYYY/MM/DD/db.sqlite3.gz` | The database | 35 days |
 | `snapshots/YYYY/MM/DD/manifest.json` | Record count, commit, time | 35 days |
-| `monthly/YYYY/MM/` | A copy of the pair taken on the 1st | 400 days |
+| `monthly/YYYY/MM/` | A copy of the first pair taken that month | 400 days |
 | `snapshots/latest.json` | The newest manifest | Replaced daily |
 
-Dates in keys are UTC. The retention periods are the bucket's lifecycle rules,
-not the command's. The host's scheduler runs the command daily, as
+Dates in keys are UTC. The monthly copy is made from the month's first
+snapshot, on whatever day it is taken, so a month whose 1st was missed still
+gets one. The retention periods are the bucket's lifecycle rules, not the
+command's. The host's scheduler runs the command daily, as
 `docker compose exec app python manage.py snapshot_db`, and a deploy runs it
 with `--no-ping` before replacing the image.
 

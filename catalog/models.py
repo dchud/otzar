@@ -641,11 +641,19 @@ class RecordCover(models.Model):
         Takes the URL and bytes an :mod:`sources.covers` lookup already
         holds, so nothing is fetched twice. Replaces any cover already
         stored for this record. A lookup returns nothing but JPEG.
+
+        The file is written before the row. A request cut off between
+        the two leaves a file no row names, and the record without a
+        cover, which ``fetch_covers`` looks for again; the other order
+        would leave a row naming no file, which the record's page
+        cannot show.
         """
-        filename = f"{record.record_id}.jpg"
-        cover, _ = cls.objects.get_or_create(record=record)
-        cover.source_url = source_url
-        cover.image.save(filename, ContentFile(content), save=True)
+        image = cls(record=record).image
+        image.save(f"{record.record_id}.jpg", ContentFile(content), save=False)
+        cover, _ = cls.objects.update_or_create(
+            record=record,
+            defaults={"source_url": source_url, "image": image.name},
+        )
         return cover
 
 

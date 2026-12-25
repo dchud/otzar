@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
+from django.core.files.storage import FileSystemStorage
 
 from catalog.models import RecordCover
 from sources.covers import CoverResult, fetch_cover
@@ -44,6 +45,10 @@ def record_no_ids(db):
 JPEG = b"\xff\xd8\xff" + b"the rest of it"
 PLACEHOLDER = b"GIF89a" + b"\0" * 37
 ERROR_PAGE = b"<html><head><title>503 Service Temporarily Unavailable" * 9
+
+
+class CutOff(BaseException):
+    """The process ending part-way: nothing in the code catches it."""
 
 
 def _answer(content, status=200):
@@ -200,6 +205,30 @@ class TestRecordCoverStore:
         assert RecordCover.objects.filter(record=record_with_ids).count() == 1
         assert cover.source_url == "https://example.com/new.jpg"
         assert cover.image.read() == b"new bytes"
+
+    def test_a_store_cut_off_in_the_write_leaves_no_cover(
+        self, record_with_ids, client, settings, tmp_path
+    ):
+        """A deploy, a restart or a killed worker can end the request
+        while the file is written. The row comes after the file, so the
+        record has no cover rather than one that names nothing, which
+        its page cannot show, and fetch_covers looks for it again."""
+        settings.MEDIA_ROOT = str(tmp_path)
+
+        with (
+            patch.object(FileSystemStorage, "_save", side_effect=CutOff),
+            pytest.raises(CutOff),
+        ):
+            RecordCover.store(
+                record_with_ids, "https://example.com/c.jpg", JPEG
+            )
+
+        assert not RecordCover.objects.filter(record=record_with_ids).exists()
+        page = client.get(
+            f"/catalog/{record_with_ids.record_id}/"
+            f"{record_with_ids.slug or '-'}/"
+        )
+        assert page.status_code == 200
 
 
 class TestFetchCoversCommand:

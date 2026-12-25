@@ -27,7 +27,9 @@ from django.core.management.base import CommandError
 from django.test import Client
 from django.utils import timezone
 
+from catalog.models import Record, TitlePageImage
 from ingest.models import ScanResult
+from ingest.photographs import move_to_record
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PING = "https://hc-ping.example/sweep"
@@ -79,10 +81,10 @@ def write_file(media_root, name, age_days=0):
     return path
 
 
-def make_scan(image="", status="pending", age_days=0):
+def make_scan(image="", status="pending", age_days=0, **fields):
     """Create a ScanResult, backdating ``updated_at`` by *age_days*."""
     scan = ScanResult.objects.create(
-        scan_type="ocr", status=status, image=image
+        scan_type="ocr", status=status, image=image, **fields
     )
     if age_days:
         ScanResult.objects.filter(pk=scan.pk).update(
@@ -207,6 +209,149 @@ class TestRowCleanup:
         assert not path.exists()
         assert counts(output)["Orphaned images"] == 0
         assert counts(output)["Images held by those rows"] == 1
+
+
+class CutOff(BaseException):
+    """The process ending part-way: nothing in the code catches it."""
+
+
+def files_under(media_root, directory):
+    return sorted(
+        str(path.relative_to(media_root))
+        for path in (media_root / directory).rglob("*")
+        if path.is_file()
+    )
+
+
+@pytest.mark.django_db
+class TestPhotographsLeftBehind:
+    """Adding a record from a title-page scan moves the scan's photograph
+    to the record after the record is saved. A request cut off between
+    the two leaves a confirmed scan that still holds its photograph, and
+    the sweep finishes the move."""
+
+    def confirmed(self, media_root, age_days=0, record=True):
+        write_file(media_root, STAGED, age_days=age_days)
+        return make_scan(
+            image=STAGED,
+            status="confirmed",
+            age_days=age_days,
+            created_record=(
+                Record.objects.create(title="Sefer") if record else None
+            ),
+        )
+
+    def test_the_photograph_moves_to_its_record(self, media_root):
+        scan = self.confirmed(media_root)
+
+        output = run("--days=30", "--apply")
+
+        scan.refresh_from_db()
+        page = TitlePageImage.objects.get(record=scan.created_record)
+        assert page.image.read() == b"not really a jpeg"
+        assert not scan.image
+        assert not (media_root / STAGED).exists()
+        assert counts(output)["Photographs moved to records"] == 1
+
+    def test_a_report_names_the_move_and_makes_none(self, media_root):
+        scan = self.confirmed(media_root)
+
+        output = run("--days=30")
+
+        assert STAGED in output
+        assert counts(output)["Photographs moved to records"] == 1
+        scan.refresh_from_db()
+        assert scan.image.name == STAGED
+        assert not TitlePageImage.objects.exists()
+
+    def test_a_move_cut_off_before_its_row_is_made_once(self, media_root):
+        scan = self.confirmed(media_root)
+        with (
+            patch.object(TitlePageImage, "save", side_effect=CutOff),
+            pytest.raises(CutOff),
+        ):
+            move_to_record(scan, scan.created_record)
+        scan.refresh_from_db()
+        assert scan.image.name == STAGED
+
+        run("--days=30", "--apply")
+
+        assert TitlePageImage.objects.count() == 1
+        scan.refresh_from_db()
+        assert not scan.image
+
+    def test_a_move_cut_off_after_its_row_leaves_an_orphan(self, media_root):
+        """The staged file is deleted last, so a cut there leaves a file
+        no row names, which goes once it is past the retention period."""
+        scan = self.confirmed(media_root)
+        with (
+            patch.object(FileSystemStorage, "delete", side_effect=CutOff),
+            pytest.raises(CutOff),
+        ):
+            move_to_record(scan, scan.created_record)
+        os.utime(media_root / STAGED, (0, 0))
+
+        output = run("--days=30", "--apply")
+
+        assert TitlePageImage.objects.count() == 1
+        assert not (media_root / STAGED).exists()
+        assert counts(output)["Photographs moved to records"] == 0
+        assert counts(output)["Orphaned images"] == 1
+
+    def test_a_move_its_request_finishes_meanwhile_is_passed_over(
+        self, media_root
+    ):
+        """The request that added the record moves the photograph and
+        deletes the staged file between the sweep's query and its read
+        of the file."""
+        self.confirmed(media_root)
+
+        def moved_meanwhile(stale, record):
+            move_to_record(ScanResult.objects.get(pk=stale.pk), record)
+            raise FileNotFoundError(stale.image.name)
+
+        with patch(
+            "ingest.management.commands.cleanup_staging.move_to_record",
+            side_effect=moved_meanwhile,
+        ):
+            output = run("--days=30", "--apply")
+
+        assert TitlePageImage.objects.count() == 1
+        assert counts(output)["Errors"] == 0
+
+    def test_a_photograph_whose_record_was_deleted_goes(self, media_root):
+        """A deleted record takes its photographs with it; one that had
+        not finished moving goes after the retention period."""
+        scan = self.confirmed(media_root, age_days=40, record=False)
+
+        output = run("--days=30", "--apply")
+
+        scan.refresh_from_db()
+        assert not scan.image
+        assert not (media_root / STAGED).exists()
+        assert counts(output)["Photographs of deleted records"] == 1
+
+    def test_a_recent_one_whose_record_was_deleted_is_kept(self, media_root):
+        scan = self.confirmed(media_root, age_days=1, record=False)
+
+        run("--days=30", "--apply")
+
+        scan.refresh_from_db()
+        assert scan.image.name == STAGED
+        assert (media_root / STAGED).exists()
+
+    def test_a_photograph_already_missing_is_reported_once(self, media_root):
+        scan = self.confirmed(media_root)
+        (media_root / STAGED).unlink()
+
+        with pytest.raises(CommandError, match="is missing"):
+            run("--days=30", "--apply")
+
+        scan.refresh_from_db()
+        assert not scan.image
+        assert not TitlePageImage.objects.exists()
+        assert files_under(media_root, "title-pages") == []
+        run("--days=30", "--apply")
 
 
 @pytest.mark.django_db
