@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.core.checks import Tags, run_checks
-from django.test import Client
+from django.test import Client, override_settings
 
 from otzar.checks import check_site_password
 from tests.phones import phone_path
@@ -203,9 +203,32 @@ class TestGuessing:
     def test_the_count_runs_out(self):
         for _ in range(10):
             self._guess()
-        cache.clear()
+        caches["gate"].clear()
 
         assert self._guess("open-sesame").status_code == 303
+
+    def test_the_count_outlasts_a_full_default_cache(self, tmp_path):
+        # Catalog answers fill the default cache in ordinary use, and a
+        # file cache that holds MAX_ENTRIES deletes a third of its
+        # entries at random on the next write.
+        file_cache = "django.core.cache.backends.filebased.FileBasedCache"
+        caches_as_in_settings = {
+            "default": {
+                "BACKEND": file_cache,
+                "LOCATION": tmp_path / "cache",
+                "OPTIONS": {"MAX_ENTRIES": 5},
+            },
+            "gate": {"BACKEND": file_cache, "LOCATION": tmp_path / "gate"},
+        }
+        with override_settings(CACHES=caches_as_in_settings):
+            for _ in range(10):
+                self._guess()
+            for n in range(50):
+                cache.set(f"answer-{n}", "<searchRetrieveResponse/>")
+
+            response = self._guess("open-sesame")
+
+        assert response.status_code == 429
 
     def test_a_form_sent_without_a_password_is_not_a_guess(self):
         for _ in range(11):

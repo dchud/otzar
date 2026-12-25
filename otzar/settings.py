@@ -121,16 +121,49 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "otzar.wsgi.application"
 
-# Root for persistent data: the SQLite database, the file-based cache
+# Root for persistent data: the SQLite database, the file-based caches
 # and uploaded media all live under it. Point it at storage that
 # outlives the process; defaults to the project directory.
 DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR).resolve()
 
+# Both caches are file caches, so that the worker processes share them.
+# A FileBasedCache keeps one file per entry. A write that finds
+# MAX_ENTRIES files deletes a third of them at random, expired or not,
+# and an expired entry is deleted only when it is read, so every entry
+# written counts towards the limit until a cull takes it. To decide
+# whether to cull, every write lists the directory, which takes time in
+# proportion to the files in it: about 12 ms for 10,000 on a
+# development machine, and ten times that for ten times the limit.
+#
+# "default" holds everything else: the catalogs' and VIAF's answers (30
+# days with records, one day without) and search progress (ten
+# minutes). A book stores up to about 25 entries: up to nine NLI
+# answers and four LC ones for a title page, or three to six for an
+# ISBN, a progress record, and up to four VIAF answers for each author.
+# 10,000 entries hold a month at ten books a day. An answer is stored
+# compressed: one with no records fits in one disk block, and one with
+# 50 records, the most a query asks for, takes about 50 KB by the saved
+# answers in tests/fixtures. A full cache is under 500 MB if no entry
+# is larger than that. A catalog's title search stops at the first
+# query that finds records, so most entries are one block, and a full
+# cache is nearer 100 MB.
+#
+# "gate" holds only the site password gate's count of wrong passwords
+# for each address (otzar/middleware.py), so that no other entry can
+# push a count out before its hour is up: a count goes early only once
+# 10,000 addresses have one on file. It is written only when a wrong
+# password is entered, and 10,000 counts of one block each are 40 MB.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": DATA_DIR / "cache",
-    }
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    },
+    "gate": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": DATA_DIR / "gate",
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    },
 }
 
 DATABASES = {

@@ -1,12 +1,12 @@
 import pytest
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import override_settings
 
 
 @pytest.fixture(autouse=True)
 def isolated_response_cache():
-    """Give every test its own empty cache.
+    """Give every test its own empty caches.
 
     ``sources.cache.ResponseCache`` is backed by Django's default cache,
     which this project configures as a file cache under ``DATA_DIR``. The
@@ -29,19 +29,27 @@ def isolated_response_cache():
     Swapping in a per-test locmem backend removes both problems. The
     override is what makes the ordering guarantee; the clears defend
     against a locmem instance being reused across tests for the same
-    LOCATION.
+    LOCATION. The site password gate's cache is swapped the same way,
+    in a LOCATION of its own, so that it stays apart from the default
+    as it does in settings.
     """
     with override_settings(
         CACHES={
             "default": {
                 "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
                 "LOCATION": "otzar-test-response-cache",
-            }
+            },
+            "gate": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "otzar-test-gate-cache",
+            },
         }
     ):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
         yield
-        cache.clear()
+        for each in caches.all():
+            each.clear()
 
 
 @pytest.fixture(autouse=True)
