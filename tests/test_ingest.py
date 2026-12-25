@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 from typing import Any, ClassVar
 from unittest.mock import patch
 
@@ -10,7 +11,9 @@ from django.test import Client
 from django.utils.html import strip_tags
 
 from catalog.models import Author, Record, TitlePageImage
+from catalog.results import record_url
 from catalog.search import ensure_fts_table, index_record
+from ingest.models import HandEntry
 from tests.candidates import answers, named, published_by
 from tests.scans import confirm_url, scan_with
 
@@ -115,6 +118,103 @@ class TestManualEntry:
         )
         assert response.status_code == 200
         assert b"correct the errors" in response.content
+
+
+@pytest.mark.django_db
+class TestManualEntrySentTwice:
+    """Each empty form adds one record. Sent again -- a second press of
+    its button, or Back and send -- it leads to the record it added."""
+
+    BOOK: ClassVar[dict[str, str]] = {"title": "ספר הבדיקה"}
+
+    def token(self, response):
+        (token,) = re.findall(
+            r'name="entry" value="([^"]+)"', response.content.decode()
+        )
+        return token
+
+    def empty_form(self, client):
+        return self.token(client.get("/ingest/new/"))
+
+    def test_the_form_sent_twice_adds_one_record(self, client_logged_in):
+        entry = self.empty_form(client_logged_in)
+        first = client_logged_in.post(
+            "/ingest/new/", {**self.BOOK, "entry": entry}
+        )
+        again = client_logged_in.post(
+            "/ingest/new/", {**self.BOOK, "entry": entry}
+        )
+
+        record = Record.objects.get()
+        assert first.url == "/ingest/new/"
+        assert again.status_code == 302
+        assert again.url == record_url(record)
+
+    def test_each_empty_form_is_another_book(self, client_logged_in):
+        """Two copies of a book entered one after the other are two
+        records."""
+        for _ in range(2):
+            entry = self.empty_form(client_logged_in)
+            client_logged_in.post(
+                "/ingest/new/", {**self.BOOK, "entry": entry}
+            )
+
+        assert Record.objects.count() == 2
+
+    def test_the_form_after_an_added_record_is_a_new_one(
+        self, client_logged_in
+    ):
+        entry = self.empty_form(client_logged_in)
+        response = client_logged_in.post(
+            "/ingest/new/", {**self.BOOK, "entry": entry}, follow=True
+        )
+
+        assert self.token(response) != entry
+
+    def test_a_form_sent_with_a_mistake_keeps_its_token(
+        self, client_logged_in
+    ):
+        entry = self.empty_form(client_logged_in)
+        refused = client_logged_in.post(
+            "/ingest/new/", {"title": "", "entry": entry}
+        )
+        assert self.token(refused) == entry
+        assert not Record.objects.exists()
+
+        for _ in range(2):
+            client_logged_in.post(
+                "/ingest/new/", {**self.BOOK, "entry": entry}
+            )
+
+        assert Record.objects.count() == 1
+
+    def test_a_record_saved_meanwhile_under_the_token_is_the_one(
+        self, client_logged_in, user
+    ):
+        """Of two posts of one form in flight together, the one that
+        comes second to the transaction finds the record the first
+        saved."""
+        entry = self.empty_form(client_logged_in)
+        first = Record.objects.create(title="ספר הבדיקה", created_by=user)
+
+        def the_first_saves():
+            HandEntry.objects.create(token=entry, record=first)
+
+        with patch(
+            "ingest.views.ensure_fts_table", side_effect=the_first_saves
+        ):
+            again = client_logged_in.post(
+                "/ingest/new/", {**self.BOOK, "entry": entry}
+            )
+
+        assert list(Record.objects.all()) == [first]
+        assert again.url == record_url(first)
+
+    def test_the_edit_form_has_no_token(self, client_logged_in, user):
+        record = Record.objects.create(title="A book", created_by=user)
+        page = client_logged_in.get(f"/ingest/edit/{record.record_id}/")
+
+        assert 'name="entry"' not in page.content.decode()
 
 
 @pytest.mark.django_db

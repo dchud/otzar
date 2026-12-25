@@ -26,7 +26,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from catalog import sets
 from catalog.credits import given
-from catalog.isbn import compact, has_check_digit
+from catalog.isbn import both_forms, compact, has_check_digit
 from catalog.models import (
     ExternalIdentifier,
     Location,
@@ -53,6 +53,7 @@ from ingest.forms import CopyForm, RecordForm
 from ingest.models import (
     OCR_LEASE_TIMEOUT,
     APIUsageLog,
+    HandEntry,
     PhoneLink,
     ScanResult,
 )
@@ -248,7 +249,8 @@ def _scan_for_repeat_search(scan_id):
 
     Returns None when there is no such scan to reuse -- no id given, or
     the scan is gone or already resolved -- and the caller creates one
-    instead.
+    instead, unless another scan of the ISBN is waiting in the queue:
+    see ``_waiting_scan``.
     """
     if not scan_id:
         return None
@@ -542,20 +544,35 @@ def candidate_source(request, scan_id, key):
 
 def _record_form(request, record=None):
     """The form for a new record, or for changing *record*. Adding one
-    leads back to an empty form, for the next."""
+    leads back to an empty form, for the next.
+
+    A form for a new record adds one. It carries a token, and sent again
+    it leads to the record it added: see ``HandEntry``.
+    """
     adding = record is None
+    entry = (
+        (request.POST.get("entry") or HandEntry.new_token())
+        if adding
+        else None
+    )
     form = RecordForm(request.POST or None, instance=record)
     if request.method == "POST" and form.is_valid():
         if adding:
             form.instance.created_by = request.user
         ensure_fts_table()
         with transaction.atomic():
-            record = form.save()
-            index_record(record)
+            added = HandEntry.record_for(entry) if adding else None
+            if added is None:
+                record = form.save()
+                index_record(record)
+                if adding:
+                    HandEntry.objects.create(token=entry, record=record)
+        if added is not None:
+            return redirect(record_url(added))
         if adding:
             return _say_added(request, record, reverse("manual_entry"))
         return redirect(record_url(record, list_opened_from(request)))
-    context = {"form": form, "record": record}
+    context = {"form": form, "record": record, "entry": entry}
     if record is not None:
         context["record_url"] = record_url(record, list_opened_from(request))
     return render(request, "ingest/manual_entry.html", context)
@@ -624,7 +641,11 @@ def scan_poll(request):
 
 @login_required
 def isbn_lookup_view(request):
-    """Look up an ISBN and return candidate records as an HTMX partial."""
+    """Look up an ISBN and return candidate records as an HTMX partial.
+
+    An ISBN already waiting in the sender's queue is not looked up
+    again: the answer is the scan there. See ``_waiting_scan``.
+    """
     if request.method != "POST":
         return HttpResponse("Method not allowed", status=405)
 
@@ -646,35 +667,77 @@ def isbn_lookup_view(request):
             "it this way, search by its title page instead.",
         )
 
-    # Create a ScanResult so the scan appears in the review queue, or
-    # refresh the one this search was launched from.
-    answers = isbn_lookup(isbn, progress=SearchProgress.for_request(request))
-    scan = _scan_for_repeat_search(
-        _parse_int(request.POST.get("scan_id"))
-    ) or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
-    scan.candidate_records, scan.unanswered = _found(scan, answers)
-    scan.save(
-        update_fields=["candidate_records", "unanswered", "updated_at"]
-        if scan.pk
-        else None
-    )
+    # A search again from a queue row writes into that row's scan. Any
+    # other makes a scan for the queue, unless the ISBN is waiting there
+    # already: then the catalogs are not asked again.
+    repeat = _scan_for_repeat_search(_parse_int(request.POST.get("scan_id")))
+    if repeat is None and (waiting := _waiting_scan(request.user, isbn)):
+        return _isbn_sent(request, isbn, waiting, already_waiting=True)
 
-    # Phone scanner mode: return a brief confirmation instead of candidates.
+    answers = isbn_lookup(isbn, progress=SearchProgress.for_request(request))
+    with transaction.atomic():
+        # The same ISBN, sent from another screen while the catalogs
+        # were asked, can have made a scan meanwhile.
+        waiting = repeat is None and _waiting_scan(request.user, isbn)
+        scan = (
+            waiting
+            or repeat
+            or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
+        )
+        if not waiting:
+            scan.candidate_records, scan.unanswered = _found(scan, answers)
+            scan.save(
+                update_fields=["candidate_records", "unanswered", "updated_at"]
+                if scan.pk
+                else None
+            )
+    return _isbn_sent(request, isbn, scan, already_waiting=bool(waiting))
+
+
+def _waiting_scan(user, isbn):
+    """The scan of *isbn*, in either of its forms, waiting in *user*'s
+    queue, or None.
+
+    A book waits in one person's queue once. Sent again -- typed a
+    second time, or read again from a barcode left in front of the
+    camera -- it leads to the scan already there. A phone signed in by
+    the code is signed in as the person who showed it, so what it sends
+    counts with what they send from the computer. Once that scan is
+    added or discarded the ISBN makes a new one, for another copy.
+    """
+    return ScanResult.objects.filter(
+        scan_type="isbn",
+        status="pending",
+        scanned_by=user,
+        isbn__in=both_forms(isbn),
+    ).first()
+
+
+def _isbn_sent(request, isbn, scan, already_waiting=False):
+    """What the page *isbn* was sent from shows of *scan*: on a phone
+    signed in by the code, that it is in the queue and how much it
+    found, and elsewhere its records. *already_waiting* says the scan
+    was in the queue before this send."""
+    held = held_under_isbn(isbn)
     if is_phone_session(request):
-        count = len(scan.candidate_records)
         return render(
             request,
             "ingest/_phone_scan_sent.html",
             {
                 "isbn": isbn,
-                "count": count,
-                "held": held_under_isbn(isbn),
+                "count": len(scan.candidate_records),
+                "held": held,
                 "unanswered": scan.unanswered_catalogs,
+                "already_waiting": already_waiting,
             },
         )
-
     return _results(
-        request, scan, came_from="scan", held=held_under_isbn(isbn)
+        request,
+        scan,
+        came_from="scan",
+        held=held,
+        isbn=isbn,
+        already_waiting=already_waiting,
     )
 
 

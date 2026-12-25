@@ -247,6 +247,41 @@ def _new_token():
     return secrets.token_urlsafe(32)
 
 
+class HandEntry(models.Model):
+    """The record a hand-entry form added, under the token the form
+    carried.
+
+    Each empty form is given a new token. Sent a second time -- a second
+    press of its button, or Back and send again -- it carries the same
+    one, and leads to the record it added instead of making another.
+
+    The token is looked up and the record saved in one transaction,
+    which takes the write lock at its start, so of two posts of one form
+    arriving together the second finds the record the first saved. The
+    token is unique as well, so that nothing else can let two through.
+    """
+
+    token = models.CharField(max_length=64, unique=True)
+    record = models.OneToOneField(
+        "catalog.Record", on_delete=models.CASCADE, related_name="+"
+    )
+
+    def __str__(self):
+        return f"Entered by hand: {self.record}"
+
+    @staticmethod
+    def new_token():
+        return _new_token()
+
+    @classmethod
+    def record_for(cls, token):
+        """The record the form with *token* added, or None."""
+        entry = (
+            cls.objects.select_related("record").filter(token=token).first()
+        )
+        return entry.record if entry else None
+
+
 class PhoneLink(models.Model):
     """A link that signs a phone in as the person showing it.
 

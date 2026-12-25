@@ -5,6 +5,10 @@ Context:
   found         its records, an ingest.cards.Found
   reading       what was read off the title page, as (label, value) pairs
   held          the records already here under the ISBN
+  isbn          the ISBN sent, for a search by ISBN
+  already_waiting
+                true when the scan was in the queue before the ISBN was
+                sent
   cascade_info  how each catalog was searched for the title page
   compared      how many records were compared with the title page
   came_from     the page this is on
@@ -14,6 +18,9 @@ Context:
   {% comment %}Keeps this scan out of the list of scans on the same
   page.{% endcomment %}
   <input type="hidden" name="shown" value="{{ scan.pk }}">
+  {% if already_waiting %}
+  <p class="notice notice-warning" role="status">ISBN {{ isbn }} is already waiting in the queue, so no second scan was made.</p>
+  {% endif %}
   {% if reading %}
   <p class="text-sm text-muted">
     Searched for {% for label, value in reading %}{% if not forloop.first %} · {% endif %}{{ value|bdi }}{% endfor %}

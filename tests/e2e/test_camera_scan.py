@@ -7,28 +7,59 @@ import pytest
 from playwright.sync_api import expect
 
 from catalog.search import ensure_fts_table
+from ingest.models import ScanResult
 from tests.candidates import answers
 from tests.e2e.barcodes import write_barcode_video
 from tests.e2e.conftest import login
 from tests.e2e.test_ingest import MOCK_ISBN_RESULT
+from tests.phones import phone_path
 
 ISBN = "9780140449136"
 
 
 @pytest.fixture
-def camera_page(playwright, tmp_path):
+def camera(playwright, tmp_path):
+    """Opens a page in a browser whose camera shows the barcode for ISBN,
+    in a video ``write_barcode_video`` makes with what it is given."""
+    browsers = []
+
+    def open_page(**video):
+        path = tmp_path / f"barcode-{len(browsers)}.y4m"
+        write_barcode_video(path, ISBN, **video)
+        browser = playwright.chromium.launch(
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+                f"--use-file-for-fake-video-capture={path}",
+            ]
+        )
+        browsers.append(browser)
+        return browser.new_context().new_page()
+
+    yield open_page
+    for browser in browsers:
+        browser.close()
+
+
+@pytest.fixture
+def camera_page(camera):
     """A page in a browser whose camera shows the barcode for ISBN."""
-    video = tmp_path / "barcode.y4m"
-    write_barcode_video(video, ISBN)
-    browser = playwright.chromium.launch(
-        args=[
-            "--use-fake-ui-for-media-stream",
-            "--use-fake-device-for-media-stream",
-            f"--use-file-for-fake-video-capture={video}",
-        ]
+    return camera()
+
+
+def lookups_sent(page):
+    """The ISBNs *page* sends to be looked up, as it sends them."""
+    sent = []
+    page.on(
+        "request",
+        lambda request: (
+            sent.append(request.post_data_json["isbn"])
+            if request.method == "POST"
+            and request.url.endswith("/ingest/isbn-lookup/")
+            else None
+        ),
     )
-    yield browser.new_context().new_page()
-    browser.close()
+    return sent
 
 
 @patch("ingest.views.isbn_lookup")
@@ -63,3 +94,57 @@ def test_the_camera_reads_a_barcode_and_looks_it_up(
         page.get_by_role("button", name="Scan with the camera")
     ).to_be_visible()
     assert elsewhere == []
+
+
+@patch("ingest.views.isbn_lookup")
+def test_a_barcode_held_in_front_of_the_phone_is_sent_once(
+    mock_lookup, camera_page, live_server, staff_user
+):
+    """The phone's camera starts again after each send, and finds the
+    same barcode in front of it. It is not sent again."""
+    mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
+    ensure_fts_table()
+    page = camera_page
+    sent = lookups_sent(page)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    expect(page.get_by_text(f"Sent ISBN {ISBN} to the queue.")).to_be_visible(
+        timeout=15000
+    )
+    expect(
+        page.get_by_text(
+            f"ISBN {ISBN} has been sent. Hold up the next barcode."
+        )
+    ).to_be_visible(timeout=10000)
+    page.wait_for_timeout(3000)
+    assert sent == [ISBN]
+    assert ScanResult.objects.count() == 1
+
+
+@patch("ingest.views.isbn_lookup")
+def test_a_barcode_taken_away_and_shown_again_is_read_again(
+    mock_lookup, camera, live_server, staff_user
+):
+    """Read again, the ISBN leads to the scan already in the queue."""
+    mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
+    ensure_fts_table()
+    page = camera(frames=4, blank=4, rate=2)
+    sent = lookups_sent(page)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    expect(page.get_by_text(f"Sent ISBN {ISBN} to the queue.")).to_be_visible(
+        timeout=15000
+    )
+    expect(
+        page.get_by_text(
+            f"ISBN {ISBN} is already waiting in the queue, so no second "
+            "scan was made."
+        )
+    ).to_be_visible(timeout=20000)
+    assert sent[:2] == [ISBN, ISBN]
+    assert ScanResult.objects.count() == 1
+    mock_lookup.assert_called_once()

@@ -15,6 +15,11 @@
  * A number is taken once two reads in a row agree on it and it is an
  * ISBN-13 whose check digit is right. It goes into the ISBN field and
  * the lookup form is sent.
+ *
+ * The number sent last is not taken again while its barcode stays in
+ * front of the camera, which starts again by itself on a phone: only
+ * once another number has been read, or no barcode has been seen for a
+ * second.
  */
 
 (function () {
@@ -44,6 +49,9 @@
   };
   const HOLD_IT_HERE =
     "Hold the barcode inside the box, about 20 cm from the camera.";
+  // How long the barcode sent last has to be out of sight before it can
+  // be taken again.
+  const GONE_AFTER_MS = 1000;
 
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -54,6 +62,10 @@
   let torchOn = false;
   let lastRead = null;
   let readCount = 0;
+  // The number sent last, and when the camera last saw it. Kept when the
+  // camera stops and starts again.
+  let lastSent = null;
+  let lastSentSeen = 0;
 
   function isISBN13(value) {
     if (!/^97[89]\d{10}$/.test(value)) return false;
@@ -66,7 +78,8 @@
 
   function setStatus(msg, isWarning) {
     if (!statusEl) return;
-    statusEl.textContent = msg;
+    // The same words written again would be read out again.
+    if (statusEl.textContent !== msg) statusEl.textContent = msg;
     statusEl.classList.toggle("text-warning", !!isWarning);
     statusEl.classList.toggle("text-muted", !isWarning);
   }
@@ -86,9 +99,29 @@
     return readCount >= REQUIRED_READS;
   }
 
+  // What one frame read, *value*, or null for no ISBN, says of the
+  // number sent last. True while that barcode is still in view. Once
+  // another number is read, or none for GONE_AFTER_MS, it is forgotten
+  // and can be taken again.
+  function stillInView(value) {
+    if (lastSent === null) return false;
+    const now = performance.now();
+    if (value === lastSent) {
+      lastSentSeen = now;
+      setStatus("ISBN " + lastSent + " has been sent. Hold up the next barcode.");
+      return true;
+    }
+    if (value !== null || now - lastSentSeen > GONE_AFTER_MS) {
+      lastSent = null;
+      setStatus(HOLD_IT_HERE);
+    }
+    return false;
+  }
+
   function onDetected(isbn) {
     if (!scanning) return;
     scanning = false;
+    lastSent = isbn;
     isbnInput.value = isbn;
     flashSuccess();
 
@@ -149,12 +182,13 @@
           context.getImageData(0, 0, box.width, box.height),
           READER_OPTIONS
         );
-        for (const result of results) {
-          if (result.isValid && isISBN13(result.text)
-              && confirmRead(result.text)) {
-            onDetected(result.text);
-            return;
-          }
+        const read = results.find(
+          (result) => result.isValid && isISBN13(result.text)
+        );
+        const value = read ? read.text : null;
+        if (!stillInView(value) && value !== null && confirmRead(value)) {
+          onDetected(value);
+          return;
         }
       } catch (_) {
         // A frame the decoder could not take; the next one will do.
@@ -254,6 +288,8 @@
     keepFocusing();
     if (supportsTorch()) torchBtn.classList.remove("hidden");
     setStatus(HOLD_IT_HERE);
+    // The time out of sight is counted while the camera is looking.
+    lastSentSeen = performance.now();
     animationId = requestAnimationFrame(readFrame);
   }
 
