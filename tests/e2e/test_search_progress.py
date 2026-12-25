@@ -21,7 +21,7 @@ def told_in_turn(found):
     first catalogs asked, one answering, the others with nothing, then
     the last resort asked, a second apart, and *found* in the end."""
 
-    def lookup(isbn, progress=None):
+    def lookup(isbn, progress=None, again=False):
         for code in ("NLI", "LC", "DNB"):
             progress(CATALOGS[code], None)
         time.sleep(1.5)
@@ -94,7 +94,9 @@ def test_the_next_lookup_starts_from_the_first_catalogs(
         page.get_by_role("link", name="Use this record").first
     ).to_be_visible(timeout=15000)
 
-    page.get_by_label("ISBN").fill("0875847625")
+    # Another book: the same ISBN would lead to the scan waiting for it,
+    # without a search.
+    page.get_by_label("ISBN").fill("9780827609426")
     page.get_by_role("button", name="Look up").click()
     expect(
         page.get_by_text("National Library of Israel: asking…")

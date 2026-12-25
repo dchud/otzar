@@ -3,6 +3,7 @@
 All tests mock network calls -- no live server requests.
 """
 
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +11,7 @@ import pytest
 
 from sources import catalogs
 from sources.cascade import (
+    NOT_ASKED_FOR,
     CascadeResult,
     _format_query,
     isbn_lookup,
@@ -431,6 +433,133 @@ class TestISBNLookup:
         ):
             found = isbn_lookup("9780123456786")
         assert found["NLI"].records == [{"title": "Good"}]
+
+
+# --- A catalog that could not be reached ---
+
+TIMED_OUT = SRUResult(success=False, error="Request timed out after 30s")
+NO_CONNECTION = SRUResult(success=False, error="No connection within 5s")
+ISBN = "9780123456786"
+
+
+class TestACatalogThatCouldNotBeReached:
+    """It is not asked again for five minutes, except by a search again."""
+
+    @pytest.mark.parametrize("failure", [TIMED_OUT, NO_CONNECTION])
+    def test_the_next_lookup_does_not_ask_it(self, clients, failure):
+        clients["DNB"].search.return_value = failure
+        isbn_lookup(ISBN)
+        found = isbn_lookup(ISBN)
+
+        assert clients["DNB"].search.call_count == 1
+        assert found["DNB"].not_asked
+        assert found["DNB"].unreachable
+        assert found["DNB"].error
+        assert found["DNB"].records == []
+        assert [r["title"] for r in found["NLI"].records] == ["Test Title"]
+
+    def test_the_page_hears_at_once_that_it_was_not_asked(self, clients):
+        clients["DNB"].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+        told = []
+        isbn_lookup(
+            ISBN,
+            progress=lambda catalog, answer: told.append(
+                (catalog.code, answer and answer.not_asked)
+            ),
+        )
+        assert told[:3] == [("NLI", None), ("LC", None), ("DNB", True)]
+        assert sorted(told[3:]) == [("LC", False), ("NLI", False)]
+
+    def test_a_refused_query_does_not_count(self, clients):
+        clients["DNB"].search.return_value = SRUResult(
+            success=False, error="Invalid query", refused=True
+        )
+        isbn_lookup(ISBN)
+        found = isbn_lookup(ISBN)
+        assert clients["DNB"].search.call_count == 2
+        assert not found["DNB"].not_asked
+
+    def test_a_search_again_asks_it(self, clients):
+        clients["DNB"].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+        found = isbn_lookup(ISBN, again=True)
+        assert clients["DNB"].search.call_count == 2
+        assert found["DNB"].unreachable
+        assert not found["DNB"].not_asked
+
+    def test_once_it_answers_a_search_again_every_lookup_asks_it(
+        self, clients
+    ):
+        clients["DNB"].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+        clients["DNB"].search.return_value = SRUResult(
+            success=True, data=_SRU_XML_ONE_RECORD
+        )
+        isbn_lookup(ISBN, again=True)
+        found = isbn_lookup(ISBN)
+        assert clients["DNB"].search.call_count == 3
+        assert found["DNB"].records
+
+    def test_it_is_asked_again_after_five_minutes(self, clients, monkeypatch):
+        now = 1_000_000.0
+        monkeypatch.setattr(time, "time", lambda: now)
+        clients["DNB"].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+
+        now += NOT_ASKED_FOR - 1
+        isbn_lookup(ISBN)
+        assert clients["DNB"].search.call_count == 1
+
+        now += 2
+        isbn_lookup(ISBN)
+        assert clients["DNB"].search.call_count == 2
+        assert NOT_ASKED_FOR == 5 * 60
+
+    def test_the_other_catalogs_of_last_resort_are_still_asked(self, clients):
+        _have_nothing(clients, "NLI", "LC", "DNB")
+        clients["K10PLUS"].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+        found = isbn_lookup(ISBN)
+        assert clients["K10PLUS"].search.call_count == 1
+        assert found["K10PLUS"].not_asked
+        assert found["PENN"].records
+        assert found["UMN"].records
+
+    def test_with_none_to_ask_the_last_resort_is_asked(self, clients):
+        for code in ("NLI", "LC", "DNB"):
+            clients[code].search.return_value = TIMED_OUT
+        isbn_lookup(ISBN)
+        found = isbn_lookup(ISBN)
+        assert all(found[code].not_asked for code in ("NLI", "LC", "DNB"))
+        assert found["K10PLUS"].records
+        assert clients["K10PLUS"].search.call_count == 2
+
+    def test_one_that_found_the_book_was_reached(self, clients):
+        """The catalog found the volume of the Talmud and gave no answer
+        when asked for its set: it was reached, and is asked next time."""
+        found_it = SRUResult(success=True, data=_SRU_XML_ONE_RECORD)
+        clients["NLI"].search.side_effect = lambda query, **_: (
+            TIMED_OUT if 'alma.title="תלמוד בבלי"' in query else found_it
+        )
+        volume = {
+            "title": "מסכת בבא מציעא מן תלמוד בבלי",
+            "publisher": "ח. וגשל",
+        }
+        first = title_search(volume)["NLI"]
+        assert first.records and first.unreachable
+        asked = clients["NLI"].search.call_count
+
+        assert not title_search(volume)["NLI"].not_asked
+        assert clients["NLI"].search.call_count > asked
+
+    def test_a_title_search_and_an_isbn_lookup_go_by_the_same(self, clients):
+        clients["LC"].search.return_value = TIMED_OUT
+        title_search({"title": "Talmud"})
+        assert isbn_lookup(ISBN)["LC"].not_asked
+        assert title_search({"title": "Talmud"})["LC"].not_asked
+        assert title_search({"title": "Talmud"}, again=True)["LC"].unreachable
+        assert clients["LC"].search.call_count == 2
 
 
 # --- Publisher normalization ---

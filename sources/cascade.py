@@ -4,6 +4,10 @@ page names, and for an ISBN.
 A title search puts broader and broader CQL queries to a catalog and
 stops at the first that returns records. The queries are the steps in the
 catalog's entry.
+
+A catalog that could not be reached is not asked again for
+``NOT_ASKED_FOR`` seconds, except by a search again. It is remembered in
+the default cache, which the worker processes share.
 """
 
 import logging
@@ -11,6 +15,8 @@ import re
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+
+from django.core.cache import cache
 
 from catalog.letters import words
 from sources.catalogs import Catalog, Steps, in_use, searched_by_title
@@ -45,6 +51,9 @@ class CascadeResult:
         and at least one query went unanswered.
     unreachable: True when a query found that the catalog could not be
         reached, which ended the search there.
+    not_asked: True when the catalog was not asked, because it could not
+        be reached in the last five minutes. It is then unreachable, and its error
+        says so.
     also: Further searches whose records are among these, in the order they
         were made.
     """
@@ -55,6 +64,7 @@ class CascadeResult:
     total_hits: int = 0
     error: str = ""
     unreachable: bool = False
+    not_asked: bool = False
     also: list["CascadeResult"] = field(default_factory=list)
 
 
@@ -197,11 +207,70 @@ def run_cascade(
     return CascadeResult(error=error)
 
 
+# --- Catalogs that could not be reached ---
+
+# How long a catalog that could not be reached is left alone, in seconds.
+# The searches made meanwhile answer for it at once, rather than each
+# wait out its silence again.
+NOT_ASKED_FOR = 5 * 60
+
+
+def _unreachable_key(catalog: Catalog) -> str:
+    return f"catalog-unreachable:{catalog.code}"
+
+
+def _lately_unreachable(catalog: Catalog) -> bool:
+    """Whether *catalog* could not be reached less than
+    ``NOT_ASKED_FOR`` seconds ago. Trouble reading the cache counts as
+    no."""
+    try:
+        return cache.get(_unreachable_key(catalog)) is not None
+    except Exception:
+        logger.exception("Could not tell whether %s answers", catalog.code)
+        return False
+
+
+def _remember(catalog: Catalog, answer: CascadeResult) -> None:
+    """Remember whether *catalog* could be reached, as *answer* found.
+
+    It is remembered as unreachable only when it gave no records. One
+    that found the book and then gave no answer to a later query of the
+    same search, such as the one for the set a volume of the Talmud is
+    part of, was reached. Any other answer forgets it: the catalog
+    answered, or no query was put to it. Forgetting it then costs at
+    most one more try.
+    """
+    key = _unreachable_key(catalog)
+    try:
+        if answer.unreachable and not answer.records:
+            cache.set(key, True, NOT_ASKED_FOR)
+            logger.warning(
+                "Not asking %s for %d seconds, except to search again",
+                catalog.code,
+                NOT_ASKED_FOR,
+            )
+        else:
+            cache.delete(key)
+    except Exception:
+        logger.exception("Could not remember how %s answered", catalog.code)
+
+
+def _not_asked() -> CascadeResult:
+    """The answer for a catalog that is not asked, because it could not
+    be reached in the last five minutes."""
+    return CascadeResult(
+        error="Not asked: it could not be reached in the last five minutes",
+        unreachable=True,
+        not_asked=True,
+    )
+
+
 # --- Asking every catalog ---
 
 
 # Told of each catalog as a search asks it, with no answer yet, and again
 # when it answers, with what it found: for a page to show while it waits.
+# One that is not asked is told of once, with its answer.
 Progress = Callable[[Catalog, CascadeResult | None], None]
 
 
@@ -220,38 +289,55 @@ def _at_once(
     catalogs: Iterable[Catalog],
     ask: Callable[[Catalog], CascadeResult],
     progress: Progress | None = None,
+    again: bool = False,
 ) -> dict[str, CascadeResult]:
     """*ask* each of *catalogs* at the same time: what each found, by its
     code, in the order given. *progress* hears of each as it is asked
-    and as it answers."""
+    and as it answers.
+
+    A catalog that could not be reached in the last five minutes is answered for
+    at once, as not asked, unless this is a search *again*, which asks
+    every catalog. Whether each one asked could be reached is remembered
+    for the searches after it.
+    """
     catalogs = list(catalogs)
-    if not catalogs:
-        return {}
+    answers = {
+        c.code: _not_asked()
+        for c in catalogs
+        if not again and _lately_unreachable(c)
+    }
     for catalog in catalogs:
-        _tell(progress, catalog, None)
+        _tell(progress, catalog, answers.get(catalog.code))
 
     def asked(catalog: Catalog) -> CascadeResult:
         answer = ask(catalog)
+        _remember(catalog, answer)
         _tell(progress, catalog, answer)
         return answer
 
-    with ThreadPoolExecutor(len(catalogs)) as pool:
-        answers = pool.map(asked, catalogs)
-        return {c.code: a for c, a in zip(catalogs, answers, strict=True)}
+    to_ask = [c for c in catalogs if c.code not in answers]
+    if to_ask:
+        with ThreadPoolExecutor(len(to_ask)) as pool:
+            answers |= zip(
+                (c.code for c in to_ask), pool.map(asked, to_ask), strict=True
+            )
+    return {c.code: answers[c.code] for c in catalogs}
 
 
 # --- Title search ---
 
 
 def title_search(
-    metadata: dict, progress: Progress | None = None
+    metadata: dict, progress: Progress | None = None, again: bool = False
 ) -> dict[str, CascadeResult]:
     """Look for the book a title page names: what each catalog found, by
-    its code."""
+    its code. A search *again* asks even a catalog that could not be
+    reached in the last five minutes."""
     return _at_once(
         searched_by_title(),
         lambda catalog: search_catalog(catalog, metadata),
         progress,
+        again,
     )
 
 
@@ -296,14 +382,15 @@ def _add(result: CascadeResult, found: CascadeResult) -> None:
 
 
 def isbn_lookup(
-    isbn: str, progress: Progress | None = None
+    isbn: str, progress: Progress | None = None, again: bool = False
 ) -> dict[str, CascadeResult]:
     """Look up an ISBN: what each catalog asked found, by its code.
 
     The catalogs of last resort are asked when none of the others has it,
     and only then does *progress* hear of them.
     One catalog failing does not lose what the others found; its result
-    says what went wrong.
+    says what went wrong. A search *again* asks even a catalog that could
+    not be reached in the last five minutes.
     """
 
     def ask(catalog: Catalog) -> CascadeResult:
@@ -317,9 +404,11 @@ def isbn_lookup(
             unreachable=not (result.success or result.refused),
         )
 
-    found = _at_once((c for c in in_use() if not c.last_resort), ask, progress)
+    found = _at_once(
+        (c for c in in_use() if not c.last_resort), ask, progress, again
+    )
     if any(answer.records for answer in found.values()):
         return found
     return found | _at_once(
-        (c for c in in_use() if c.last_resort), ask, progress
+        (c for c in in_use() if c.last_resort), ask, progress, again
     )

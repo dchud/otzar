@@ -278,10 +278,11 @@ first groups.
 A pending ingest workflow item. Tracks the scan type (ISBN or OCR), status
 (pending/confirmed/discarded), the ISBN or uploaded image, raw OCR output,
 candidate records from catalog search, the codes of the catalogs the last
-search could not reach (`unanswered`), which candidate was selected, and the
-final created Record. Linked to the scanning user. A user has at most one
-pending ISBN scan for an ISBN, in either of its forms: the lookup view leads a
-second send to the one waiting.
+search could not reach (`unanswered`) and of those among them it did not ask
+(`not_asked`), which candidate was selected, and the final created Record.
+Linked to the scanning user. A user has at most one pending ISBN scan for an
+ISBN, in either of its forms: the lookup view leads a second send to the one
+waiting.
 
 ### APIUsageLog (ingest app)
 
@@ -337,8 +338,14 @@ catalog, so it does not change.
 `sources/sru.py` provides `SRUClient`, a dataclass-based HTTP client for SRU
 (Search/Retrieve via URL) endpoints. It uses `httpx` for requests, and keeps
 those to one catalog a second apart (`SRU_REQUEST_DELAY`) to be polite to
-external servers. Different catalogs are asked at the same time, by `at_once()`
-in `sources/cascade.py`.
+external servers. Each worker process keeps that delay for itself, so two
+processes asking one catalog at once can send two requests in that second.
+Different catalogs are asked at the same time, by `_at_once()` in
+`sources/cascade.py`.
+
+A request waits 5 seconds to connect (`CONNECT_TIMEOUT`) and 30 for the answer
+(`REQUEST_TIMEOUT`). A catalog that is down does not connect, so it fails after
+5 seconds rather than 30.
 
 `client_for()` gives the client for a catalog in the table. `SRU_<code>_URL`
 in the environment, such as `SRU_NLI_URL`, stands in for its address.
@@ -438,12 +445,32 @@ list, the phone page and the review queue name them, and the line for each in
 the search's progress says "no answer". When a search is repeated, a catalog
 listed there keeps the candidates it gave that scan before.
 
+A catalog that did not answer is not asked again for five minutes, except by
+Search again. `_at_once()` in `sources/cascade.py` keeps the code of each
+catalog whose result is `unreachable` in the default cache for
+`NOT_ASKED_FOR` seconds, so every worker process sees it, and logs "Not asking
+... except to search again". A result is `unreachable` after a timeout, a
+failed connection, an HTTP error, a response that is not SRU, or an exception
+while asking; a query the catalog refused does not count. While the code is
+kept, a search does not ask that catalog: its result is given at once, with
+`not_asked` and `unreachable` set and an `error`. The progress line says "not
+asked, because it did not answer in the last five minutes", the scan lists the
+code in `not_asked` as well as `unanswered`, and the results and the queue put
+the same words in parentheses after the catalog's name.
+
+A row's **Search again** sends `from`, the list the row is in, and the view
+passes `again=True` to `isbn_lookup()` or `title_search()`. Every catalog is
+then asked. The result of each catalog asked, by any search, replaces what is
+kept: `unreachable` keeps the code for another `NOT_ASKED_FOR` seconds, and
+anything else removes it.
+
 ### Progress while a search runs
 
 `isbn_lookup()` and `title_search()` take a `progress` callable. It is called
 with each catalog as the search asks it, with no answer, and again with the
-catalog's `CascadeResult` when it answers. The catalogs of last resort are
-reported only when they are asked. An exception raised by `progress` is logged
+catalog's `CascadeResult` when it answers. A catalog that is not asked is
+reported once, with its result. The catalogs of last resort are reported only
+when they are asked. An exception raised by `progress` is logged
 and does not stop the search.
 
 The search stays inside the request that starts it. A form marked

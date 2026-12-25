@@ -30,6 +30,10 @@ OCR_LEASE_TIMEOUT = timedelta(minutes=2)
 # overnight cannot spend without bound.
 DEFAULT_DAILY_OCR_CALL_CAP = 500
 
+# What follows the name of a catalog that a search could not reach and
+# did not ask, as the search's progress words it too.
+NOT_ASKED = " (not asked, because it did not answer in the last five minutes)"
+
 
 def staging_image_path(instance, filename):
     """Build a storage path that no other upload can land on.
@@ -108,6 +112,14 @@ class ScanResult(models.Model):
         blank=True,
         help_text="The catalogs the last search could not reach, by code.",
     )
+    not_asked = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Those of the unanswered catalogs that the last search did not "
+            "ask, because they did not answer in the last five minutes, by code."
+        ),
+    )
     selected_candidate_index = models.IntegerField(null=True, blank=True)
     created_record = models.ForeignKey(
         "catalog.Record",
@@ -152,10 +164,16 @@ class ScanResult(models.Model):
     @property
     def unanswered_catalogs(self):
         """The catalogs the last search could not reach, for a sentence:
-        "the National Library of Israel or the Library of Congress"."""
+        "the National Library of Israel or the Library of Congress". One
+        it did not ask says why: "the Library of Congress (not asked,
+        because it did not answer in the last five minutes)"."""
         names = dict(Record._meta.get_field("source_catalog").choices)
         return get_text_list(
-            [f"the {names.get(code, code)}" for code in self.unanswered]
+            [
+                f"the {names.get(code, code)}"
+                + (NOT_ASKED if code in self.not_asked else "")
+                for code in self.unanswered
+            ]
         )
 
     def __str__(self):

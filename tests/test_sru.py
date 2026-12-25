@@ -208,6 +208,25 @@ class TestSRUClientSearch:
         assert result.data == ""
 
     @patch("sources.sru.httpx.get")
+    def test_it_waits_seconds_to_connect_and_longer_for_an_answer(
+        self, mock_get
+    ):
+        mock_get.return_value = httpx.Response(
+            200, text=FAKE_XML, request=FAKE_REQUEST
+        )
+        self._make_client().search("dc.title = test")
+        timeout = mock_get.call_args.kwargs["timeout"]
+        assert (timeout.connect, timeout.read) == (5, 30)
+
+    @patch("sources.sru.httpx.get")
+    def test_a_catalog_that_does_not_connect_says_so(self, mock_get):
+        mock_get.side_effect = httpx.ConnectTimeout("timed out")
+        result = self._make_client().search("dc.title = test")
+        assert result == SRUResult(
+            success=False, error="No connection within 5s"
+        )
+
+    @patch("sources.sru.httpx.get")
     def test_http_status_error(self, mock_get):
         mock_response = httpx.Response(500, text="Internal Server Error")
         mock_get.side_effect = httpx.HTTPStatusError(

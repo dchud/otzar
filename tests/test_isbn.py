@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 
 from ingest.models import ScanResult
+from sources.cascade import CascadeResult
 from tests.candidates import answers, named, published_by
 from tests.phones import phone_path
 from tests.scans import scan_with
@@ -131,7 +132,9 @@ class TestIsbnLookup:
         self, mock_lookup, client_logged_in, typed
     ):
         client_logged_in.post("/ingest/isbn-lookup/", {"isbn": typed})
-        mock_lookup.assert_called_once_with("9780827609426", progress=None)
+        mock_lookup.assert_called_once_with(
+            "9780827609426", progress=None, again=False
+        )
         assert ScanResult.objects.get().isbn == "9780827609426"
 
     @patch("ingest.views.isbn_lookup")
@@ -151,7 +154,9 @@ class TestIsbnLookup:
         ):
             assert source in response.content.decode()
         assert b"Use this record" in response.content
-        mock_lookup.assert_called_once_with("9781234567897", progress=None)
+        mock_lookup.assert_called_once_with(
+            "9781234567897", progress=None, again=False
+        )
 
     @patch("ingest.views.isbn_lookup")
     def test_no_results(self, mock_lookup, client_logged_in):
@@ -186,6 +191,53 @@ class TestIsbnLookup:
         ) in response.content.decode()
         scan = ScanResult.objects.get()
         assert scan.unanswered == ["NLI", "DNB"]
+
+    @pytest.mark.parametrize("phone", [True, False])
+    @patch("ingest.views.isbn_lookup")
+    def test_a_catalog_that_was_not_asked_is_named_with_why(
+        self, mock_lookup, client_logged_in, phone
+    ):
+        session = client_logged_in.session
+        session["phone_scanner"] = phone
+        session.save()
+        mock_lookup.return_value = answers({}, failed=("NLI",)) | {
+            "DNB": CascadeResult(
+                error="Not asked", unreachable=True, not_asked=True
+            )
+        }
+        response = client_logged_in.post(
+            "/ingest/isbn-lookup/", {"isbn": "9781234567897"}
+        )
+        assert (
+            "Could not search the National Library of Israel or the "
+            "Deutsche Nationalbibliothek (not asked, because it did not "
+            "answer in the last five minutes)."
+        ) in " ".join(response.content.decode().split())
+        scan = ScanResult.objects.get()
+        assert scan.unanswered == ["NLI", "DNB"]
+        assert scan.not_asked == ["DNB"]
+
+    @patch("ingest.views.isbn_lookup")
+    def test_search_again_from_a_row_asks_every_catalog(
+        self, mock_lookup, client_logged_in, user
+    ):
+        scan = scan_with(
+            isbn="9781234567897",
+            unanswered=["DNB"],
+            not_asked=["DNB"],
+            scanned_by=user,
+        )
+        mock_lookup.return_value = answers(MOCK_RESULTS)
+        response = client_logged_in.post(
+            "/ingest/isbn-lookup/",
+            {"isbn": scan.isbn, "scan_id": scan.pk, "from": "queue"},
+        )
+        mock_lookup.assert_called_once_with(
+            scan.isbn, progress=None, again=True
+        )
+        scan.refresh_from_db()
+        assert (scan.unanswered, scan.not_asked) == ([], [])
+        assert "Could not search" not in response.content.decode()
 
     @patch("ingest.views.isbn_lookup")
     def test_searching_again_keeps_what_a_silent_catalog_gave_before(
