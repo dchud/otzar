@@ -106,8 +106,19 @@ class TestCascadeSkipping:
         )
 
     def test_a_date_with_no_year_in_it_is_sent_as_it_is(self):
-        query = _format_query("dc.date={date}", {"date": "1135?"})
-        assert query == 'dc.date="1135"'
+        query = _format_query("dc.date={date}", {"date": "[18--?]"})
+        assert query == 'dc.date="[18-- ]"'
+
+    @pytest.mark.parametrize(
+        "date, asked_for", [("1135?", '"1135"'), ("[985]", '"985"')]
+    )
+    def test_an_early_year_is_asked_for_as_a_year(self, date, asked_for):
+        query = _format_query("dc.date={date}", {"date": date})
+        assert query == f"dc.date={asked_for}"
+
+    def test_a_hebrew_year_in_digits_is_not_asked_for(self):
+        query = _format_query("dc.date={date}", {"date": "744 [1984]"})
+        assert query == 'dc.date="1984"'
 
     def test_the_publisher_is_asked_for_before_the_place(self):
         steps = [step for step, _ in NLI_STEPS]

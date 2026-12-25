@@ -170,6 +170,72 @@ class TestExtractYears:
         # "שנת" (year) sums to 750 but is a word, not a year.
         assert extract_years("שנת") == frozenset()
 
+    @pytest.mark.parametrize(
+        "value, years",
+        [
+            ("1350", {1350}),
+            ("[985]", {985}),
+            ("[ca. 850]", {850}),
+            ("[between 980 and 1020?]", {980, 1020}),
+            ("[ca. 50]", {50}),
+        ],
+    )
+    def test_any_number_in_a_date_is_a_year(self, value, years):
+        assert extract_years(value) == years
+
+    @pytest.mark.parametrize(
+        "value, years",
+        [
+            # LC gives a Hebrew year without its thousands, and the
+            # Gregorian years it falls in after it.
+            ("735 [1974 or 1975]", {1974, 1975}),
+            ("298-299 [1538-1539]", {1538, 1539}),
+            ("762- [2001-", {2001}),
+            (
+                "765-<771> [2004 or 2005-<2010 or 2011>]",
+                {2004, 2005, 2010, 2011},
+            ),
+            ("[744 i.e. 1984]", {1984}),
+            ("[5]759 [1998 or 1999]", {1998, 1999}),
+            ("[5]759", frozenset()),
+            ("5759", frozenset()),
+        ],
+    )
+    def test_a_hebrew_year_in_digits_is_not_a_gregorian_one(
+        self, value, years
+    ):
+        assert extract_years(value) == years
+
+    @pytest.mark.parametrize(
+        "value, years",
+        [
+            ("[199-]", frozenset()),
+            ("[19--?]", frozenset()),
+            ("[18th century]", frozenset()),
+            ("1990s", frozenset()),
+            ("[19--?]-1905", {1905}),
+            ("1999 (2nd printing 2001)", {1999, 2001}),
+        ],
+    )
+    def test_a_decade_or_a_century_is_not_a_year(self, value, years):
+        assert extract_years(value) == years
+
+    @pytest.mark.parametrize(
+        "value, years",
+        [
+            ("June 1, 1999", {1999}),
+            ("Jun 01, 1999", {1999}),
+            ("1999-06-01", {1999}),
+            ("1952-67.", {1952}),
+            ("1720/21", {1720}),
+            ("37, 1960]", {1960}),
+        ],
+    )
+    def test_a_short_number_beside_a_year_is_part_of_its_date(
+        self, value, years
+    ):
+        assert extract_years(value) == years
+
 
 class TestHebrewYearToGregorian:
     def test_final_letter_counts_at_base_value(self):
@@ -387,6 +453,18 @@ class TestDate:
     def test_catalog_date_forms(self, record_date):
         match = score_candidate({"date": "1999"}, {"date": record_date})
         assert _verdicts(match)["date"].verdict == AGREED
+
+    @pytest.mark.parametrize(
+        "page_date, record_date", [("985", "[985]"), ("1350", "[ca. 1350]")]
+    )
+    def test_an_early_year_is_compared(self, page_date, record_date):
+        match = score_candidate({"date": page_date}, {"date": record_date})
+        assert _verdicts(match)["date"].verdict == AGREED
+
+    def test_a_hebrew_year_in_digits_does_not_widen_the_range(self):
+        """744 [1983 or 1984] spans two years, not the years from 744."""
+        match = score_candidate({"date": "1500"}, {"date": "744 [1984]"})
+        assert _verdicts(match)["date"].verdict == DISAGREED
 
     def test_off_by_one_is_partial(self):
         match = score_candidate({"date": "1998"}, {"date": "1999"})
