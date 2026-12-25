@@ -2,7 +2,6 @@
 
 import os
 import re
-from unittest.mock import patch
 
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
@@ -35,25 +34,6 @@ _LOOPBACK = ["127.0.0.1", "::1"]
 def pytest_collection_modifyitems(items):
     for item in items:
         item.add_marker(pytest.mark.allow_hosts(_LOOPBACK))
-
-
-@pytest.fixture(autouse=True)
-def no_cover_lookup():
-    """Keep the confirm path from reaching Open Library.
-
-    Adding a book calls ``fetch_cover``, which issues a live GET to
-    covers.openlibrary.org. No end-to-end test exercises a live cover
-    fetch, so every one of them was paying for a request to a third
-    party -- and the ones that remembered to patch it were the only
-    thing keeping the rest of the suite polite.
-
-    Patching here rather than per test makes the rule uniform: an
-    end-to-end test does not fetch covers over the network. A test that
-    needs a stored cover creates a ``RecordCover`` directly instead of
-    overriding this fixture.
-    """
-    with patch("ingest.views.fetch_cover", return_value=None):
-        yield
 
 
 @pytest.fixture

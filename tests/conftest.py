@@ -1,3 +1,4 @@
+import shutil
 from unittest.mock import patch
 
 import pytest
@@ -57,26 +58,76 @@ def isolated_response_cache():
 
 
 @pytest.fixture(autouse=True)
-def filesystem_media_storage():
-    """Keep media on the filesystem for every test.
+def filesystem_media_storage(tmp_path_factory):
+    """Keep media on the filesystem for every test, in a directory of
+    the test's own that is removed when the test ends.
 
     ``settings.py`` switches media to S3 when ``AWS_S3_MEDIA_BUCKET`` is
     set, and it loads the developer's ``.env``. A ``.env`` naming a
     bucket -- for a local check against a scratch bucket -- would
-    otherwise move the whole suite onto S3: the tests that isolate media
-    by pointing ``MEDIA_ROOT`` at a temporary directory would write to
-    the bucket, or fail on the blocked socket. Tests of the S3 path
+    otherwise move the whole suite onto S3, where a test would write to
+    the bucket or fail on the blocked socket. Tests of the S3 path
     override this themselves.
+
+    ``MEDIA_ROOT`` would otherwise be ``DATA_DIR/media``, the
+    developer's own: every photograph a browser test sends and every
+    cover a test stores would be left there, with no row in the real
+    database pointing at it. The live server reads the setting on each
+    request, so the browser tests' uploads land here too. A test that
+    looks at the files sets ``MEDIA_ROOT`` to its own ``tmp_path`` on
+    top of this.
     """
+    root = tmp_path_factory.mktemp("media")
     with override_settings(
         STORAGES={
             **settings.STORAGES,
             "default": {
                 "BACKEND": "django.core.files.storage.FileSystemStorage"
             },
-        }
+        },
+        MEDIA_ROOT=str(root),
     ):
         yield
+    shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def collected_static_files(tmp_path_factory):
+    """Give WhiteNoise a ``STATIC_ROOT`` that exists.
+
+    The suites run with ``DEBUG`` off, as pytest-django sets it, and
+    without ``collectstatic``. WhiteNoise then serves ``STATIC_ROOT``
+    from a list it makes when the middleware is built, which happens
+    for every test client, and warns each time that the directory is
+    not there: hundreds of warnings a run, among which any other is
+    lost.
+
+    An empty directory is what a test run has collected. No unit test
+    asks for a static file, and the live server serves them through the
+    static file finders before a request reaches WhiteNoise.
+    """
+    with override_settings(STATIC_ROOT=str(tmp_path_factory.mktemp("static"))):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_cover_lookup():
+    """Keep adding a book from reaching Open Library for its cover.
+
+    Adding a book calls ``fetch_cover``, which issues a GET to
+    covers.openlibrary.org. Over the blocked socket a test that forgot
+    to patch it would not fail: ``_store_cover`` logs whatever the
+    lookup raises and carries on, since a book without a cover is still
+    cataloged, so the forgotten patch shows only as a warning.
+
+    Patching here makes the rule hold for every test, unit and browser:
+    adding a book does not look for a cover over the network. A test
+    that needs a stored cover creates a ``RecordCover`` directly, and a
+    test of what adding a book does with a cover says so to the mock
+    this yields.
+    """
+    with patch("ingest.views.fetch_cover", return_value=None) as fetch:
+        yield fetch
 
 
 @pytest.fixture(autouse=True)
