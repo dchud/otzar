@@ -9,7 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from django.urls import reverse
+from django.utils.html import strip_tags
 
+from ingest.models import ScanResult
 from sources.cascade import MAX_RECORDS, title_search
 from sources.catalogs import CATALOGS
 from sources.score import rank_candidates
@@ -42,19 +45,30 @@ BAVA_METSIA = {
 
 NOTHING = '<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>0</numberOfRecords></searchRetrieveResponse>'
 
+# The words of the search for a volume, and of the search for its set.
+TRACTATE = ("בבא מציעא",)
+SET = ('"תלמוד בבלי"',)
+TIMED_OUT = SRUResult(success=False, error="Request timed out after 30s")
+REFUSED = SRUResult(success=False, error="Unsupported index", refused=True)
+
 
 @pytest.fixture
 def library():
     """The National Library of Israel, giving a recorded answer to a
-    query that has the words named for it, and nothing to any other."""
+    query that has the words named for it, failing one that has the
+    words named among its failures, and giving nothing to any other."""
 
     class Library:
         def __init__(self):
             self.answers = {}
+            self.failures = {}
             self.queries = []
 
         def search(self, query, max_records=20):
             self.queries.append(query)
+            for words, failure in self.failures.items():
+                if all(word in query for word in words):
+                    return failure
             for words, name in self.answers.items():
                 if all(word in query for word in words):
                     return SRUResult(
@@ -170,6 +184,101 @@ class TestAVolumeOfTheTalmud:
     def test_another_book_has_no_set(self, library):
         search_nli({**MISHNAH_BERURAH, "publisher": "לשם"})
         assert not any("תלמוד" in query for query in library.queries)
+
+    def test_what_the_volume_search_found_is_kept_when_the_set_search_fails(
+        self, library
+    ):
+        library.failures[SET] = TIMED_OUT
+        result = search_nli(BAVA_METSIA)
+        assert '"תלמוד בבלי"' in library.queries[-1]
+        assert result.step == "title+place"
+        assert len(result.records) == 2
+        assert result.error == ""
+
+    def test_what_the_set_search_found_is_kept_when_the_volume_is_refused(
+        self, library
+    ):
+        library.failures[TRACTATE] = REFUSED
+        result = search_nli(BAVA_METSIA)
+        assert [also.step for also in result.also] == ["set+publisher"]
+        assert len(result.records) == 5
+        assert result.error == ""
+
+    def test_the_set_is_not_asked_for_when_the_catalog_cannot_be_reached(
+        self, library
+    ):
+        library.failures[TRACTATE] = TIMED_OUT
+        result = search_nli(BAVA_METSIA)
+        assert not any('"תלמוד בבלי"' in query for query in library.queries)
+        assert len(library.queries) == 1
+        assert result.error == "Request timed out after 30s"
+        assert result.records == []
+
+    def test_neither_search_finding_anything_with_one_unanswered_is_a_failure(
+        self, library
+    ):
+        del library.answers[("בבא מציעא", "ירושלים")]
+        library.failures[SET] = TIMED_OUT
+        result = search_nli(BAVA_METSIA)
+        assert result.error == "Request timed out after 30s"
+        assert result.records == []
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "failures, found",
+        [({}, 7), ({SET: TIMED_OUT}, 2), ({TRACTATE: REFUSED}, 5)],
+        ids=["both found", "set unanswered", "volume refused"],
+    )
+    def test_the_page_the_scan_and_the_progress_agree_on_what_it_found(
+        self, library, client, django_user_model, failures, found
+    ):
+        library.failures = failures
+        page, scan, progress = self.searched(client, django_user_model)
+        assert len(scan.candidate_records) == found
+        assert scan.unanswered == []
+        assert f"{found} records" in page
+        assert "Could not search" not in page
+        assert f"National Library of Israel: found {found} records" in (
+            progress
+        )
+
+    @pytest.mark.django_db
+    def test_the_page_the_scan_and_the_progress_agree_it_could_not_be_searched(
+        self, library, client, django_user_model
+    ):
+        library.failures[TRACTATE] = TIMED_OUT
+        page, scan, progress = self.searched(client, django_user_model)
+        assert scan.candidate_records == []
+        assert scan.unanswered == ["NLI"]
+        assert "No records" in page
+        assert "Could not search the National Library of Israel." in page
+        assert "National Library of Israel: no answer" in progress
+
+    def searched(self, client, django_user_model):
+        """Search for the volume from its title page: the text of the
+        results, the scan they are stored on, and the text of the
+        progress line."""
+        client.force_login(django_user_model.objects.create_user("cataloger"))
+        scan = ScanResult.objects.create(
+            scan_type="ocr", status="pending", ocr_output=BAVA_METSIA
+        )
+        token = "0123456789abcdef0123456789abcdef"
+        page = client.post(
+            reverse("title_page_upload"),
+            {
+                "action": "search",
+                "scan_id": scan.pk,
+                "progress": token,
+                **BAVA_METSIA,
+            },
+        )
+        progress = client.get(reverse("search_progress"), {"progress": token})
+        scan.refresh_from_db()
+        return _text(page), scan, _text(progress)
+
+
+def _text(response):
+    return " ".join(strip_tags(response.content.decode()).split())
 
 
 def test_a_catalog_that_fails_is_said_to_have_failed(library):

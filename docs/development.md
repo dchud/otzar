@@ -379,8 +379,11 @@ A publisher is asked for by the words that catalogs agree on
 (`publisher_words()`), and a Hebrew year as either of two Gregorian ones. NLI
 refuses a query that goes on after two years, so a date is last in its
 template. For a volume of the Talmud, a catalog with `set_steps`, which NLI
-has, is also searched for its set by title and publisher, and that search is
-listed in the result's `also`.
+has, is also searched for its set by title and publisher, unless the title
+steps stopped because the catalog could not be reached (`unreachable`). A set
+search that finds records is listed in the result's `also`, and its records are
+added to the result's. The result keeps an `error` only when neither search
+found a record.
 
 A query asks for 50 records, in whatever order the catalog has them.
 `rank_candidates()` in `sources/score.py` then orders them by how well they
@@ -414,10 +417,12 @@ wrong length or check digit, before it calls `isbn_lookup()`.
 
 ### Catalogs that could not be searched
 
-After either kind of search, `ScanResult.unanswered` holds the codes of the
-catalogs whose result has an `error`. The search results, the incoming scans
-list, the phone page and the review queue name them. When a search is repeated,
-a catalog that fails keeps the candidates it gave that scan before.
+A catalog's records are kept whenever it returned any. After either kind of
+search, `ScanResult.unanswered` holds the codes of the catalogs that returned
+none and whose result has an `error`. The search results, the incoming scans
+list, the phone page and the review queue name them, and the line for each in
+the search's progress says "no answer". When a search is repeated, a catalog
+listed there keeps the candidates it gave that scan before.
 
 ### Progress while a search runs
 

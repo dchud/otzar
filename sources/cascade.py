@@ -43,6 +43,8 @@ class CascadeResult:
     total_hits: Server-reported total hit count for the successful query.
     error: Why the catalog could not be searched, when no record was found
         and at least one query went unanswered.
+    unreachable: True when a query found that the catalog could not be
+        reached, which ended the search there.
     also: Further searches whose records are among these, in the order they
         were made.
     """
@@ -52,6 +54,7 @@ class CascadeResult:
     records: list[dict] = field(default_factory=list)
     total_hits: int = 0
     error: str = ""
+    unreachable: bool = False
     also: list["CascadeResult"] = field(default_factory=list)
 
 
@@ -166,7 +169,8 @@ def run_cascade(
 
     Returns a :class:`CascadeResult` with the successful query, step name,
     parsed records, and total hit count.  Returns one with no records if no
-    step produces results, and with the error if a query went unanswered.
+    step produces results, with the error if a query went unanswered, and
+    marked unreachable if that query found the catalog could not be reached.
     """
     error = ""
     for step_name, template in cascade:
@@ -188,7 +192,7 @@ def run_cascade(
         if not result.success:
             error = result.error
             if not result.refused:
-                break
+                return CascadeResult(error=error, unreachable=True)
 
     return CascadeResult(error=error)
 
@@ -253,13 +257,17 @@ def title_search(
 
 def search_catalog(catalog: Catalog, metadata: dict) -> CascadeResult:
     """Search one catalog for the book *metadata* names, and for the set
-    it is part of when it is a volume of the Talmud."""
+    it is part of when it is a volume of the Talmud.
+
+    The set is not asked for when the catalog could not be reached for
+    the book: that search would wait out the same silence.
+    """
     if catalog.latin_only:
         metadata = _in_latin(metadata)
     client = client_for(catalog)
     result = run_cascade(client, catalog.title_steps, metadata)
     whole = set_title(metadata)
-    if not whole or whole == metadata.get("title"):
+    if result.unreachable or not whole or whole == metadata.get("title"):
         return result
     for step in catalog.set_steps:
         found = run_cascade(client, [step], {**metadata, "title": whole})
@@ -270,14 +278,18 @@ def search_catalog(catalog: Catalog, metadata: dict) -> CascadeResult:
 
 
 def _add(result: CascadeResult, found: CascadeResult) -> None:
-    """Put the records of *found* with those of *result*, once each."""
-    result.error = result.error or found.error
-    if not found.records:
-        return
-    result.also.append(found)
-    result.records += [
-        record for record in found.records if record not in result.records
-    ]
+    """Put the records of *found* with those of *result*, once each.
+
+    The two together could not be searched only if neither found a
+    record and a query of one of them went unanswered.
+    """
+    if found.records:
+        result.also.append(found)
+        result.records += [
+            record for record in found.records if record not in result.records
+        ]
+    result.error = "" if result.records else result.error or found.error
+    result.unreachable = result.unreachable or found.unreachable
 
 
 # --- ISBN lookup ---
@@ -302,6 +314,7 @@ def isbn_lookup(
             records=records,
             total_hits=total_hits,
             error=result.error,
+            unreachable=not (result.success or result.refused),
         )
 
     found = _at_once((c for c in in_use() if not c.last_resort), ask, progress)

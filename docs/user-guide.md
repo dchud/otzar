@@ -229,7 +229,8 @@ search asks for both.
 
 A volume of the Talmud is also looked for as part of its set, when its
 publisher is known, because the National Library of Israel often has one record
-for the whole set.
+for the whole set. What either search finds is listed, even when the other gets
+no answer.
 
 The Library of Congress can be searched in Latin letters only. A book with a
 Hebrew title is looked up there by its romanized title, so check **Title

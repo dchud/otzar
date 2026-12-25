@@ -260,12 +260,13 @@ def _found(scan, answers):
     each marked with the catalog it is from, and the codes of the
     catalogs that could not be searched.
 
-    One that could not be searched keeps what it gave this scan before.
+    A catalog's records are kept whenever it gave any. One that gave
+    none and could not be searched keeps what it gave this scan before.
     """
     candidates, unanswered = [], []
     for code, answer in answers.items():
         records = answer.records
-        if answer.error:
+        if not records and answer.error:
             unanswered.append(code)
             records = [
                 candidate
