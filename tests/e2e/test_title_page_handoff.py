@@ -1,6 +1,7 @@
 """End-to-end tests for the title-page phone-to-desktop handoff."""
 
 import os
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -1039,6 +1040,10 @@ class TestSharedOCRProgress:
             busy = page.get_by_role("button", name="Searching…")
             expect(busy).to_be_visible(timeout=3000)
             expect(busy).to_be_disabled()
+            # Beside it, how long the search has been running.
+            expect(
+                page.get_by_text(re.compile(r"^Asking the catalogs · \d+s$"))
+            ).to_be_visible()
             # Beside it, each catalog being asked, and then what it said.
             expect(
                 page.get_by_text("National Library of Israel: asking…")

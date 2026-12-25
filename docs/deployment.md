@@ -524,6 +524,67 @@ its last one. A deploy with that option does not print the two commands, so the
 moment printed by the deploy being undone is the only one to use. Every
 published image stays in GHCR.
 
+## Security headers
+
+Django sends every page a Content-Security-Policy (`SECURE_CSP` in
+`otzar/settings.py`) and a Permissions-Policy that allows the camera to the
+site's own pages and nothing else (`otzar/middleware.py`). The policy's
+`img-src` names the media bucket's address, worked out from
+`AWS_S3_MEDIA_BUCKET`, `AWS_S3_REGION` and `AWS_S3_ENDPOINT_URL`, so a change
+to any of those takes effect, for images too, when the app restarts.
+
+Caddy sends `Strict-Transport-Security: max-age=31536000` on every response,
+its own 502, 413 and maintenance pages among them, and drops the copy Django
+sends. A browser that has seen it uses only HTTPS for the site for a year, so
+the site cannot go back to plain HTTP for its visitors. The value is set in
+two places, `SECURE_HSTS_SECONDS` in `otzar/settings.py` and
+`deploy/Caddyfile`, and a test fails if they differ.
+
+To see the headers as sent, with `<site>` filled in:
+
+```sh
+curl -sSI https://<site>/health/
+```
+
+## Updating Caddy, Litestream, uv and Python
+
+Dependabot opens a pull request when a new uv image is published, from the
+`FROM ghcr.io/astral-sh/uv` line in the `Dockerfile`. It does not propose a
+new Python version for `python:3.13-slim`: `.python-version`,
+`pyproject.toml` and the workflows name the version too, and a move to the
+next one changes them all in one pull request. Each image build pulls the
+current `3.13-slim`, with Python's patch releases and Debian's security
+fixes, and an image is built only for a commit merged to `main`: a fix in
+the base image reaches the site with the next merge and deploy, and nothing
+reports that one is waiting.
+
+Caddy and Litestream are not tracked by anything. Check their release pages
+once a month, and when an advisory names either:
+<https://github.com/caddyserver/caddy/releases> and
+<https://github.com/benbjohnson/litestream/releases>.
+
+To update Caddy:
+
+1. Set `CADDY_VERSION` in `deploy/setup.sh` and the `caddy:` image in
+   `scripts/rehearsal/compose.yml` to the new version.
+2. `just rehearse up`, and check the site at `https://otzar.localhost`, the
+   maintenance page (`just rehearse maintenance on`, then `off`) and the
+   headers above.
+3. Merge, then `just setup-host`, which installs that version on the
+   instance and holds it there. `ssh otzar caddy version` shows it.
+
+To update Litestream:
+
+1. Set `LITESTREAM_VERSION` in the `Dockerfile`, and the two
+   `LITESTREAM_SHA256_*` values to the SHA-256 of the release's
+   `litestream-<version>-linux-x86_64.tar.gz` and
+   `litestream-<version>-linux-arm64.tar.gz`, from the release's checksums
+   file or from `shasum -a 256` on each download.
+2. `just rehearse up`, add a record, then `just rehearse rebuild --latest`
+   to restore from the replica the new version wrote, and check the record
+   is there.
+3. Merge, which publishes the image, then `just deploy`.
+
 ## Operating the app
 
 | Command | What it does |

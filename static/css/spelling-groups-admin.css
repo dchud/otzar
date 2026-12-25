@@ -1,0 +1,7 @@
+/* The admin's page for a group of other spellings
+   (catalog/admin.py, SpellingGroupAdmin): the spellings the search
+   joins by itself, set in columns so the list stays short. */
+.already-joined {
+  columns: 20rem;
+  max-width: 64rem;
+}

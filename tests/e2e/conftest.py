@@ -37,6 +37,54 @@ def pytest_collection_modifyitems(items):
         item.add_marker(pytest.mark.allow_hosts(_LOOPBACK))
 
 
+# Hands each Content-Security-Policy violation on a page to Python. An
+# init script runs before anything on the page does, so a violation
+# while the page is still being parsed is caught too.
+_REPORT_POLICY_VIOLATIONS = """
+document.addEventListener("securitypolicyviolation", (event) => {
+  window.reportPolicyViolation({
+    page: location.pathname,
+    directive: event.effectiveDirective,
+    blocked: event.blockedURI,
+    source: event.sourceFile + ":" + event.lineNumber,
+    sample: event.sample,
+  });
+});
+"""
+
+
+def watch_policy_violations(context):
+    """The Content-Security-Policy violations on the pages of *context*,
+    as a list that fills while the pages run.
+
+    Playwright passes a page's calls to Python only while a Playwright
+    call is running, so make one before reading the list."""
+    violations = []
+
+    def report(violation):
+        violations.append(violation)
+
+    context.expose_function("reportPolicyViolation", report)
+    context.add_init_script(_REPORT_POLICY_VIOLATIONS)
+    return violations
+
+
+@pytest.fixture
+def context(context):
+    """A browser context whose pages fail the test on anything the
+    Content-Security-Policy refuses: a page that works only once the
+    policy is loosened is a page the policy breaks.
+
+    The list is ``context.policy_violations``, for a test that checks it
+    itself; a test that causes a violation on purpose empties it."""
+    context.policy_violations = watch_policy_violations(context)
+    yield context
+    context.cookies()
+    assert context.policy_violations == [], (
+        f"the Content-Security-Policy refused: {context.policy_violations}"
+    )
+
+
 @pytest.fixture(autouse=True)
 def no_cover_lookup():
     """Keep the confirm path from reaching Open Library.

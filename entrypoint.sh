@@ -18,7 +18,26 @@
 # on from, an empty start against a bucket that holds a replica, or a
 # database behind its replica. The container then exits, and /health/
 # stops answering.
+#
+# DEBUG set to true is refused, here and before every start: the image is
+# what the site runs, and with DEBUG on, Django shows a stranger the
+# settings and source of any page that fails, and turns off the
+# production settings (HTTPS-only cookies, HSTS). ALLOW_DEBUG=true lets
+# it through, for a container run on purpose to see a fault.
 set -eu
+
+is_true() {
+    case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+        true | 1 | yes) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The settings read DEBUG the same way: true, 1 or yes, in any case.
+if is_true "${DEBUG:-}" && ! is_true "${ALLOW_DEBUG:-}"; then
+    echo "entrypoint: DEBUG is true; the image does not serve with it on. Set DEBUG=false, or ALLOW_DEBUG=true to run it on purpose" >&2
+    exit 1
+fi
 
 serve() {
     python manage.py migrate --noinput

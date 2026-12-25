@@ -482,7 +482,7 @@ class SpellingGroupAdmin(admin.ModelAdmin):
                 "description": format_html(
                     "<p>The search joins these by itself, in words of four "
                     "letters or more. They need no line.</p>"
-                    '<ul style="columns: 20rem; max-width: 64rem">{}</ul>'
+                    '<ul class="already-joined">{}</ul>'
                     "<p>These do need one: other vowels (Moshe, Moyshe), s "
                     "and t (Shabbos, Shabbat), and h for ch at the end of a "
                     "word (Noah, Noach).</p>",
@@ -499,6 +499,13 @@ class SpellingGroupAdmin(admin.ModelAdmin):
             },
         ),
     )
+
+    class Media:
+        # The "Already joined" list's columns. A style attribute would do
+        # it in the markup, and the Content-Security-Policy refuses one.
+        css: ClassVar[dict[str, list[str]]] = {
+            "all": ["css/spelling-groups-admin.css"]
+        }
 
     @admin.display(ordering="spellings", description="Spellings")
     def group(self, obj):

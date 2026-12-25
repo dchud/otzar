@@ -2,6 +2,9 @@
 photo is sent as soon as it is chosen: a phone's camera has already asked
 whether to use it, and one that is wrong is discarded from the list.
 
+static/js/title-page-scan.js resizes the photo in the browser and sends
+it.
+
 Context:
   phone_mode  true on a phone signed in by the code
 {% endcomment %}
@@ -45,99 +48,3 @@ Context:
      role="alert"
      class="hidden text-danger text-sm"></p>
 </form>
-
-<script>
-(function () {
-  const input = document.getElementById("image-input");
-  const captureError = document.getElementById("capture-error");
-  const form = document.getElementById("title-page-form");
-  const MAX_DIM = 1500;
-
-  function showError(message) {
-    captureError.textContent = message;
-    captureError.classList.remove("hidden");
-  }
-
-  function clearError() {
-    captureError.textContent = "";
-    captureError.classList.add("hidden");
-  }
-
-  // A browser that cannot decode the file cannot resize it either, and
-  // the resize only saves bandwidth, so JPEG goes up as it is. Anything
-  // else is refused: the reading service is told image/jpeg for
-  // whatever it is handed, and the stored filename says .jpg to match.
-  function isJpeg(file) {
-    return file.type
-      ? file.type === "image/jpeg"
-      : /\.jpe?g$/i.test(file.name);
-  }
-
-  // imageOrientation: 'from-image' applies any EXIF rotation tag while
-  // decoding, so a landscape phone shot lands as actual landscape pixels
-  // instead of a sideways portrait blob.
-  input.addEventListener("change", async function () {
-    clearError();
-    const file = this.files[0];
-    if (!file) return;
-    let bitmap;
-    try {
-      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    } catch (err) {
-      console.error("Image decode failed:", err);
-      if (isJpeg(file)) {
-        showError(
-          "This browser could not read the image, so it is sent as " +
-          "taken, at full size."
-        );
-        form.requestSubmit();
-      } else {
-        showError(
-          "This browser could not read the image. Take the photo " +
-          "again, or choose a JPEG."
-        );
-        input.value = "";
-      }
-      return;
-    }
-    let w = bitmap.width;
-    let h = bitmap.height;
-    if (w > MAX_DIM || h > MAX_DIM) {
-      const scale = MAX_DIM / Math.max(w, h);
-      w = Math.round(w * scale);
-      h = Math.round(h * scale);
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close();
-    canvas.toBlob(function (blob) {
-      const resizedFile = new File([blob], file.name, { type: "image/jpeg" });
-      const dt = new DataTransfer();
-      dt.items.add(resizedFile);
-      input.files = dt.files;
-      form.requestSubmit();
-    }, "image/jpeg", 0.85);
-  });
-
-  // Clear the form once the photo is sent, so the next can be taken at
-  // once. A refused photo is cleared too, and the reason stays on screen.
-  form.addEventListener("htmx:afterRequest", function (e) {
-    const status = e.detail.xhr.status;
-    if (!e.detail.successful && status !== 422 && status !== 413) {
-      showError("The photo was not sent. Try again.");
-      return;
-    }
-    input.value = "";
-    if (status === 422) {
-      showError(e.detail.xhr.responseText);
-    } else if (status === 413) {
-      showError("This photograph is too large to send.");
-    } else {
-      clearError();
-    }
-  });
-})();
-</script>

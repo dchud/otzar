@@ -1,15 +1,22 @@
 import os
 import zoneinfo
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 from dotenv import load_dotenv
 
 from otzar import build_info
 
-load_dotenv()
-
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# The project's own .env, beside manage.py, and no other. Given no path,
+# python-dotenv searches upward from this file and loads the first .env
+# it meets, so a checkout inside another one -- a git worktree under
+# tmp/ -- would run on the outer checkout's settings and keys. Variables
+# already in the environment win over the file.
+load_dotenv(BASE_DIR / ".env")
 
 # Resolved here so it is read once per process, at startup. Shelling out
 # to git during a render would pay a subprocess on every page for a
@@ -22,13 +29,21 @@ _DEV_SECRET_KEY = "django-insecure-dev-only-change-me"
 # same way an absent one does.
 SECRET_KEY = os.environ.get("SECRET_KEY") or _DEV_SECRET_KEY
 
-DEBUG = os.environ.get("DEBUG", "true").lower() in ("true", "1", "yes")
+# False unless set: a .env that has lost the line, or the image run
+# without one, serves as production does rather than showing settings
+# and paths on its error pages. Local development sets DEBUG=true in
+# .env, as .env.example does. entrypoint.sh reads the value the same
+# way.
+DEBUG = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 
 # The fallback is published in this file, so a production process
 # running on it signs sessions and CSRF tokens with a key anyone can
 # read. Refuse to start rather than run that way.
 if not DEBUG and SECRET_KEY == _DEV_SECRET_KEY:
-    raise ImproperlyConfigured("SECRET_KEY must be set when DEBUG is false.")
+    raise ImproperlyConfigured(
+        "SECRET_KEY must be set when DEBUG is false. For local "
+        "development, copy .env.example to .env, which sets DEBUG=true."
+    )
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -63,8 +78,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # Near the top so the header reaches every response, including the
-    # static files WhiteNoise answers and the site password gate page.
+    # Near the top so these headers reach every response, including the
+    # static files WhiteNoise answers and the site password gate page,
+    # which takes its style nonce from the CSP middleware.
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
+    "otzar.middleware.PermissionsPolicyMiddleware",
     "otzar.middleware.RobotsTagMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Below WhiteNoise and above everything that writes a response body.
@@ -123,8 +141,10 @@ WSGI_APPLICATION = "otzar.wsgi.application"
 
 # Root for persistent data: the SQLite database, the file-based caches
 # and uploaded media all live under it. Point it at storage that
-# outlives the process; defaults to the project directory.
-DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR).resolve()
+# outlives the process; defaults to the project directory. A relative
+# path is taken from the project directory, as .env is, not from
+# wherever the command was started.
+DATA_DIR = (BASE_DIR / (os.environ.get("DATA_DIR") or BASE_DIR)).resolve()
 
 # Both caches are file caches, so that the worker processes share them.
 # A FileBasedCache keeps one file per entry. A write that finds
@@ -279,6 +299,78 @@ if AWS_S3_MEDIA_BUCKET:
             "querystring_expire": 6 * 60 * 60,
         },
     }
+
+
+def media_sources(bucket, region, endpoint_url):
+    """Where the media bucket's presigned image links point, as CSP
+    sources: the addresses botocore writes for *bucket*.
+
+    Through another S3-compatible service, the bucket is a path on the
+    endpoint. On AWS, a bucket whose name has a dot is a path on the
+    region's endpoint, since its name would break the certificate as a
+    hostname; any other is a hostname of its own on the global
+    endpoint. tests/test_content_security_policy.py checks these
+    against the links django-storages hands out, so a botocore that
+    writes them another way fails there rather than on the site.
+    """
+    if not bucket:
+        return []
+    if endpoint_url:
+        parts = urlsplit(endpoint_url)
+        return [f"{parts.scheme}://{parts.netloc}/{bucket}/"]
+    if "." in bucket:
+        host = (
+            "s3.amazonaws.com"
+            if region == "us-east-1"
+            else f"s3.{region}.amazonaws.com"
+        )
+        return [f"https://{host}/{bucket}/"]
+    return [f"https://{bucket}.s3.amazonaws.com"]
+
+
+# The Content-Security-Policy every page is sent with, by Django's
+# ContentSecurityPolicyMiddleware. It names what the pages load and
+# nothing more, so that markup which reaches a page unescaped can load
+# or run nothing from elsewhere.
+#
+# Scripts come from this site's static files; no page carries an inline
+# script or an on* attribute, which the policy would refuse.
+# 'unsafe-eval' is there for Alpine: its standard build compiles each
+# of its attributes (x-data, x-init, @click and the rest) with the
+# Function constructor, and the templates write those attributes as
+# JavaScript -- object literals, arrow functions, calls with arguments
+# -- which Alpine's CSP build cannot read. The cost: an Alpine
+# attribute in markup that slipped past escaping would run.
+# 'wasm-unsafe-eval' is there for the barcode reader, ZXing compiled to
+# WebAssembly. 'unsafe-eval' allows that as well; it is named so that
+# the reader keeps working if 'unsafe-eval' goes.
+#
+# Styles come from the stylesheets. An inline <style> element needs the
+# response's nonce, which the site password gate page and Django's
+# CSRF failure page take; NONCE adds it to the header only on a
+# response that used it. A style="" attribute is refused, nonce or not,
+# so the templates carry none. htmx would add a <style> of its own for
+# .htmx-indicator; base.html turns that off.
+#
+# Images come from this site, which in development serves the media
+# directory too, and from the media bucket's presigned links.
+# 'none' for <object> and <base>, form posts only to this site, and no
+# framing by any page, as X-Frame-Options: DENY says to older browsers.
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.UNSAFE_EVAL, CSP.WASM_UNSAFE_EVAL],
+    "style-src": [CSP.SELF, CSP.NONCE],
+    "img-src": [
+        CSP.SELF,
+        *media_sources(
+            AWS_S3_MEDIA_BUCKET, AWS_S3_REGION, AWS_S3_ENDPOINT_URL
+        ),
+    ],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
 
 # Database backups, in a second bucket that the app never serves from.
 # Litestream, started by entrypoint.sh, replicates the database to
@@ -487,11 +579,14 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # An hour: long enough to satisfy the check, short enough that a
-    # mistake in the TLS setup locks browsers out for an hour rather
-    # than a year. Raise it once the site has served https without
-    # incident.
-    SECURE_HSTS_SECONDS = 3600
+    # A year, the period expected of a site that serves only https. A
+    # browser that has seen the header uses only https for this host
+    # for that long: a certificate that stops working makes the site
+    # unreachable there until it is fixed, with no plain-http fallback.
+    # Caddy sends the header with this value on every response, its own
+    # error and maintenance pages included, in place of Django's: see
+    # deploy/Caddyfile.
+    SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
     # Caddy redirects http to https before a request reaches Django,
     # so SECURE_SSL_REDIRECT stays off and check --deploy's W008 is
     # expected. So are W005 and W021: HSTS covers this host only, not
