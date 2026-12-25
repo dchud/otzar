@@ -1,20 +1,23 @@
 """Take the daily database snapshot and test-restore the replica.
 
 Run once a day by the host's scheduler, and by the deploy before it
-replaces the image. It does two things and reports on both:
+replaces the image. It does three things and reports on each:
 
-1. Copies the database with SQLite's online backup API, gzips it and
+1. Checks that the disk holding the database has at least
+   ``DISK_FREE_MIN_MB`` free. A disk that fills stops every write the
+   site makes, and nothing else on the instance watches for it.
+2. Copies the database with SQLite's online backup API, gzips it and
    uploads it to the backup bucket with a manifest, as laid out in
    ``catalog.backups``.
-2. Checks that the replica works: it writes one row, waits for
+3. Checks that the replica works: it writes one row, waits for
    Litestream to upload a new object under ``LITESTREAM_REPLICA_PATH``,
    then restores the replica to a scratch file and checks that the copy
    holds that row and passes SQLite's integrity check. Skipped unless
    ``LITESTREAM_MODE`` is ``replicate``.
 
-Both run even when the first fails, so one failure does not hide the
-state of the other. When ``BACKUP_PING_URL`` is set, the command
-requests it after a run where both succeeded, and requests it with
+All three run even when one fails, so one failure does not hide the
+state of the others. When ``BACKUP_PING_URL`` is set, the command
+requests it after a run where all three succeeded, and requests it with
 ``/fail`` appended, carrying the errors, after any failure. The service
 behind the URL alerts when the success ping is late, which covers a
 scheduler that stopped running the command as well as a failed run.
@@ -62,6 +65,17 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         bucket = settings.AWS_S3_BACKUP_BUCKET
         errors = []
+
+        directory = backups.database_path().parent
+        free = backups.free_megabytes(directory)
+        floor = settings.DISK_FREE_MIN_MB
+        if free < floor:
+            errors.append(
+                f"disk: {free} MB free on the disk holding {directory}, "
+                f"under DISK_FREE_MIN_MB ({floor})"
+            )
+        else:
+            self.stdout.write(f"disk: {free} MB free")
 
         if not bucket:
             errors.append("AWS_S3_BACKUP_BUCKET is not set")
