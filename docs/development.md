@@ -90,10 +90,13 @@ The project has three Django apps plus the `otzar` project package.
 
 ### `catalog`
 
-The core app. Holds all bibliographic models (`Record`, `Author`, `Subject`,
-`Publisher`, `Series`, `Location`, `ExternalIdentifier`, `TitlePageImage`), the
-list of other spellings (`SpellingGroup`), full-text search (FTS5), browse
-views, and record detail/edit views.
+The core app. Holds all bibliographic models (`Record`, `Author`,
+`Contribution`, `Subject`, `Publisher`, `Series`, `SeriesVolume`, `Location`,
+`ExternalIdentifier`, `OtherSource`, `TitlePageImage`, `RecordCover`), the
+models of a claim on a run of volumes (`SeriesClaim`, `SeriesClaimRow`), the
+list of other spellings (`SpellingGroup`), the row `snapshot_db` writes to
+test replication (`ReplicationProbe`), full-text search (FTS5), browse views,
+and record detail/edit views.
 
 Key files:
 
@@ -144,7 +147,8 @@ Key files:
   catalogs' candidates for the same book give
 - `ingest/photographs.py` -- checks an uploaded photograph before it is stored
 - `ingest/phone.py` -- the session of a phone signed in with the QR code
-- `ingest/models.py` -- `ScanResult`, `APIUsageLog` and `PhoneLink` models
+- `ingest/models.py` -- `ScanResult`, `APIUsageLog`, `HandEntry` and
+  `PhoneLink` models
 - `ingest/urls.py` -- ingest workflow URL routing
 
 ### `otzar` (project package)
@@ -207,8 +211,8 @@ Data flows through the system in this sequence:
 
 ## Data model
 
-All models live in `catalog/models.py` except `ScanResult`, `APIUsageLog` and
-`PhoneLink`, which are in `ingest/models.py`.
+All models live in `catalog/models.py` except `ScanResult`, `APIUsageLog`,
+`HandEntry` and `PhoneLink`, which are in `ingest/models.py`.
 
 ### Record
 
@@ -217,8 +221,8 @@ configurable prefix), title (with optional romanized form), subtitle,
 publication date (both integer for sorting and display string), place of
 publication, language, source catalog (a code from `sources/catalogs.py`, such
 as NLI), and the original MARC data as JSON in `source_marc`. Linked to a
-creating user. Has M2M relationships to Author, Subject, Publisher, and
-Location.
+creating user. Has M2M relationships to Author (through `Contribution`),
+Subject, Publisher, Location and Series.
 
 ### OtherSource
 
@@ -231,6 +235,13 @@ a value that a person has since rewritten is not credited to the catalog.
 
 Name and optional romanized name. Stores a `viaf_id` for authority linking and
 `variant_names` (JSON list) for alternate forms.
+
+### Contribution
+
+One author's part in one record, and the join between them: `roles` lists
+MARC relator codes (`edt`), or the catalog's own word for a role that has no
+code. One per author and record, in the order they were added, which for an
+imported record is the catalog's.
 
 ### Subject
 
@@ -249,6 +260,14 @@ a volume number and a `held` flag (whether the volume is in the collection).
 `Series.kind` says whether a series is a set, which has a page of its own at
 `/browse/series/<id>/`, or a publisher's series, which opens as its records.
 
+### SeriesClaim and SeriesClaimRow
+
+One person's attempt to catalog a run of volumes of a series: the series, the
+volumes asked for (`volume_spec`) and a status, with a `SeriesClaimRow` for
+each volume holding what searching for it found and what the cataloger chose.
+They are kept apart from `Series` and `SeriesVolume`, which hold what the
+collection has. No view or admin page uses them.
+
 ### Location
 
 A simple label for physical shelf/location within the collection. M2M with
@@ -256,8 +275,12 @@ Record.
 
 ### ExternalIdentifier
 
-Links a Record to external identifiers: ISBN, LCCN, NLI control number, VIAF
-ID, or OCLC number. Compound unique constraint on (record, type, value).
+Links a Record to external identifiers: ISBN, LCCN, LC classification
+(`LCC`), Dewey decimal classification (`DDC`), VIAF ID, OCLC number, and a
+source's own control number, typed by the source's code. The sources whose
+numbers are kept are `OWN_NUMBERS` in `sources/catalogs.py`: every catalog but
+LC, whose number is the LCCN, and Open Library. Compound unique constraint on
+(record, type, value).
 
 ### TitlePageImage
 
@@ -266,6 +289,12 @@ it. Has a `staged` flag for images not yet associated with a confirmed record.
 Images are stored under `title-pages/` in the media storage: `DATA_DIR/media/`
 locally, or the media bucket when one is configured.
 
+### RecordCover
+
+A record's cover image, fetched from Open Library's Covers API, at most one
+per record. Stored under `covers/` in the media storage, with the address it
+came from in `source_url`, and deleted with its record.
+
 ### SpellingGroup
 
 Spellings of one word, one to a line, that a search joins. `is_on` says whether
@@ -273,16 +302,22 @@ the search uses the group. `kind` (spelling, translation or last name) and
 `note` are for whoever edits the list in the admin. A data migration adds the
 first groups.
 
+### ReplicationProbe
+
+One row, holding only the time it was written, that `snapshot_db` rewrites to
+test replication: Litestream uploads only when the database changes, so the
+command makes a change and waits for it to reach the replica.
+
 ### ScanResult (ingest app)
 
 A pending ingest workflow item. Tracks the scan type (ISBN or OCR), status
-(pending/confirmed/discarded), the ISBN or uploaded image, raw OCR output,
-candidate records from catalog search, the codes of the catalogs the last
-search could not reach (`unanswered`) and of those among them it did not ask
-(`not_asked`), which candidate was selected, and the final created Record.
-Linked to the scanning user. A user has at most one pending ISBN scan for an
-ISBN, in either of its forms: the lookup view leads a second send to the one
-waiting.
+(awaiting_ocr while a title page is unread, then pending/confirmed/discarded),
+the ISBN or uploaded image, raw OCR output, candidate records from catalog
+search, the codes of the catalogs the last search could not reach
+(`unanswered`) and of those among them it did not ask (`not_asked`), which
+candidate was selected, and the final created Record. Linked to the scanning
+user. A user has at most one pending ISBN scan for an ISBN, in either of its
+forms: the lookup view leads a second send to the one waiting.
 
 ### APIUsageLog (ingest app)
 
@@ -543,14 +578,15 @@ with image input.
 The prompt instructs the model to:
 
 - Read all Hebrew text on the page
-- Extract 8 fields: title, subtitle, publisher, place, date, title_romanized,
-  author, author_romanized
+- Extract 9 fields, `OCR_FIELDS`: title, subtitle, publisher, place, date,
+  title_romanized, author, author_romanized, edition
+- Give the date as printed: a Hebrew year copied letter by letter, not
+  converted, and a Gregorian year only where the page prints one
 - Transliterate using ALA-LC Hebrew romanization rules
-- Convert Hebrew gematria dates to Gregorian years
 - Return plain Hebrew (no nikkud/vowel points)
 - Use null for unreadable fields
 
-The request carries a JSON schema for the eight fields, so the reply is valid
+The request carries a JSON schema for the nine fields, so the reply is valid
 JSON with every key present and needs no repair before it is parsed. A reply
 with every field null is a reading of a page nothing could be taken from. A
 refusal and a reply cut short return no reading, with the tokens they used.
@@ -684,21 +720,48 @@ real pages.
 
 ### Fixtures and test data
 
-Tests use cached XML responses from external catalogs (stored in the experiment
-cache) to avoid hitting live APIs. The `conftest.py` at the project root is
-minimal; fixtures are defined closer to their tests.
+`tests/fixtures/` holds answers the services gave, saved as they came: SRU
+responses in `sru/` and `marc/`, Open Library's JSON in `openlibrary/`, and in
+`title_pages/` the photograph the browser tests upload. Each file under
+`marc/` is one record as a catalog sent it; `tests/marc_fixtures.py` says what
+each was kept for, and `tests/test_marc_fixtures.py` checks that it still
+shows that. `tests/candidates.py`, `tests/scans.py`, `tests/photographs.py`
+and `tests/phones.py` make candidates, scans, JPEG photographs and phone links
+for tests. Fixtures the browser tests share, such as `staff_user` and
+`sample_record`, are in `tests/e2e/conftest.py`.
+
+`tests/conftest.py` has four fixtures that every test uses, the browser tests
+included:
+
+- `isolated_response_cache` puts empty in-memory caches in place of the
+  default cache, a file cache under `DATA_DIR`, and the site password gate's,
+  so that nothing one test stores reaches another and the suite writes
+  nothing to the developer's cache.
+- `filesystem_media_storage` keeps media on the filesystem, even when `.env`
+  names a bucket.
+- `site_password_off` turns the site password gate off, whatever `.env` sets.
+- `open_library_has_nothing` has Open Library answer that it has no edition.
+  A test of what Open Library gives sets the answer on the mock it yields.
 
 ### Mocking external APIs
 
-Tests that exercise SRU or VIAF logic should mock HTTP calls rather than
-hitting live endpoints. Use the cached response fixtures or mock `httpx.get` /
-the relevant client methods.
+pytest runs with `--disable-socket --allow-unix-socket` (`addopts` in
+`pyproject.toml`), so a test that opens a network connection fails rather
+than reaching a service. Unix sockets stay open for the database. A test of
+the Anthropic API, an SRU catalog, VIAF or Open Library mocks the client or
+the `httpx` call it makes, and one that needs an answer as a service gave it
+reads it from `tests/fixtures/`.
 
-### Integration tests
+`tests/e2e/conftest.py` allows the loopback addresses, where the live server
+the browser tests run against listens, and patches out the cover lookup that
+adding a record makes. The block covers only the Python side: the browser is
+a process of its own, and `tests/e2e/test_asset_delivery.py` checks that a
+page asks nothing of another site.
 
-Tests that require a live API key (e.g., OCR tests calling the Anthropic API) or
-network access should be marked and run separately to keep the default test
-suite fast and offline.
+### No live services
+
+No test reaches a live service or needs an API key, so there is no marker for
+one and nothing to run separately.
 
 ### Test data loading
 
@@ -725,13 +788,21 @@ Format code:
 just fmt
 ```
 
-Full CI check (tests + lint + format check):
+Run everything CI runs before pushing:
 
 ```bash
-just check
+just check          # ./scripts/check.sh
+just check-quick    # the same, without the browser tests
 ```
 
-All linting and formatting uses [Ruff](https://docs.astral.sh/ruff/).
+`scripts/check.sh` runs, in order: `ruff format --check`, `ruff check`, the
+process-label check (`scripts/lint_process_labels.py`), zizmor on the
+workflows, shellcheck on the shell scripts, `mkdocs build --strict`, the
+stylesheet build, the unit tests and the browser tests. It stops at the first
+step that fails. shellcheck is not a Python dependency: install it
+(`brew install shellcheck`), or the step fails.
+
+Python is linted and formatted with [Ruff](https://docs.astral.sh/ruff/).
 
 ### Pre-commit hook
 
@@ -742,15 +813,16 @@ Opt in by running:
 ```
 
 This symlinks `scripts/pre-commit` into `.git/hooks/`. The hook runs
-`ruff format --check` and `ruff check` before each commit and blocks on
-failure, printing the commands to fix issues.
+`ruff format --check`, `ruff check` and the process-label check before each
+commit, and blocks the commit on failure, printing how to fix it.
 
 ## Continuous integration
 
-GitHub Actions runs three jobs on every pull request against `main` and on
-every push to `main`: `lint` (ruff check, ruff format check, and the
-process-label check), `test` (unit tests), and `test-e2e` (Playwright browser
-tests). All three are required status checks on `main`.
+GitHub Actions runs three jobs in `.github/workflows/ci.yml` on every pull
+request against `main` and on every push to `main`: `lint` (ruff check, ruff
+format check, the process-label check, zizmor on the workflows, and
+shellcheck on the shell scripts), `test` (unit tests), and `test-e2e`
+(Playwright browser tests). All three are required status checks on `main`.
 
 `test` and `test-e2e` compare the changed paths against the base commit and do
 no work when every changed path is either under `.beads/` or a Markdown file.
@@ -769,17 +841,63 @@ the job rather than in a `paths-ignore` filter on the job or the workflow.
 and cache the downloaded Tailwind CLI between runs. `lint` does not:
 nothing it runs renders a page.
 
+A fourth job, `publish-image`, runs only on a push to `main`, once the three
+have passed, and builds and pushes the image the instance runs; see
+[Publishing an image](deployment.md#publishing-an-image).
+
+A second workflow, `.github/workflows/docs.yml`, builds this documentation
+with `mkdocs build --strict` on the same events, and on a push to `main`
+publishes it to GitHub Pages.
+
+## Checking a change to the deployment
+
+CI runs shellcheck on the shell scripts but runs none of them. The order of a
+start (check that the replica is the right one, restore a missing database,
+migrate, reindex, serve) is in `entrypoint.sh`, with Litestream's
+configuration from `litestream-config.sh`. The order of a deploy (snapshot,
+then the new image) and of a rebuild (stop the app, move the database aside,
+restore, start) is in `deploy/`. The Python they call is tested, in
+`tests/test_check_replica.py` and `tests/test_snapshot_db.py`. The scripts
+are not, so a change that breaks a deploy or a rebuild passes CI.
+
+A change to `entrypoint.sh`, `litestream-config.sh` or anything under
+`deploy/` is checked by hand with the rehearsal,
+`scripts/rehearsal/rehearse.sh`. It runs the deployment on this machine: the
+image built from a commit, that commit's `deploy/` files and host scripts,
+Caddy at `https://otzar.localhost`, and moto in place of both S3 buckets. It
+needs Docker; under Colima the host scripts run as root in Colima's VM. It
+builds from a commit, never from the working tree, so commit the change
+first. Then:
+
+```bash
+just rehearse up                  # build HEAD's image and deploy it
+just rehearse deploy <commit>     # deploy another commit, snapshot first
+just rehearse rebuild --latest    # move the database aside and restore it
+just rehearse app task snapshot   # the daily snapshot and its test restore
+just rehearse down                # remove the containers and moto's buckets
+just rehearse clean               # down, then delete tmp/rehearsal/
+```
+
+`just rehearse` alone lists every action. There is no EC2 instance, so no
+security group, role or DNS, and the scheduled jobs' timers are not installed;
+`just rehearse app task <job>` runs a job as its timer would. Caddy's local
+authority signs `https://otzar.localhost`, so a browser warns until its root
+certificate, under `tmp/rehearsal/home/caddy/`, is trusted or the warning is
+accepted.
+
 ## Justfile commands
 
 | Command | Description |
 |---|---|
 | `just dev` | Build the stylesheet, then start the development server (`manage.py runserver`) |
-| `just lan` | The same over HTTPS on the local network, to scan with a phone. It restarts when a Python file changes, except under `tmp/` |
+| `just lan` | The same over HTTPS on the local network, to scan with a phone. It restarts when a Python file changes, except under `tmp/`. Needs `mkcert`, which makes the certificate for the computer's address on each run |
 | `just test [args]` | Run tests via pytest (args passed through) |
+| `just test-e2e [args]` | Run the browser tests in `tests/e2e/` (args passed through) |
 | `just lint` | Lint check with ruff |
 | `just lint-fix` | Lint with auto-fix |
 | `just fmt` | Format code with ruff |
-| `just check` | Full CI check: tests, lint, format check |
+| `just check` | Run `scripts/check.sh`: everything CI's `lint`, `test` and `test-e2e` run, and the docs build |
+| `just check-quick` | The same, without the browser tests |
 | `just migrate` | Run database migrations |
 | `just makemigrations [args]` | Create new migrations |
 | `just shell` | Open Django shell |
@@ -787,3 +905,10 @@ nothing it runs renders a page.
 | `just tailwind` | Build Tailwind CSS (forced; `dev`, `lan`, `test`, `test-e2e` depend on it) |
 | `just load-test-data` | Load test/demo data |
 | `just cleanup-staging [--days N]` | Report what the staging sweep would delete (default: `STAGING_RETENTION_DAYS`) |
+| `just cleanup-staging-apply [--days N]` | Delete what `cleanup-staging` reports. It cannot be undone |
+| `just docs` | Serve this documentation locally, reloading on a change (`mkdocs serve`) |
+| `just docs-build` | Build the documentation with `mkdocs build --strict`, which fails on a broken internal link |
+| `just rehearse <action>` | Rehearse the deployment on this machine; see [Checking a change to the deployment](#checking-a-change-to-the-deployment) |
+
+The recipes that reach the deployed instance are described in
+[Deployment](deployment.md).

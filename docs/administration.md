@@ -84,10 +84,12 @@ endpoint and credentials of the media bucket above.
 
 ### Open Library
 
-An ISBN that no catalog has is looked up in Open Library.
+An ISBN that no catalog has is looked up in Open Library, and a record's cover
+comes from Open Library's Covers API.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
+| `COVER_API_URL` | No | `https://covers.openlibrary.org/b` | Address of the Covers API. A cover is looked up there when a record is added from a search's candidate, and by [`fetch_covers`](#fetch_covers). |
 | `OPEN_LIBRARY_CONTACT` | No | (empty) | A contact, usually an email address, that requests to Open Library give in their User-Agent: `otzar (<contact>)`. Open Library asks an application to name itself and give a contact. Empty, the User-Agent is `otzar` alone. |
 
 ### Site settings
@@ -135,21 +137,25 @@ password and their own login.
 ### Password resets and lockouts
 
 A logged-in user changes their own password at `/accounts/password_change/`,
-linked from their username in the header. The app sends no email, so there is
-no self-service reset of a forgotten password. An administrator sets a new
-password in the admin: open Users, choose the user, and use the password form
-linked from the Password field.
+under **Change password** in the account menu. The app sends no email, so
+there is no self-service reset of a forgotten password. An administrator sets
+a new password in the admin: open Users, choose the user, and use the password
+form linked from the Password field.
 
 Five failed logins for one username from one address lock that username out
 from that address for an hour, on both the site login and the admin login.
 Other usernames, and the same username from another address, are not affected.
-A successful login clears the count. To clear a lockout before the hour is up:
+A successful login clears the count. To clear a lockout on the deployed site
+before the hour is up:
 
 ```bash
-uv run python manage.py axes_reset_username <username>
+just manage axes_reset_username <username>
 # or every lockout at once:
-uv run python manage.py axes_reset
+just manage axes_reset
 ```
+
+On a local checkout, run each `just manage` command on this page as
+`uv run python manage.py`, with the same arguments.
 
 The lockout period is `AXES_COOLOFF_TIME` in `otzar/settings.py`; the lockout
 page, `templates/registration/lockout.html`, states it too.
@@ -164,7 +170,7 @@ own, in `DATA_DIR/gate/`, not in the database or with the catalog responses. To
 clear them before the hour is up:
 
 ```bash
-uv run python manage.py shell -c \
+just manage shell -c \
   "from django.core.cache import caches; caches['gate'].clear()"
 ```
 
@@ -192,6 +198,16 @@ after logout. Logged-in users pass the gate without it.
 Three paths are exempt: `/health/` for the uptime check, `/robots.txt`, and
 `/ingest/phone-auth/`, the URL in the QR code a phone scans. Every other ingest
 page requires a login.
+
+**Rotating the password.** Change `SITE_PASSWORD` and restart. Sessions that
+passed the old password keep their access until the session expires
+(`SESSION_COOKIE_AGE`, two weeks). `manage.py clearsessions` removes only
+expired sessions. To end every session at once, which also logs every user out:
+
+```bash
+just manage shell -c \
+  "from django.contrib.sessions.models import Session; Session.objects.all().delete()"
+```
 
 ### The list of other spellings
 
@@ -259,16 +275,6 @@ with a username and password removes these limits. To end a phone's session
 sooner, log out on the phone, or change the account's password, which also logs
 out the account's other sessions.
 
-**Rotating the password.** Change `SITE_PASSWORD` and restart. Sessions that
-passed the old password keep their access until the session expires
-(`SESSION_COOKIE_AGE`, two weeks). `manage.py clearsessions` removes only
-expired sessions. To end every session at once, which also logs every user out:
-
-```bash
-uv run python manage.py shell -c \
-  "from django.contrib.sessions.models import Session; Session.objects.all().delete()"
-```
-
 ### Applying code updates
 
 The deployed site is updated with `just deploy`, which puts a commit's image on
@@ -302,23 +308,32 @@ uv run python manage.py load_test_data
 just load-test-data
 ```
 
-This creates sample authors, publishers, subjects, series, locations, and
-catalog records. It uses `get_or_create` and is safe to run multiple times.
+This creates sample authors, publishers, subjects, series, shelves, and
+catalog records. It uses `get_or_create`, so running it again adds nothing
+that is already there. With `--clear` it first deletes the whole catalog; see
+[`load_test_data`](#load_test_data).
 
 
 ## Management commands
 
+Each command below runs as `uv run python manage.py <command>` in a local
+checkout, and as `just manage <command>` on the deployed site.
+
 ### `load_test_data`
 
-Loads representative test data (authors, records, series, locations) for
-development and demos.
+Loads representative test data (authors, records, series, shelves) for
+development and demos, then rebuilds the search index.
 
 ```bash
-uv run python manage.py load_test_data
+uv run python manage.py load_test_data [--clear]
 ```
 
-No arguments. Uses `get_or_create`, so running it again does not duplicate
-data.
+| Option | Default | Description |
+|---|---|---|
+| `--clear` | off | Delete the whole catalog before loading: every record and everything attached to it, its title page photographs and cover included, and every author, publisher, subject, series and shelf. Accounts, scans and the list of other spellings are kept. This cannot be undone. |
+
+Without `--clear` it uses `get_or_create`, so running it again does not
+duplicate data.
 
 ### `reindex`
 
@@ -407,6 +422,104 @@ path, or to `--output`. It refuses to write over an existing file.
 ```bash
 uv run python manage.py fetch_snapshot YYYY-MM-DD|YYYY-MM [--output PATH]
 ```
+
+### `backup_status`
+
+Prints the free space on the disk that holds the database, whether
+`BACKUP_PING_URL` and `STAGING_SWEEP_PING_URL` are set (not the URLs
+themselves), the newest object under the replica path with its age, and the
+snapshot that `snapshots/latest.json` names, with its age and record count.
+With `LITESTREAM_MODE` other than `replicate`, it says so in place of the
+replica's age. `just backup-status` runs it on the deployed site.
+
+```bash
+uv run python manage.py backup_status
+```
+
+No arguments. It writes nothing, and exits non-zero only when
+`AWS_S3_BACKUP_BUCKET` is unset or the bucket cannot be read. Litestream
+uploads only when the database changes, so an old replica object on a day
+with no cataloging is not a fault; `snapshot_db` is the test of replication.
+
+### `enrich_authors`
+
+Looks authors up in VIAF and records what it holds for each: the VIAF ID, when
+the author has none, and the forms of the name that the author lacks. A
+romanization of a name in another script goes in `name_romanized` when that is
+empty, and the rest in `variant_names`. The records under an author who gains a
+form are reindexed. Without `--author`, it looks up every author with no VIAF
+ID, newest first.
+
+```bash
+uv run python manage.py enrich_authors [--dry-run] [--limit N]
+    [--author ID]...
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--dry-run` | off | Print what VIAF returns and save nothing. VIAF is still asked. |
+| `--limit` | no limit | Look up at most this many authors. |
+| `--author` | every author with no VIAF ID | Look up the author with this id, whether it has a VIAF ID or not. Repeat it for several. An id that is no author's stops the command before any lookup. |
+
+Without `--dry-run` it writes. Requests to VIAF are `SRU_REQUEST_DELAY`
+apart, 3 seconds unless that is set, and the command prints how long the
+waiting can add up to before it starts. An answer already in the response
+cache is not asked for again.
+
+### `fetch_covers`
+
+Looks for a cover in the Open Library Covers API (`COVER_API_URL`) for each
+record that has none and has at least one identifier, by its ISBN, then its
+OCLC number, then its LCCN, waiting half a second before each record. A cover
+found is stored as the record's `RecordCover`, under `covers/` in the media
+storage. Adding a record from a search's candidate looks its cover up too;
+this command is for the records left without one, such as those entered by
+hand.
+
+```bash
+uv run python manage.py fetch_covers [--dry-run]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--dry-run` | off | List the records it would look up, with their identifiers, and send no requests. |
+
+Without `--dry-run` it writes each cover it finds.
+
+### `clean_marc_punctuation`
+
+Removes the punctuation MARC leaves at the end of a field (` :`, ` ;`, ` /`,
+` =`, `,`, and a full stop that does not end an initial or an abbreviation)
+from each record's title, romanized title, subtitle, place and date, from
+the names and romanized names of authors and publishers, and from subject
+headings. It prints each change.
+
+```bash
+uv run python manage.py clean_marc_punctuation [--dry-run]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--dry-run` | off | Print what would change and save nothing. |
+
+Without `--dry-run` it saves every change. It does not update the search
+index; run `reindex` after it.
+
+### `clean_control_characters`
+
+Removes C1 control characters (U+0080 to U+009F) from the text fields of
+records, authors, publishers and subjects. The ones found in catalog data
+are U+0098 and U+009C, MARC's marks around a leading article that a sort
+skips, which no browser displays. The MARC parser drops them; this command
+repairs text stored with them. It prints each change.
+
+```bash
+uv run python manage.py clean_control_characters [--apply]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--apply` | off | Save the changes, and reindex every record they reach, through its own text or its authors', publishers' or subjects'. Without it the command writes nothing. |
 
 
 ## Backup and restore
@@ -707,4 +820,5 @@ to take effect. Clearing it disables the gate entirely; with `DEBUG` false,
 `manage.py check --deploy` then reports `otzar.W001`.
 
 A visitor who already entered the old password keeps access after a change;
-see "Rotating the password" above to end those sessions.
+see "Rotating the password" under [Setting or clearing the site-wide
+password](#setting-or-clearing-the-site-wide-password) to end those sessions.

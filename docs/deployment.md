@@ -60,8 +60,8 @@ console to `<region>`. IAM has no region.
 - Anthropic console: a workspace named `otzar`, an API key in it for the
   instance, and a monthly spend limit on the workspace. `OCR_DAILY_CALL_CAP`
   bounds a retry loop inside the app; the spend limit bounds a leaked key.
-- AWS Budgets: the account's budget alert covers both apps. Check that one
-  exists, and that its amount leaves room for this instance.
+- AWS Budgets: the account's budget alert covers everything in the account.
+  Check that one exists, and that its amount leaves room for this instance.
 - The DNS host for `<site>`'s domain: access to add a record.
 - The image is public on GHCR; see [Publishing an image](#publishing-an-image).
 
@@ -223,7 +223,7 @@ version of anything can be removed except by the lifecycle rules.
     ```
 
 3. Choose **Next**. Policy name: `otzar-s3`. Description:
-   `The otzar instance's access to its media and backup buckets`. Add the
+   `Access for the otzar instance to its media and backup buckets`. Add the
    tag. Choose **Create policy**.
 4. IAM console, **Roles** › **Create role**.
 5. Trusted entity type: **AWS service**. Service or use case: **EC2**. Use
@@ -272,7 +272,24 @@ With **Standard** credits, sustained load slows the instance to its baseline
 once its CPU credits run out, rather than buying more; the bill stays fixed.
 
 Check: **Instances** shows `otzar` as **Running**, and its **Status check**
-column shows every check passed.
+column shows every check passed. Select it: its **Storage** tab lists the
+root volume with **Encrypted** `Yes`.
+
+`No` there means the instance was launched with encryption by default off.
+A volume cannot be encrypted in place, so replace it with an encrypted copy:
+
+1. Turn encryption by default on, as above.
+2. On the **Storage** tab, open the volume and choose **Actions** › **Create
+   snapshot**. Wait until **Snapshots** shows it **Completed**.
+3. Select `otzar`, then **Actions** › **Monitor and troubleshoot** ›
+   **Replace root volume**, restoring from that snapshot, with **Delete
+   replaced root volume** unchecked. The instance restarts on the new volume,
+   which is encrypted because encryption by default is now on.
+4. Check the **Storage** tab again. Then delete the old volume, which
+   **Volumes** lists as **Available**, and the snapshot.
+
+AWS describes the task in
+[Replace a root volume](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/replace-root.html).
 
 ### Elastic IP and DNS
 
@@ -324,8 +341,9 @@ just setup-host
 on GitHub to `/opt/otzar` on the instance and runs `deploy/setup.sh` there as
 root. That installs every pending update, Docker Engine and its Compose
 plugin from Docker's apt repository, and Caddy from Caddy's, at the version
-the rehearsal runs, held there. It points Caddy at `/opt/otzar/Caddyfile`
-with only `/opt/otzar/caddy.env` for an environment, and leaves Caddy
+the [rehearsal](development.md#checking-a-change-to-the-deployment) runs,
+held there. It points Caddy at `/opt/otzar/Caddyfile` with only
+`/opt/otzar/caddy.env` for an environment, and leaves Caddy
 stopped until the first deploy. It adds a 1 GiB swap file, has
 unattended-upgrades install Docker's updates as well as Ubuntu's and restart
 the instance at 08:30 UTC when one needs it, and creates `/opt/otzar/data`
@@ -340,11 +358,11 @@ ssh otzar 'swapon --show && sudo docker run --rm amazon/aws-cli s3 ls s3://<medi
 ```
 
 With `<media>` and `<region>` filled in, it lists `/swapfile` and ends with
-`a container can use the role`; the empty bucket lists nothing before that. "Unable to locate credentials" means the
-instance has no instance profile, or a hop limit of 1 (see
-[EC2 instance](#ec2-instance)): select the instance, then **Actions** ›
-**Instance settings** › **Modify instance metadata options**. "AccessDenied"
-means the policy names a different bucket.
+`a container can use the role`; the empty bucket lists nothing before that.
+"Unable to locate credentials" means the instance has no instance profile, or
+a hop limit of 1 (see [EC2 instance](#ec2-instance)): select the instance,
+then **Actions** › **Instance settings** › **Modify instance metadata
+options**. "AccessDenied" means the policy names a different bucket.
 
 Then check that the catalogs answer from AWS. Some catalogs throttle or block
 cloud address ranges, which no code can fix, so this comes before going on:
@@ -356,8 +374,8 @@ ssh otzar 'for url in https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST ht
 Each line starts with an HTTP status; `000` means no answer within 15 seconds.
 Run the same loop on the owner's machine, without `ssh otzar`, and compare:
 the bare URLs draw a `403` or `404` from some services either way. A line that
-differs, or a `000` that persists, is a catalog treating AWS differently; stop
-there, since the plan changes.
+differs, or a `000` that persists, is a service treating AWS differently; stop
+there, since the app cannot reach that service from this instance.
 
 ### Configuring
 
@@ -375,7 +393,8 @@ values, showing them as they are typed:
 - `TIME_ZONE`, where the site's day begins and ends, which the daily OCR
   cap counts by. Left empty, it is `UTC`.
 
-Then it asks for four values it does not show:
+Then it asks for four values it does not show, each twice, and again if
+the two answers differ:
 
 - `SITE_PASSWORD`, which visitors enter before they reach the login page.
   Left empty, a password is generated and printed once.
@@ -424,9 +443,10 @@ Then create the first account and check the rest:
 
 1. `just manage createsuperuser`, answering its prompts.
 2. Open the site, enter the site password, sign in, and add one record. Scan
-   a title page from a phone, and check that its photograph shows in the
-   review queue: the image comes from the media bucket through a presigned
-   link.
+   a title page from a phone, and check that its photograph shows on the
+   computer's title page screen, under **Photos to review**: the image comes
+   from the media bucket through a presigned link. It reaches the review
+   queue once it has been read.
 3. `just backup-status` shows a replica object written in the last few
    minutes.
 4. `ssh otzar systemctl list-timers 'otzar-*'` lists three timers.
@@ -530,7 +550,7 @@ published image stays in GHCR.
 |---|---|
 | `just manage <command> [args]` | Runs a management command in the app: `createsuperuser`, `reindex`, `clearsessions`, `axes_reset_username` |
 | `just env-set KEY=value` | Changes a setting in the instance's `.env` and recreates the app with it |
-| `just env-set KEY` | The same, asking for the value, which keeps a secret out of shell history |
+| `just env-set KEY` | The same, asking for the value without showing it, twice, which keeps a secret out of shell history |
 | `just deploy-logs` | Follows the app's logs from the last 200 lines; arguments such as `--since 1h` pass to `docker compose logs` |
 | `just backup-status` | Prints the free disk space, whether each check URL is set, and the age of the newest replica object and of the latest snapshot |
 | `just maintenance on` / `off` | Shows or clears the maintenance page |

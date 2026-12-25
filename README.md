@@ -67,8 +67,10 @@ Title-page OCR needs an `ANTHROPIC_API_KEY`. Everything else works
 without one.
 
 To use a phone as the camera, `just lan` serves over HTTPS on the local
-network, which browsers require before granting camera access. It
-generates a certificate with `mkcert` on first run.
+network, which browsers require before granting camera access. It makes a
+certificate for the computer's address with `mkcert` on each run, since
+the address can change from one network to the next. Install `mkcert`
+first.
 
 ```bash
 just check          # format, lint, unit and browser tests
