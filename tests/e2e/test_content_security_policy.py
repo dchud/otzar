@@ -9,17 +9,36 @@ search, a preview, a lookup, a photograph, the camera -- and fail on
 any violation. The ``context`` fixture in conftest.py does the failing
 for a test's own page; the camera has a browser of its own and is
 checked here.
+
+The admin is visited model by model, from the admin's registry, with
+each model's actions run as far as the page that asks to confirm.
 """
 
 import re
 from unittest.mock import patch
 
 import pytest
-from django.contrib.auth.models import User
+from axes.models import AccessAttempt, AccessFailureLog, AccessLog
+from django.apps import apps
+from django.conf import settings as django_settings
+from django.contrib import admin
+from django.contrib.admin import AdminSite as DjangoAdminSite
+from django.contrib.auth.models import Group, User
+from django.test import Client, RequestFactory
+from django.urls import URLPattern, reverse
 from playwright.sync_api import expect
 
-from catalog.search import ensure_fts_table
-from ingest.models import ScanResult
+from catalog.models import (
+    Author,
+    Location,
+    Publisher,
+    Record,
+    Series,
+    SpellingGroup,
+    Subject,
+)
+from catalog.search import ensure_fts_table, index_record
+from ingest.models import APIUsageLog, ScanResult
 from sources.cascade import CascadeResult
 from tests.candidates import answers
 from tests.e2e.conftest import (
@@ -270,6 +289,11 @@ class TestAdminAndSignInPages:
         expect(
             page.get_by_role("button", name=re.compile("^Choose all"))
         ).to_have_count(3)
+        # A person's box looks names up as it is typed in, through the
+        # admin's autocomplete.
+        page.get_by_role("combobox", name="Brown, John Seely").click()
+        expect(page.get_by_role("option", name="Duguid, Paul")).to_be_visible()
+        page.keyboard.press("Escape")
 
         page.goto(f"{live_server.url}/admin/catalog/spellinggroup/add/")
         expect(page.get_by_text("Already joined")).to_be_visible()
@@ -296,3 +320,263 @@ class TestAdminAndSignInPages:
         open_account_menu(page)
         page.get_by_role("link", name="Change password").click()
         expect(page.get_by_label("Old password")).to_be_visible()
+
+
+# --- The admin, page by page ---
+#
+# Every model registered in the admin, read from the registry when the
+# tests are collected, so that one registered later is visited too.
+ADMIN_MODELS = sorted(
+    f"{model._meta.app_label}.{model._meta.model_name}"
+    for model in admin.site._registry
+)
+
+_ACCESS = {
+    "user_agent": "Mozilla/5.0",
+    "ip_address": "192.0.2.10",
+    "username": "someone",
+    "http_accept": "text/html",
+    "path_info": "/accounts/login/",
+}
+
+
+def _indexed_record(user):
+    record = Record.objects.create(
+        title="Sefer ha-Ikkarim",
+        language="heb",
+        source_catalog="NLI",
+        created_by=user,
+    )
+    index_record(record)
+    return record
+
+
+def _make(label, user):
+    """Saved objects of the model *label*, for its admin pages to show:
+    two shelves, so that merging them has a question to ask, and one of
+    anything else."""
+    makers = {
+        "auth.group": lambda: [Group.objects.create(name="Catalogers")],
+        "auth.user": lambda: [
+            User.objects.create_user("reader", password="reader-pass-5512")
+        ],
+        "axes.accessattempt": lambda: [
+            AccessAttempt.objects.create(
+                **_ACCESS, get_data="", post_data="", failures_since_start=1
+            )
+        ],
+        "axes.accesslog": lambda: [AccessLog.objects.create(**_ACCESS)],
+        "axes.accessfailurelog": lambda: [
+            AccessFailureLog.objects.create(**_ACCESS, locked_out=True)
+        ],
+        "catalog.record": lambda: [_indexed_record(user)],
+        "catalog.author": lambda: [Author.objects.create(name="Albo, Joseph")],
+        "catalog.subject": lambda: [
+            Subject.objects.create(heading="Jewish philosophy", source="LC")
+        ],
+        "catalog.publisher": lambda: [
+            Publisher.objects.create(name="Mosad ha-Rav Kook")
+        ],
+        "catalog.series": lambda: [Series.objects.create(title="Shas")],
+        "catalog.location": lambda: [
+            Location.objects.create(label="Floor 1"),
+            Location.objects.create(label="Floor 2"),
+        ],
+        "catalog.spellinggroup": lambda: [
+            SpellingGroup.objects.create(spellings="Moshe\nMoyshe")
+        ],
+        "ingest.scanresult": lambda: [
+            ScanResult.objects.create(
+                scan_type="isbn", isbn="9780875847627", scanned_by=user
+            )
+        ],
+        "ingest.apiusagelog": lambda: [
+            APIUsageLog.objects.create(api="anthropic", user=user)
+        ],
+    }
+    assert label in makers, (
+        f"{label} is in the admin: add a way to make one to _make"
+    )
+    return makers[label]()
+
+
+@pytest.fixture
+def superuser(db):
+    return User.objects.create_superuser(
+        username="admin", password="admin-pass-5512", email="a@b.example"
+    )
+
+
+def _sign_in(page, live_server, user):
+    """Sign *user* in by the session cookie; the admin's own login form
+    is visited in TestAdminAndSignInPages."""
+    client = Client()
+    client.force_login(user)
+    cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
+    page.context.add_cookies(
+        [
+            {
+                "name": django_settings.SESSION_COOKIE_NAME,
+                "value": cookie.value,
+                "url": live_server.url,
+            }
+        ]
+    )
+
+
+def _as(user):
+    """A request from *user*, to ask a ModelAdmin what it allows."""
+    request = RequestFactory().get("/admin/")
+    request.user = user
+    return request
+
+
+def _visit(page, url):
+    response = page.goto(url)
+    assert response.ok, f"{url} answered {response.status}"
+    return response
+
+
+def _own_urls(model_admin):
+    """The URLs a ModelAdmin adds to the ones every ModelAdmin has, by
+    overriding get_urls: Django's user admin adds the password page."""
+    plain = {
+        str(url.pattern)
+        for url in admin.ModelAdmin(
+            model_admin.model, model_admin.admin_site
+        ).get_urls()
+    }
+    return [
+        str(url.pattern)
+        for url in model_admin.get_urls()
+        if str(url.pattern) not in plain
+    ]
+
+
+def _site_urls():
+    """The URLs the site adds to Django's admin site, other than the
+    list of each app, which test_the_admins_own_pages visits."""
+    plain = {str(url.pattern) for url in DjangoAdminSite().get_urls()}
+    return [
+        url
+        for url in admin.site.get_urls()
+        if isinstance(url, URLPattern)
+        and str(url.pattern) not in plain
+        and url.name != "app_list"
+    ]
+
+
+def _a_word(obj):
+    """A word from the object's name, to search the list for."""
+    words = re.findall(r"[^\W\d_]{3,}", str(obj))
+    return words[0] if words else "a"
+
+
+def _apply_a_filter(page):
+    """Choose the first value of the first filter that offers one."""
+    filters = page.get_by_role("search", name="Filter")
+    for group in filters.get_by_role("group").all():
+        choices = group.get_by_role("link")
+        if choices.count() > 1:
+            with page.expect_navigation() as answer:
+                choices.nth(1).click()
+            assert answer.value.ok
+            return
+    pytest.fail("no filter offers a value to choose")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("label", ADMIN_MODELS)
+def test_a_model_in_the_admin(label, page, live_server, superuser):
+    """Its list, searched and filtered where it can be; its add page;
+    one object's change, history and delete pages; any page of its own;
+    and each of its actions on the listed rows, up to the page that asks
+    to confirm. An action that asks nothing runs, on objects made for
+    the test."""
+    ensure_fts_table()
+    model = apps.get_model(label)
+    model_admin = admin.site._registry[model]
+    request = _as(superuser)
+    obj = _make(label, superuser)[0]
+    _sign_in(page, live_server, superuser)
+    meta = model._meta
+    name = f"admin:{meta.app_label}_{meta.model_name}"
+    changelist = live_server.url + reverse(f"{name}_changelist")
+
+    _visit(page, changelist)
+    if model_admin.get_search_fields(request):
+        search = page.get_by_role("textbox", name="Search")
+        search.fill(_a_word(obj))
+        with page.expect_navigation() as answer:
+            search.press("Enter")
+        assert answer.value.ok
+    if model_admin.get_list_filter(request):
+        _apply_a_filter(page)
+
+    if model_admin.has_add_permission(request):
+        _visit(page, live_server.url + reverse(f"{name}_add"))
+    _visit(page, live_server.url + reverse(f"{name}_change", args=[obj.pk]))
+    _visit(page, live_server.url + reverse(f"{name}_history", args=[obj.pk]))
+    if model_admin.has_delete_permission(request, obj):
+        _visit(
+            page, live_server.url + reverse(f"{name}_delete", args=[obj.pk])
+        )
+        expect(
+            page.get_by_text("Are you sure you want to delete")
+        ).to_be_visible()
+    for pattern in _own_urls(model_admin):
+        path, arguments = re.subn(r"<[^>]+>", str(obj.pk), pattern)
+        assert arguments <= 1, f"{label}: say what {pattern} takes"
+        _visit(page, changelist + path)
+
+    _visit(page, changelist)
+    actions = page.get_by_role("combobox", name="Action:")
+    names = (
+        actions.evaluate("s => [...s.options].map(o => o.value)")
+        if actions.count()
+        else []
+    )
+    for action in filter(None, names):
+        if not model._default_manager.exists():
+            _make(label, superuser)
+        _visit(page, changelist)
+        page.get_by_role(
+            "checkbox", name="Select all objects on this page for an action"
+        ).check()
+        page.get_by_role("combobox", name="Action:").select_option(action)
+        with page.expect_navigation() as answer:
+            page.get_by_role("button", name="Run").click()
+        assert answer.value.ok, f"{label}: {action} answered {answer.value}"
+    page.evaluate("0")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_admins_own_pages(page, live_server, superuser):
+    """The index, each app's list, the password change, any page the
+    site adds, View site and Log out."""
+    _sign_in(page, live_server, superuser)
+    _visit(page, live_server.url + reverse("admin:index"))
+    for app_label in sorted({m._meta.app_label for m in admin.site._registry}):
+        _visit(
+            page, live_server.url + reverse("admin:app_list", args=[app_label])
+        )
+    for url in _site_urls():
+        assert not url.pattern.converters, f"say what {url.pattern} takes"
+        _visit(page, f"{live_server.url}/admin/{url.pattern}")
+
+    _visit(page, live_server.url + reverse("admin:password_change"))
+    expect(page.get_by_label("Old password")).to_be_visible()
+    _visit(page, live_server.url + reverse("admin:password_change_done"))
+
+    _visit(page, live_server.url + reverse("admin:index"))
+    with page.expect_navigation() as answer:
+        page.get_by_role("link", name="View site").click()
+    assert answer.value.ok
+    expect(page).to_have_url(f"{live_server.url}/")
+
+    _visit(page, live_server.url + reverse("admin:index"))
+    page.get_by_role("button", name="Log out").click()
+    # LOGOUT_REDIRECT_URL is the catalog, for the admin's log out too.
+    expect(page.get_by_role("link", name="Log in")).to_be_visible()
+    expect(page).to_have_url(f"{live_server.url}/")
+    page.evaluate("0")
