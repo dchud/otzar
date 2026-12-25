@@ -56,7 +56,8 @@ endpoint and credentials of the media bucket above.
 | `AWS_S3_BACKUP_BUCKET` | Yes (production) | (none) | Bucket for the Litestream replica and the snapshots. Read by `entrypoint.sh`, which starts Litestream only when it is set, and by `snapshot_db` and `fetch_snapshot`. Never served to browsers. |
 | `LITESTREAM_REPLICA_PATH` | No | `litestream/db` | Key prefix of the replica in the backup bucket. Read by `entrypoint.sh` and `snapshot_db`. Changed only by `just rebuild`, which writes a new path. |
 | `LITESTREAM_MODE` | No | `replicate` | `replicate` restores a missing database and replicates every change. `restore-only` restores a missing database and serves without replicating, for an instance that must not write into production's replica, such as a restore drill. `off` does neither. `snapshot_db` tests the replica only under `replicate`. |
-| `BACKUP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service such as healthchecks.io. `snapshot_db` requests it after a good run and requests it with `/fail` appended after a failed one. Unset, nothing is pinged. Anyone holding the URL can send the success ping and silence the alert, so treat it as a secret. |
+| `BACKUP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service such as healthchecks.io. `snapshot_db` requests it after a good run and requests it with `/fail` appended after a failed one. Unset, nothing is pinged, and with `DEBUG` false `manage.py check` warns (`otzar.W002`). Anyone holding the URL can send the success ping and silence the alert, so treat it as a secret. |
+| `DISK_FREE_MIN_MB` | No | `1024` | Free space, in megabytes, on the disk that holds the database, below which `snapshot_db` fails and requests `BACKUP_PING_URL` with `/fail`. A whole number, 0 or more; anything else stops the app at start. |
 
 ### Staging sweep
 
@@ -66,7 +67,7 @@ endpoint and credentials of the media bucket above.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `STAGING_RETENTION_DAYS` | No | `30` | Days a discarded scan, and a staged image nothing references, are kept before `cleanup_staging` deletes them. The review queue states the same period beside Discard. A whole number, 1 or more; anything else stops the app at startup. |
-| `STAGING_SWEEP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service. `cleanup_staging --apply` requests it after a clean sweep and requests it with `/fail` appended after a failed one; a run without `--apply` pings nothing. Treat it as a secret, as `BACKUP_PING_URL`. |
+| `STAGING_SWEEP_PING_URL` | No | (none) | Check URL at a dead-man's-switch service. `cleanup_staging --apply` requests it after a clean sweep and requests it with `/fail` appended after a failed one; a run without `--apply` pings nothing. Unset, with `DEBUG` false, `manage.py check` warns (`otzar.W003`). Treat it as a secret, as `BACKUP_PING_URL`. |
 
 ### SRU catalog endpoints
 
@@ -470,11 +471,13 @@ The same command tests the replica: it writes one row to the database, waits
 for Litestream to upload a new object under the replica path, then restores
 the replica to a scratch file beside the database and checks that the copy
 holds that row and passes SQLite's integrity check. A replica that uploads but
-no longer restores fails the day it breaks. When both the snapshot and the
-test succeed it requests `BACKUP_PING_URL`; on any failure it requests that URL
-with `/fail` appended and exits non-zero. The
-service behind the URL alerts when a day passes without a success ping, which
-also covers a scheduler that has stopped running the command.
+no longer restores fails the day it breaks. It also fails when the disk that
+holds the database has less than `DISK_FREE_MIN_MB` free. When the disk check,
+the snapshot and the test all succeed it requests `BACKUP_PING_URL`; on any
+failure it requests that URL with `/fail` appended, carrying every error, and
+exits non-zero. The service behind the URL alerts when a day passes without a
+success ping, which also covers a scheduler that has stopped running the
+command.
 
 ### Rebuilding from a backup
 
@@ -578,7 +581,8 @@ The app exposes a health check at `/health/`. It runs `SELECT 1` against the
 database and returns:
 
 - `200 {"status": "ok"}` when healthy.
-- `503 {"status": "error", "detail": "..."}` when the database is unreachable.
+- `503 {"status": "error"}` when the database is unreachable. The error
+  itself goes to the log, since it can name database files and settings.
 
 The site password gate exempts the endpoint, so it answers without
 authentication.
