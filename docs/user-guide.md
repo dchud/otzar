@@ -33,9 +33,8 @@ author, subject, or other terms to search across all records.
   Searching for "Ramb" finds records carrying "Rambam" anywhere: titles, the
   titles of parts and series, any form of an author's name, the statement of
   responsibility, subjects, publishers, places, notes. The match runs from the
-  start of a word: "amba" does not find "Rambam". A whole-word match counts for
-  more than a prefix match in the ranking, so records carrying the word itself
-  are usually listed before records carrying only a longer one.
+  start of a word: "amba" does not find "Rambam". Records carrying the word
+  itself rank above records carrying only a longer one.
 - **Accents, vowel points and marks inside a word make no difference.**
   "Yisrael" finds "Yiśraʼel", "Ivrit" finds "ʻIvrit", and "בראשית" finds
   "בְּרֵאשִׁית". An abbreviation can be typed with or without its mark:
@@ -49,22 +48,31 @@ author, subject, or other terms to search across all records.
   and ש to the front of a word, and the index cannot tell them from the
   word. So every Hebrew word is also indexed with up to two of those
   leading letters removed, as long as two letters remain: a search for
-  "ספר" finds "הספר", "בספר" and "ובספר". A stripped match counts for half
-  a written one, so records with "ספר" as written come first. A search
-  word that begins with those letters is also tried without them, as a
-  whole word: "הכוזרי" finds "כוזרי", and "הספר" finds "ספר" but not
-  "ספרים" — for that, search "ספר".
+  "ספר" finds "הספר", "בספר" and "ובספר". Records with "ספר" as written
+  rank first, then those with a longer word that begins with it, such as
+  "ספרים", and then those found only with letters removed. A search word
+  that begins with those letters is also tried without them, as a whole
+  word: "הכוזרי" finds "כוזרי", ranked after the records with "הכוזרי"
+  itself, and "הספר" finds "ספר" but not "ספרים" — for that, search "ספר".
 - **Where the stripping is wrong.** It cannot tell a prefix from the first
   letter of a word. "מספר" (a number) is also indexed as "ספר", so a search
   for "ספר" returns records with "מספר"; "שמים" is also indexed as "מים"
-  and "משה" as "שה". Such records rank below those carrying the word you
-  typed. Stripping stops when fewer than two letters would remain, so "הר"
-  is never reduced to "ר". Construct forms and plurals that change the end
-  of the word ("תורת", "תורות") are not covered: search for the form as
-  written.
+  and "משה" as "שה". Such records rank below every record that carries the
+  word you typed or a longer word that begins with it. Stripping stops when
+  fewer than two letters would remain, so "הר" is never reduced to "ר".
+  Construct forms and plurals that change the end of the word ("תורת",
+  "תורות") are not covered: search for the form as written.
 - **Combine terms to narrow results.** Searching "Maimonides philosophy"
   finds records matching both words, wherever each one is. Quotation marks do
   not make a phrase. A search uses the first 32 words typed.
+- **Results sorted by relevance are in order of how each word matched.**
+  Records with the word as you typed it come first, whether the record writes
+  it whole, with a hyphen or apostrophe inside it, or closed up; then those
+  with a longer word that starts with it; then those found only by taking a
+  Hebrew prefix letter off. So "halevi" lists "Halevi" and "ha-Leṿi" before
+  "Halevitz", and "israel" lists "d'Israël" before "Israelites". With several
+  words, a record ranks by its weakest word: it is among the first only if it
+  has every word as you typed it.
 
 ### Other spellings
 

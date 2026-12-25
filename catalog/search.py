@@ -51,12 +51,13 @@ _INDEXED_RELATIONS = (
 )
 
 # Columns derived from the other columns rather than from the record.
-# The first is what their words are also found by. The second has, for
-# each word of the text and of those other forms, what stands for how it
-# sounds (see catalog.sounds), in the order of the text. The third has
-# the same words as the record writes them, place for place with the
-# second, so that a page can name the spellings a search found.
-FTS_DERIVED_COLUMNS = ("other_forms", "sounds", "written")
+# The first two are what their words are also found by: the same words
+# written another way, and the guesses (see `_other_forms`). The third
+# has, for each word of the text and of those other forms, what stands
+# for how it sounds (see catalog.sounds), in the order of the text. The
+# fourth has the same words as the record writes them, place for place
+# with the third, so that a page can name the spellings a search found.
+FTS_DERIVED_COLUMNS = ("same_words", "stems", "sounds", "written")
 
 # Columns that are kept and not searched.
 FTS_UNINDEXED_COLUMNS = ("record_id", "written")
@@ -72,11 +73,16 @@ FTS_COLUMNS = (
     *FTS_DERIVED_COLUMNS,
 )
 
-# bm25 weights by column; a column not listed weighs 1. Another form is
-# a guess at the word, so a hit on one counts for half a hit on the text
-# as written. That is what ranks a record carrying ספר above one carrying
-# only הספר or מספר.
-FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5, "written": 0.0}
+# bm25 weights by column; a column not listed weighs 1. bm25 orders the
+# records that matched in the same way (see `Query`), and among those a
+# hit on a stem, which is a guess at the word, counts for half a hit on
+# the word itself.
+FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "stems": 0.5, "written": 0.0}
+
+# The columns that hold a record's words as it writes them or as the
+# same words written another way, as an FTS5 column filter: all but the
+# guesses and the sounds.
+_SAME_WORD_COLUMNS = "- {stems sounds}"
 
 # The words taken from one query. Each is looked up several ways, so a
 # query of thousands would hold up everyone else's.
@@ -126,28 +132,39 @@ def hebrew_stems(word):
 
 
 def _other_forms(values):
-    """What the words of *values* are also found by, each with how it is
-    written.
+    """What the words of *values* are also found by, in the order found:
+    for each, how it is written and whether it is the same word.
 
-    Hebrew words without their particles, tied words closed up, and what
-    follows an apostrophe. Each form appears once, whichever fields it
-    came from. Numbers are not closed up: 1939-1945 is not a number.
+    The same words are written another way: tied words closed up, and
+    what follows an apostrophe. Numbers are not closed up: 1939-1945 is
+    not a number. The rest are guesses: Hebrew words without their
+    particles, which may be wrong (see `hebrew_stems`). Each form
+    appears once, whichever fields it came from, and one found both ways
+    is the same word.
     """
-    forms = {}
+    forms, same = {}, set()
     for value in values:
         words = letters.words(value)
-        found = [(stem, stem) for word in words for stem in hebrew_stems(word)]
+        found = [
+            (stem, stem, False)
+            for word in words
+            for stem in hebrew_stems(word)
+        ]
         found += [
-            (word, run)
+            (word, run, True)
             for word, (run, _) in zip(
                 letters.closed_up(value), letters.as_written(value)
             )
             if word not in words and not word.isdecimal()
         ]
-        found += [(word, word) for word in letters.after_apostrophes(value)]
-        for word, written in found:
+        found += [
+            (word, word, True) for word in letters.after_apostrophes(value)
+        ]
+        for word, written, is_same in found:
             forms.setdefault(word, written)
-    return forms
+            if is_same:
+                same.add(word)
+    return {word: (written, word in same) for word, written in forms.items()}
 
 
 def _sounds(values):
@@ -158,7 +175,7 @@ def _sounds(values):
         places += sounds.places(value)
         for _, words in letters.as_written(value):
             written += words
-    for form in _other_forms(values).values():
+    for form, _ in _other_forms(values).values():
         places.append(sounds.place(form) or sounds.NO_KEY)
         written.append(form)
     return " ".join(places), " ".join(written)
@@ -308,7 +325,9 @@ def _row_values(record):
         for column, value in text.items()
     }
     row["record_id"] = record.record_id
-    row["other_forms"] = " ".join(_other_forms(text.values()))
+    forms = _other_forms(text.values()).items()
+    row["same_words"] = " ".join(word for word, (_, same) in forms if same)
+    row["stems"] = " ".join(word for word, (_, same) in forms if not same)
     row["sounds"], row["written"] = _sounds(
         [text[column] for column in text if column not in _WITHOUT_SOUNDS]
     )
@@ -343,34 +362,58 @@ def _phrase(words):
     return f'"{" ".join(words)}"'
 
 
+def _same_word(piece):
+    """The ways one run of tied words is the same word, as FTS5 phrases:
+    as typed, closed up, which is also how a number typed with hyphens
+    is stored, and an ISBN in its other length."""
+    closed = "".join(piece)
+    return list(
+        dict.fromkeys(
+            [
+                _phrase(piece),
+                _phrase([closed]),
+                *(_phrase([form]) for form in both_forms(closed)),
+            ]
+        )
+    )
+
+
 def _match_group(piece):
     """Return the alternatives one run of tied words may match, as FTS5
     syntax. Most runs are a single word.
 
-    The words as written, next to each other, whole and as a prefix:
-    FTS5's ranking does not tell a whole word from a longer one, so a
-    record carrying the longer word several times would outrank the
-    record carrying the word itself. Asking for both lets the whole-word
-    record score on two phrases and come first.
+    The words as written, next to each other, whole and as a prefix.
+    The prefix alone finds both. The whole word is asked for as well
+    because bm25 does not tell it from a longer one: a record carrying
+    it scores on two phrases, which counts among the records that
+    `Query` puts in one kind of match.
 
-    Then the other ways it may be written, whole only: closed up, which
-    is also how a number typed with hyphens is stored; an ISBN in its
-    other length; and without a Hebrew particle. A prefix would turn
-    these into broad searches: U.S. would match "using", and במדבר, the
-    book of Numbers, which strips to דבר, would match דברים,
-    Deuteronomy.
+    Then the other ways it may be written, whole only: the same word
+    written another way (see `_same_word`), and without a Hebrew
+    particle. A prefix would turn these into broad searches: U.S. would
+    match "using", and במדבר, the book of Numbers, which strips to דבר,
+    would match דברים, Deuteronomy.
     """
-    closed = "".join(piece)
     first, *rest = piece
     written = _phrase(piece)
     alternatives = [
         written,
         written + "*",
-        _phrase([closed]),
-        *(_phrase([form]) for form in both_forms(closed)),
+        *_same_word(piece),
         *(_phrase([stem, *rest]) for stem in hebrew_stems(first)),
     ]
     return "(" + " OR ".join(dict.fromkeys(alternatives)) + ")"
+
+
+def _kind_terms(piece):
+    """What one run of tied words matches in each of the better kinds of
+    match (see `Query`), as FTS5 syntax: the same word, whole, and the
+    same word as the start of a longer one."""
+    same = _same_word(piece)
+    return (
+        f"{_SAME_WORD_COLUMNS} : ({' OR '.join(same)})",
+        f"{_SAME_WORD_COLUMNS} : ({' OR '.join(f'{p}*' for p in same)})",
+    )
 
 
 @dataclass(frozen=True)
@@ -381,10 +424,21 @@ class Query:
     of the ways `_match_group` gives. ``every`` matches those and the
     records that have another spelling of one word or more. The two are
     the same when no word has one.
+
+    ``kinds`` narrows ``typed`` to the better kinds of match, best
+    first: the records that have every word as typed, whole, and those
+    that have every word as typed or as the start of a longer word.
+    Here the word typed takes in the same word written another way (see
+    `_same_word`), and a record's words take in its ``same_words``, so a
+    record that writes the word with a hyphen or an apostrophe inside
+    it, or closed up, has it as typed. The rest of ``typed`` have a word
+    found only by taking a Hebrew particle off it, in the record or in
+    the query. So a record is of the kind of its weakest word.
     """
 
     typed: str
     every: str
+    kinds: tuple = ()
     # What the other spellings stand as in the index, and the words they
     # are other spellings of.
     places: frozenset = frozenset()
@@ -440,9 +494,12 @@ def read_query(query):
 
     listed = spellings.listed()
     typed, every, places, words = {}, {}, set(), set()
+    kinds = ({}, {})
     for piece, heard in pieces:
         as_typed = f"- sounds : {_match_group(piece)}"
         typed[as_typed] = None
+        for kind, term in zip(kinds, _kind_terms(piece)):
+            kind[term] = None
         phrases = _other_phrases(heard, listed)
         if phrases:
             others = " OR ".join(map(_phrase, phrases))
@@ -453,11 +510,22 @@ def read_query(query):
         words.update(piece, ["".join(piece)], hebrew_stems(piece[0]))
 
     typed, every = " AND ".join(typed), " AND ".join(every)
+    kinds = [" AND ".join(kind) for kind in kinds]
     isbn = compact(query)
     if len(pieces) > 1 and isbn and has_check_digit(isbn):
         as_isbn = f"- sounds : {_match_group([isbn])}"
         typed, every = f"({typed}) OR {as_isbn}", f"({every}) OR {as_isbn}"
-    return Query(typed, every, frozenset(places), frozenset(words))
+        kinds = [
+            f"({kind}) OR {term}"
+            for kind, term in zip(kinds, _kind_terms([isbn]))
+        ]
+    return Query(
+        typed,
+        every,
+        kinds=tuple(kinds),
+        places=frozenset(places),
+        words=frozenset(words),
+    )
 
 
 def _rank_expression():
@@ -469,20 +537,44 @@ def _rank_expression():
     return f"bm25({FTS_TABLE}, {weights})"
 
 
-def _ranked(expression):
+def _kind_expression(count):
+    """The SQL that gives a row its kind of match by *count* expressions,
+    each a parameter, best first: the number of the first it matches, or
+    *count* when it matches none."""
+    if not count:
+        return "0"
+    cases = " ".join(
+        f"WHEN rowid IN (SELECT rowid FROM {FTS_TABLE} "
+        f"WHERE {FTS_TABLE} MATCH %s) THEN {kind}"
+        for kind in range(count)
+    )
+    return f"CASE {cases} ELSE {count} END"
+
+
+def _ranked(expression, kinds=()):
     """The (record_id, rank) of every row *expression* matches, best
-    first."""
+    first.
+
+    A rank is a pair, lower better in each: the kind of match, which is
+    the number of the first of *kinds* the row matches, or the number of
+    kinds when it matches none; and bm25's score, which orders the rows
+    of one kind.
+    """
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
-            SELECT record_id, {_rank_expression()} AS score
+            SELECT record_id, {_kind_expression(len(kinds))} AS kind,
+                {_rank_expression()} AS score
             FROM {FTS_TABLE}
             WHERE {FTS_TABLE} MATCH %s
-            ORDER BY score
+            ORDER BY kind, score
             """,
-            [expression],
+            [*kinds, expression],
         )
-        return cursor.fetchall()
+        return [
+            (record_id, (kind, score))
+            for record_id, kind, score in cursor.fetchall()
+        ]
 
 
 @dataclass
@@ -500,8 +592,11 @@ def find(query):
     if query is None:
         return Found()
     ensure_fts_table()
-    found = Found(_ranked(query.typed))
+    found = Found(_ranked(query.typed, query.kinds))
     if query.has_others:
+        # Each of these has a word found only by another spelling, which
+        # is a weaker match than any in ``typed``, so they are all of one
+        # kind and bm25 alone orders them.
         typed = {record_id for record_id, _ in found.typed}
         found.others = [
             row for row in _ranked(query.every) if row[0] not in typed
@@ -514,9 +609,9 @@ def search(text, limit=50):
     rank) tuples.
 
     The records with the words as typed come first and those with another
-    spelling after them, whatever their ranks. Within each, lower rank is
-    better, as with FTS5's own ``rank`` column. A limit of None returns
-    every match.
+    spelling after them, whatever their ranks. Within each, they are in
+    order of rank, the lowest first (see `_ranked`). A limit of None
+    returns every match.
     """
     found = find(read_query(text))
     return [*found.typed, *found.others][:limit]
