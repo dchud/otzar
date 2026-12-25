@@ -618,7 +618,9 @@ columns, listed in `FTS_COLUMNS`, are of five kinds:
   `publishers`, `series` and `identifiers`
 - `other_forms`, the other ways the words of those columns are found: Hebrew
   words without their prefix letters, tied words closed up, and what follows an
-  apostrophe ("Israël" in "d'Israël"). A match here counts for half.
+  apostrophe ("Israël" in "d'Israël"). A record found only through this
+  column ranks below one with the word in the columns above. Among records
+  of one kind of match, bm25 counts a hit here for half.
 - `sounds`, the key of each word of those columns, in their order, and
   `written`, the same words as the record writes them, place for place.
   `written` is not indexed. It is how a page names the spellings it found.
@@ -639,9 +641,9 @@ whose columns are out of date. It does not notice a change to either rule: run
 
 ### Searching
 
-`read_query()` turns what was typed into two FTS5 expressions: `typed`, for
-records with every word as typed, and `every`, which also takes another
-spelling of any of them. `find()` runs both and returns `(record_id, rank)`
+`read_query()` turns what was typed into a `Query` of FTS5 expressions:
+`typed`, for records with every word as typed, and `every`, which also takes
+another spelling of any of them. `find()` runs both and returns `(record_id, rank)`
 tuples in two groups, the records with the words as typed and the rest.
 `search()` gives the two as one list, and `search_records()` gives it as
 `Record` instances. `filter_matching()` narrows a `Record` queryset to both
@@ -658,6 +660,18 @@ Every word typed has to match, as a whole word or as the start of one. Each is
 also tried closed up, without Hebrew prefix letters, and, for an ISBN, in its
 other length. Those forms match whole words only. A query is cut to
 `MAX_QUERY_WORDS` words.
+
+`find()` orders the first group by the kind of match, and by bm25 within a
+kind. `Query.kinds` holds an expression for each of the two better kinds:
+every word as typed, whole, in the record's own text, which is every column
+but `other_forms` and `sounds`; and every word there as typed or as the start
+of a longer word. The rest of the group have a word found only through
+another form of it: in `other_forms`, or in one of the forms the query tries
+for the word typed. A record is of the kind of its weakest word. The second
+group is all of one kind, since each of its records has a word found only by
+another spelling, and bm25 alone orders it. The rank `find()` gives with a
+record id is the pair of kind and bm25 score, lower better in each.
+`FTS_COLUMN_WEIGHTS` holds the bm25 weights by column.
 
 ## Testing
 

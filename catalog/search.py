@@ -72,11 +72,23 @@ FTS_COLUMNS = (
     *FTS_DERIVED_COLUMNS,
 )
 
-# bm25 weights by column; a column not listed weighs 1. Another form is
-# a guess at the word, so a hit on one counts for half a hit on the text
-# as written. That is what ranks a record carrying ספר above one carrying
-# only הספר or מספר.
+# bm25 weights by column; a column not listed weighs 1. bm25 orders the
+# records that matched in the same way (see `Query`), and among those a
+# hit on another form, which is a guess at the word, counts for half a
+# hit on the text as written.
 FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5, "written": 0.0}
+
+# The record's own text, as an FTS5 column filter: every column but the
+# ones derived from the others.
+_IN_TEXT = (
+    "- {"
+    + " ".join(
+        column
+        for column in FTS_DERIVED_COLUMNS
+        if column not in FTS_UNINDEXED_COLUMNS
+    )
+    + "}"
+)
 
 # The words taken from one query. Each is looked up several ways, so a
 # query of thousands would hold up everyone else's.
@@ -347,11 +359,11 @@ def _match_group(piece):
     """Return the alternatives one run of tied words may match, as FTS5
     syntax. Most runs are a single word.
 
-    The words as written, next to each other, whole and as a prefix:
-    FTS5's ranking does not tell a whole word from a longer one, so a
-    record carrying the longer word several times would outrank the
-    record carrying the word itself. Asking for both lets the whole-word
-    record score on two phrases and come first.
+    The words as written, next to each other, whole and as a prefix.
+    The prefix alone finds both. The whole word is asked for as well
+    because bm25 does not tell it from a longer one: a record carrying
+    it scores on two phrases, which counts among the records that
+    `Query` puts in one kind of match.
 
     Then the other ways it may be written, whole only: closed up, which
     is also how a number typed with hyphens is stored; an ISBN in its
@@ -381,10 +393,19 @@ class Query:
     of the ways `_match_group` gives. ``every`` matches those and the
     records that have another spelling of one word or more. The two are
     the same when no word has one.
+
+    ``kinds`` narrows ``typed`` to the better kinds of match, best
+    first: the records that have every word as typed, whole, in their
+    own text, and those that have every word there as typed or as the
+    start of a longer word. The rest of ``typed`` have a word only in
+    another form: without a Hebrew particle, closed up, after an
+    apostrophe, or an ISBN in its other length. So a record is of the
+    kind of its weakest word.
     """
 
     typed: str
     every: str
+    kinds: tuple = ()
     # What the other spellings stand as in the index, and the words they
     # are other spellings of.
     places: frozenset = frozenset()
@@ -440,9 +461,12 @@ def read_query(query):
 
     listed = spellings.listed()
     typed, every, places, words = {}, {}, set(), set()
+    whole, start = {}, {}
     for piece, heard in pieces:
         as_typed = f"- sounds : {_match_group(piece)}"
         typed[as_typed] = None
+        whole[f"{_IN_TEXT} : {_phrase(piece)}"] = None
+        start[f"{_IN_TEXT} : {_phrase(piece)}*"] = None
         phrases = _other_phrases(heard, listed)
         if phrases:
             others = " OR ".join(map(_phrase, phrases))
@@ -457,7 +481,13 @@ def read_query(query):
     if len(pieces) > 1 and isbn and has_check_digit(isbn):
         as_isbn = f"- sounds : {_match_group([isbn])}"
         typed, every = f"({typed}) OR {as_isbn}", f"({every}) OR {as_isbn}"
-    return Query(typed, every, frozenset(places), frozenset(words))
+    return Query(
+        typed,
+        every,
+        kinds=(" AND ".join(whole), " AND ".join(start)),
+        places=frozenset(places),
+        words=frozenset(words),
+    )
 
 
 def _rank_expression():
@@ -469,20 +499,44 @@ def _rank_expression():
     return f"bm25({FTS_TABLE}, {weights})"
 
 
-def _ranked(expression):
+def _kind_expression(count):
+    """The SQL that gives a row its kind of match by *count* expressions,
+    each a parameter, best first: the number of the first it matches, or
+    *count* when it matches none."""
+    if not count:
+        return "0"
+    cases = " ".join(
+        f"WHEN rowid IN (SELECT rowid FROM {FTS_TABLE} "
+        f"WHERE {FTS_TABLE} MATCH %s) THEN {kind}"
+        for kind in range(count)
+    )
+    return f"CASE {cases} ELSE {count} END"
+
+
+def _ranked(expression, kinds=()):
     """The (record_id, rank) of every row *expression* matches, best
-    first."""
+    first.
+
+    A rank is a pair, lower better in each: the kind of match, which is
+    the number of the first of *kinds* the row matches, or the number of
+    kinds when it matches none; and bm25's score, which orders the rows
+    of one kind.
+    """
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
-            SELECT record_id, {_rank_expression()} AS score
+            SELECT record_id, {_kind_expression(len(kinds))} AS kind,
+                {_rank_expression()} AS score
             FROM {FTS_TABLE}
             WHERE {FTS_TABLE} MATCH %s
-            ORDER BY score
+            ORDER BY kind, score
             """,
-            [expression],
+            [*kinds, expression],
         )
-        return cursor.fetchall()
+        return [
+            (record_id, (kind, score))
+            for record_id, kind, score in cursor.fetchall()
+        ]
 
 
 @dataclass
@@ -500,8 +554,11 @@ def find(query):
     if query is None:
         return Found()
     ensure_fts_table()
-    found = Found(_ranked(query.typed))
+    found = Found(_ranked(query.typed, query.kinds))
     if query.has_others:
+        # Each of these has a word found only by another spelling, which
+        # is a weaker match than any in ``typed``, so they are all of one
+        # kind and bm25 alone orders them.
         typed = {record_id for record_id, _ in found.typed}
         found.others = [
             row for row in _ranked(query.every) if row[0] not in typed
@@ -514,9 +571,9 @@ def search(text, limit=50):
     rank) tuples.
 
     The records with the words as typed come first and those with another
-    spelling after them, whatever their ranks. Within each, lower rank is
-    better, as with FTS5's own ``rank`` column. A limit of None returns
-    every match.
+    spelling after them, whatever their ranks. Within each, they are in
+    order of rank, the lowest first (see `_ranked`). A limit of None
+    returns every match.
     """
     found = find(read_query(text))
     return [*found.typed, *found.others][:limit]

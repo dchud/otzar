@@ -509,14 +509,9 @@ def result_ids(query):
 
 @pytest.mark.django_db
 class TestPrefixMatching:
-    """A search word matches every word that begins with it.
-
-    FTS5 supports this natively, but its ranking does not tell a whole
-    word from a longer one: a record carrying the longer word several
-    times outranks the record carrying the word itself. The query has to
-    ask for the whole word as well as the prefix so the exact hit scores
-    on both.
-    """
+    """A search word matches every word that begins with it, which FTS5
+    supports natively. How the whole word and a longer one are ranked is
+    in `TestKindOfMatch`."""
 
     @pytest.fixture(autouse=True)
     def setup_fts(self):
@@ -564,6 +559,76 @@ class TestPrefixMatching:
         (record,) = index_titles("Torah commentary")
         assert result_ids("Torah - commentary") == [record.record_id]
         assert result_ids("-") == []
+
+
+@pytest.mark.django_db
+class TestKindOfMatch:
+    """In relevance order the records come first by how each word
+    matched, then by bm25 among those that matched the same way: the
+    word as typed, whole, in the record's own text; then a longer word
+    there that begins with it; then another form of it, such as the word
+    without a Hebrew prefix letter, closed up, or after an apostrophe. A
+    record of several words is placed by the weakest of them.
+
+    In each case the better match has a long title, which bm25 marks
+    down, and the worse one a short title, which bm25 marks up, so the
+    order cannot come from bm25. The filler makes each word rare, as it
+    is in a real catalog: in a few rows that all match, bm25 scores are
+    near zero and an order proves nothing.
+    """
+
+    @pytest.fixture(autouse=True)
+    def setup_fts(self):
+        ensure_fts_table()
+        index_filler(30)
+
+    def test_a_hebrew_word_as_written_then_longer_then_stripped(self):
+        written, longer, article, number = index_titles(
+            "ספר זכרון לקהילת יאנובה ולעיירות הסביבה עם תמונות ומפות",
+            "ספרות וספרים",
+            "בספר",
+            "מספר",
+        )
+        ids = result_ids("ספר")
+        assert ids[:2] == [written.record_id, longer.record_id]
+        assert set(ids[2:]) == {article.record_id, number.record_id}
+
+    def test_a_word_typed_with_a_prefix_letter_comes_before_its_stem(self):
+        typed, stem = index_titles(
+            "ספר הכוזרי לרבי יהודה הלוי עם שני פירושים ומבוא ומפתחות",
+            "כוזרי",
+        )
+        assert result_ids("הכוזרי") == [typed.record_id, stem.record_id]
+
+    def test_a_latin_word_whole_then_longer_then_another_form(self):
+        whole, longer, elided = index_titles(
+            "Israel and the nations : essays presented to a teacher on "
+            "his seventieth birthday by his students and friends",
+            "Israelites and Israelis",
+            "Histoire d'Israël",
+        )
+        assert result_ids("israel") == [
+            whole.record_id,
+            longer.record_id,
+            elided.record_id,
+        ]
+
+    def test_a_record_of_several_words_is_placed_by_its_weakest(self):
+        """A record with every word as the start of a longer one comes
+        before a record with one word whole and the other found only
+        through another form: it is the weakest word that counts, not
+        how many words are whole."""
+        whole, longer, elided = index_titles(
+            "Art in Israel : painting, sculpture and photography from "
+            "the collections of the museum, with an introduction",
+            "Israeli artists",
+            "Art d'Israël",
+        )
+        assert result_ids("israel art") == [
+            whole.record_id,
+            longer.record_id,
+            elided.record_id,
+        ]
 
 
 @pytest.mark.django_db

@@ -1,5 +1,5 @@
-"""End-to-end tests for how a search word matches: prefixes and Hebrew
-particles."""
+"""End-to-end tests for how a search word matches, and in what order:
+prefixes and Hebrew particles."""
 
 from urllib.parse import urlencode
 
@@ -33,6 +33,27 @@ def matching_records(db):
     return {"guide": guide, "kuzari": kuzari, "exact": exact}
 
 
+WRITTEN = "ספר זכרון לקהילת יאנובה ולעיירות הסביבה עם תמונות ומפות"
+LONGER = "ספרות וספרים"
+STRIPPED = "מספר"
+
+
+@pytest.fixture
+def kinds_of_match(db):
+    """Records that have ספר as written, a longer word that begins with
+    it, and only מספר, which is ספר with a letter taken for a prefix.
+    The first has the long title, which bm25 marks down, so its place
+    comes from the kind of match."""
+    ensure_fts_table()
+    for title in (
+        STRIPPED,
+        LONGER,
+        WRITTEN,
+        *(f"Unrelated filler {i}" for i in range(30)),
+    ):
+        index_record(Record.objects.create(title=title))
+
+
 def search_url(live_server, query):
     return f"{live_server.url}/search/?{urlencode({'q': query})}"
 
@@ -64,3 +85,11 @@ class TestSearchMatching:
         expect(
             search_results(page).get_by_role("heading", level=2).first
         ).to_have_text("Torah commentary")
+
+    def test_the_word_as_written_comes_before_a_stripped_one(
+        self, page, live_server, kinds_of_match
+    ):
+        page.goto(search_url(live_server, "ספר"))
+        expect(
+            search_results(page).get_by_role("heading", level=2)
+        ).to_have_text([WRITTEN, LONGER, STRIPPED])
