@@ -4,6 +4,10 @@
 Uses httpx for HTTP, with polite delays between requests and structured
 error handling via result dataclasses.
 
+The delay is kept by each worker process for itself. Two processes
+asking one catalog at once each keep their own requests the delay
+apart, so together they can send two in that time.
+
 Successful responses are cached; see :meth:`SRUClient.search`.
 """
 
@@ -155,8 +159,13 @@ def build_sru_params(
 
 # --- SRU client ---
 
-# Default timeout for HTTP requests (seconds).
+# How long to wait for an answer, in seconds.
 REQUEST_TIMEOUT = 30
+# How long to wait to connect, in seconds: far longer than a catalog that
+# is up takes. One that is down does not connect at all, and fails here
+# rather than after the whole of REQUEST_TIMEOUT.
+CONNECT_TIMEOUT = 5
+TIMEOUT = httpx.Timeout(REQUEST_TIMEOUT, connect=CONNECT_TIMEOUT)
 
 
 @dataclass
@@ -172,8 +181,9 @@ class SRUClient:
     record_schema : str
         The format to ask for records in (default ``"marcxml"``).
     request_delay : float | None
-        Seconds from one HTTP request to the next. If None, reads
-        ``SRU_REQUEST_DELAY`` from the environment (default 1).
+        Seconds from one HTTP request this client makes to the next. If
+        None, reads ``SRU_REQUEST_DELAY`` from the environment (default
+        1).
     """
 
     base_url: str
@@ -191,8 +201,9 @@ class SRUClient:
         return float(os.environ.get("SRU_REQUEST_DELAY") or "1")
 
     def _wait_for_a_turn(self) -> None:
-        """Keep requests to this catalog the delay apart, whoever makes
-        them. The first in a while waits for nothing."""
+        """Keep requests to this catalog the delay apart, whichever
+        thread of this process makes them. The first in a while waits
+        for nothing. Another process keeps its own turns."""
         delay = self._get_delay()
         with self._turn:
             now = time.monotonic()
@@ -235,10 +246,13 @@ class SRUClient:
 
         self._wait_for_a_turn()
         try:
-            response = httpx.get(
-                self.base_url, params=params, timeout=REQUEST_TIMEOUT
-            )
+            response = httpx.get(self.base_url, params=params, timeout=TIMEOUT)
             response.raise_for_status()
+        except httpx.ConnectTimeout:
+            return SRUResult(
+                success=False,
+                error=f"No connection within {CONNECT_TIMEOUT}s",
+            )
         except httpx.TimeoutException:
             return SRUResult(
                 success=False,
@@ -266,8 +280,8 @@ class SRUClient:
 
 @cache
 def client_for(catalog: Catalog) -> SRUClient:
-    """The one client that asks *catalog*, so that every request to it
-    waits for its turn."""
+    """The one client in this process that asks *catalog*, so that every
+    request to it from here waits for its turn."""
     address = os.environ.get(f"SRU_{catalog.code}_URL")
     return SRUClient(
         base_url=address or catalog.url,

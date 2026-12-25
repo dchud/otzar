@@ -80,7 +80,7 @@ endpoint and credentials of the media bucket above.
 | `SRU_PENN_URL` | No | `https://upenn.alma.exlibrisgroup.com/view/sru/01UPENN_INST` | University of Pennsylvania Libraries SRU endpoint. |
 | `SRU_UMN_URL` | No | `https://umn.alma.exlibrisgroup.com/view/sru/01UMN_INST` | University of Minnesota Libraries SRU endpoint. |
 | `SRU_VIAF_URL` | No | `https://viaf.org/viaf/search` | VIAF authority search endpoint. |
-| `SRU_REQUEST_DELAY` | No | `1` | Seconds from one request to a catalog to the next. VIAF waits 3 unless this is set. |
+| `SRU_REQUEST_DELAY` | No | `1` | Seconds from one request to a catalog to the next, within each worker process. VIAF waits 3 unless this is set. |
 
 ### Site settings
 
@@ -664,7 +664,8 @@ the name of the catalog. A failed lookup is not cached, so "Search again" in
 the review queue asks the catalog again.
 
 - Check the logs for lines that begin "No answer to". Each gives the query and
-  the reason: a timeout, an HTTP status, or the catalog's own error message.
+  the reason: a connection that failed or took more than 5 seconds, a timeout,
+  an HTTP status, or the catalog's own error message.
 - Test the endpoint directly:
   `curl "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST?version=1.2&operation=searchRetrieve&query=alma.isbn=0123456789"`
 - If an endpoint URL has changed, update the corresponding `SRU_*_URL`

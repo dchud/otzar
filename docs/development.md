@@ -337,8 +337,14 @@ catalog, so it does not change.
 `sources/sru.py` provides `SRUClient`, a dataclass-based HTTP client for SRU
 (Search/Retrieve via URL) endpoints. It uses `httpx` for requests, and keeps
 those to one catalog a second apart (`SRU_REQUEST_DELAY`) to be polite to
-external servers. Different catalogs are asked at the same time, by `at_once()`
-in `sources/cascade.py`.
+external servers. Each worker process keeps that delay for itself, so two
+processes asking one catalog at once can send two requests in that second.
+Different catalogs are asked at the same time, by `_at_once()` in
+`sources/cascade.py`.
+
+A request waits 5 seconds to connect (`CONNECT_TIMEOUT`) and 30 for the answer
+(`REQUEST_TIMEOUT`). A catalog that is down does not connect, so it fails after
+5 seconds rather than 30.
 
 `client_for()` gives the client for a catalog in the table. `SRU_<code>_URL`
 in the environment, such as `SRU_NLI_URL`, stands in for its address.
