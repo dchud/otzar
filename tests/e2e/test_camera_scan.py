@@ -172,3 +172,62 @@ def test_a_barcode_taken_away_and_shown_again_is_read_again(
     assert sent[:2] == [ISBN, ISBN]
     assert ScanResult.objects.count() == 1
     mock_lookup.assert_called_once()
+
+
+# Chromium's fake camera has no light: its track lists no torch among
+# its capabilities and refuses a constraint that asks for one. This
+# makes every track say it has one and take the setting, as a phone's
+# back camera does, so what can be checked is what the page does with
+# a camera that has a light, not that the light comes on.
+A_CAMERA_WITH_A_LIGHT = """
+const capabilities = MediaStreamTrack.prototype.getCapabilities;
+MediaStreamTrack.prototype.getCapabilities = function () {
+  return { ...capabilities.call(this), torch: true };
+};
+const apply = MediaStreamTrack.prototype.applyConstraints;
+MediaStreamTrack.prototype.applyConstraints = function (constraints) {
+  const sets = (constraints && constraints.advanced) || [];
+  if (sets.some((set) => "torch" in set)) return Promise.resolve();
+  return apply.call(this, constraints);
+};
+"""
+
+
+def test_a_camera_with_a_light_offers_to_turn_it_on_and_off(
+    camera, live_server, staff_user
+):
+    page = camera(frames=0, blank=2)
+    page.add_init_script(A_CAMERA_WITH_A_LIGHT)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    light = page.get_by_role("button", name="Light")
+    expect(light).to_be_visible(timeout=15000)
+    expect(
+        page.get_by_role("button", name="Light", pressed=False)
+    ).to_be_visible()
+    light.click()
+    expect(
+        page.get_by_role("button", name="Light", pressed=True)
+    ).to_be_visible()
+    light.click()
+    expect(
+        page.get_by_role("button", name="Light", pressed=False)
+    ).to_be_visible()
+
+    page.get_by_role("button", name="Stop scanning").click()
+    expect(light).to_be_hidden()
+
+
+def test_a_camera_without_a_light_offers_none(camera, live_server, staff_user):
+    page = camera(frames=0, blank=2)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    # Said once the camera is running and has been asked about a light.
+    expect(page.get_by_text("Hold the barcode inside the box")).to_be_visible(
+        timeout=15000
+    )
+    expect(page.get_by_role("button", name="Light")).to_be_hidden()
