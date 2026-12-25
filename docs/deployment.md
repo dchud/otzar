@@ -546,6 +546,45 @@ To see the headers as sent, with `<site>` filled in:
 curl -sSI https://<site>/health/
 ```
 
+## Updating Caddy, Litestream, uv and Python
+
+Dependabot opens a pull request when a new uv image is published, from the
+`FROM ghcr.io/astral-sh/uv` line in the `Dockerfile`. It does not propose a
+new Python version for `python:3.13-slim`: `.python-version`,
+`pyproject.toml` and the workflows name the version too, and a move to the
+next one changes them all in one pull request. Each image build pulls the
+current `3.13-slim`, with Python's patch releases and Debian's security
+fixes, and an image is built only for a commit merged to `main`: a fix in
+the base image reaches the site with the next merge and deploy, and nothing
+reports that one is waiting.
+
+Caddy and Litestream are not tracked by anything. Check their release pages
+once a month, and when an advisory names either:
+<https://github.com/caddyserver/caddy/releases> and
+<https://github.com/benbjohnson/litestream/releases>.
+
+To update Caddy:
+
+1. Set `CADDY_VERSION` in `deploy/setup.sh` and the `caddy:` image in
+   `scripts/rehearsal/compose.yml` to the new version.
+2. `just rehearse up`, and check the site at `https://otzar.localhost`, the
+   maintenance page (`just rehearse maintenance on`, then `off`) and the
+   headers above.
+3. Merge, then `just setup-host`, which installs that version on the
+   instance and holds it there. `ssh otzar caddy version` shows it.
+
+To update Litestream:
+
+1. Set `LITESTREAM_VERSION` in the `Dockerfile`, and the two
+   `LITESTREAM_SHA256_*` values to the SHA-256 of the release's
+   `litestream-<version>-linux-x86_64.tar.gz` and
+   `litestream-<version>-linux-arm64.tar.gz`, from the release's checksums
+   file or from `shasum -a 256` on each download.
+2. `just rehearse up`, add a record, then `just rehearse rebuild --latest`
+   to restore from the replica the new version wrote, and check the record
+   is there.
+3. Merge, which publishes the image, then `just deploy`.
+
 ## Operating the app
 
 | Command | What it does |
