@@ -366,10 +366,11 @@ Scans awaiting OCR are left alone at any age. They are unfinished work
 rather than rejected work, and nothing else in the application removes
 them.
 
-A file that cannot be deleted, or a sweep that cannot run at all, makes the
-command exit non-zero. With `--apply` and `STAGING_SWEEP_PING_URL` set, it
-requests that URL after a clean sweep and the URL with `/fail` appended,
-carrying the errors, after a failed one.
+A file whose age cannot be read or that cannot be deleted is reported and
+left for the next run, and the sweep goes on to the rest. Any such file, or a
+sweep that cannot run at all, makes the command exit non-zero. With `--apply`
+and `STAGING_SWEEP_PING_URL` set, it requests that URL after a clean sweep and
+the URL with `/fail` appended, carrying the errors, after a failed one.
 
 ### `snapshot_db`
 

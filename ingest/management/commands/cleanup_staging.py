@@ -32,17 +32,20 @@ The command reports what it would delete and writes nothing unless
 The retention period is ``STAGING_RETENTION_DAYS``; ``--days`` replaces
 it for one run.
 
-The host runs it daily with ``--apply``. A file that cannot be deleted,
-or a sweep that cannot run at all, is a failure: it exits non-zero,
-and when ``STAGING_SWEEP_PING_URL`` is set an applied run requests it
-after a clean sweep and requests it with ``/fail`` appended, carrying
-the errors, after a failed one. A report-only run never pings, since
-it would say a sweep happened when none did.
+The host runs it daily with ``--apply``. A file whose age cannot be
+read or that cannot be deleted is reported and passed over, and the
+sweep goes on to the rest; the run then counts as failed, as does a
+sweep that cannot run at all. A failed run exits non-zero, and when
+``STAGING_SWEEP_PING_URL`` is set an applied run requests it after a
+clean sweep and requests it with ``/fail`` appended, carrying the
+errors, after a failed one. A report-only run never pings, since it
+would say a sweep happened when none did.
 """
 
 from datetime import timedelta
 
 import httpx
+from botocore.exceptions import ClientError
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand, CommandError
@@ -67,6 +70,17 @@ def referenced_image_names():
         for name in ScanResult.objects.values_list("image", flat=True)
         if name
     }
+
+
+def is_missing(exc):
+    """Whether *exc* says the file is not there: FileSystemStorage
+    raises FileNotFoundError, and S3 answers 404."""
+    if isinstance(exc, ClientError):
+        return (
+            exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            == 404
+        )
+    return isinstance(exc, FileNotFoundError)
 
 
 def staging_files(storage=None):
@@ -159,10 +173,19 @@ class Command(BaseCommand):
             f"{'Images held by those rows:':<27}{discarded_files}"
         )
         self.stdout.write(f"{'Orphaned images:':<27}{orphans}")
+        self.stdout.write(f"{'Errors:':<27}{len(errors)}")
 
         if not apply_changes:
             if total:
                 self.stdout.write("\nRe-run with --apply to delete.")
+            return
+        if errors:
+            self.stdout.write(
+                self.style.ERROR(
+                    f"\nCleanup finished with {len(errors)} error(s): "
+                    f"{total} item(s) removed."
+                )
+            )
             return
         self.stdout.write(
             self.style.SUCCESS(f"\nCleanup complete: {total} item(s) removed.")
@@ -187,9 +210,10 @@ class Command(BaseCommand):
         """Delete *queryset* and its files, returning ``(rows, files)``.
 
         The file goes first and explicitly, because deleting the row
-        through the ORM leaves it on disk. A file whose delete fails is
-        added to *errors* and left; the row still goes, and the next run
-        sweeps the file as an orphan once nothing references it.
+        through the ORM leaves it on disk. A file whose delete fails, for
+        any reason, is added to *errors* and left; the row still goes,
+        and the next run sweeps the file as an orphan once nothing
+        references it.
         """
         rows = 0
         files = 0
@@ -206,9 +230,8 @@ class Command(BaseCommand):
             if name:
                 try:
                     scan.image.delete(save=False)
-                except OSError as exc:
-                    self.stderr.write(f"    could not delete {name}: {exc}")
-                    errors.append(f"could not delete {name}: {exc}")
+                except Exception as exc:  # noqa: BLE001
+                    self._error(errors, f"could not delete {name}: {exc}")
                 else:
                     files += 1
             scan.delete()
@@ -219,7 +242,10 @@ class Command(BaseCommand):
         """Delete staged files no row references, returning the count.
 
         Age is the file's modification time rather than a row's
-        timestamp, because an orphan has no row to ask.
+        timestamp, because an orphan has no row to ask. A file that has
+        gone since the listing is passed over; one whose age cannot be
+        read, or that cannot be deleted, for any other reason is added
+        to *errors* and left for the next run.
         """
         storage = default_storage
         removed = 0
@@ -230,8 +256,11 @@ class Command(BaseCommand):
             try:
                 if storage.get_modified_time(name) >= cutoff:
                     continue
-            except OSError:
-                # Vanished between the walk and the lookup.
+            except Exception as exc:  # noqa: BLE001
+                if not is_missing(exc):
+                    self._error(
+                        errors, f"could not read the age of {name}: {exc}"
+                    )
                 continue
             self.stdout.write(f"  orphan {name}")
             if not apply_changes:
@@ -239,10 +268,13 @@ class Command(BaseCommand):
                 continue
             try:
                 storage.delete(name)
-            except OSError as exc:
-                self.stderr.write(f"    could not delete {name}: {exc}")
-                errors.append(f"could not delete {name}: {exc}")
+            except Exception as exc:  # noqa: BLE001
+                self._error(errors, f"could not delete {name}: {exc}")
             else:
                 removed += 1
 
         return removed
+
+    def _error(self, errors, message):
+        self.stderr.write(f"    {message}")
+        errors.append(message)
