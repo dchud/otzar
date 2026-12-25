@@ -53,9 +53,11 @@ uv run mkdocs build --strict
 # stamp, which needs the file on disk, and the browser tests would
 # otherwise run against an unstyled application and mostly pass.
 # `--force` because the command's own freshness check watches only the
-# source CSS, never the templates it scans for classes.
+# source CSS, never the templates it scans for classes. DEBUG=true lets
+# Django start where there is no .env, as in a git worktree; the
+# stylesheet does not depend on it.
 step "stylesheet"
-uv run python manage.py tailwind build --force
+DEBUG=true uv run python manage.py tailwind build --force
 
 step "unit tests"
 uv run pytest --ignore=tests/e2e -q

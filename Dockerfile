@@ -56,10 +56,15 @@ COPY . .
 # each container a different file timestamp -- which is what the
 # stylesheet URL's cache-busting stamp is read from, so browsers would
 # refetch unchanged CSS after every restart.
-RUN python manage.py tailwind build --force
+#
+# DEBUG=true on these two steps only lets Django start without the
+# production SECRET_KEY, which the image never holds; neither the
+# stylesheet nor the collected files depend on it. It is not set in the
+# image, and the entrypoint refuses to serve with it.
+RUN DEBUG=true python manage.py tailwind build --force
 
 # Collect static files (uses whitenoise, no volume needed)
-RUN python manage.py collectstatic --noinput
+RUN DEBUG=true python manage.py collectstatic --noinput
 
 COPY entrypoint.sh /entrypoint.sh
 COPY litestream-config.sh /usr/local/bin/litestream-config

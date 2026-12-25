@@ -50,7 +50,7 @@ def test_app_logger_levels_follow_debug_setting():
     configured from the real startup value, and that override does
     not reconfigure logging.
     """
-    debug_at_startup = os.environ.get("DEBUG", "true").lower() in (
+    debug_at_startup = os.environ.get("DEBUG", "false").lower() in (
         "true",
         "1",
         "yes",
