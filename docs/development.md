@@ -18,6 +18,13 @@
     cp .env.example .env
     ```
 
+    The copy sets `DEBUG=true`, which local development needs. Absent or
+    false, the settings run as production does: error pages show nothing
+    of the settings, cookies are sent only over HTTPS, and the app
+    refuses to start on the fallback `SECRET_KEY`. The settings read only
+    this `.env`, the one beside `manage.py`; a checkout inside another
+    one, such as a git worktree, needs a copy of its own.
+
     At minimum, set `SECRET_KEY`. Generate one with:
 
     ```bash
@@ -682,6 +689,13 @@ just test -k "test_marc"  # run only matching tests
 need it: a unit test asserts the stylesheet URL carries a cache-busting
 stamp, which reads the file from disk, and the browser suite renders
 real pages.
+
+The suites need no `.env`. `tests/environment.py`, which pytest loads
+before the settings, sets `DEBUG=true` where the environment does not
+set it, and the stylesheet build in `just tailwind` and
+`./scripts/check.sh` sets it too, so a git worktree with no `.env` of
+its own runs both. `just dev` and other `manage.py` commands read
+`.env` and need one.
 
 Every page is sent a Content-Security-Policy (`SECURE_CSP` in
 `otzar/settings.py`), and the browser suite fails on anything the

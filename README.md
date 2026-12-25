@@ -57,7 +57,7 @@ one.
 
 ```bash
 uv sync
-cp .env.example .env          # set SECRET_KEY and ANTHROPIC_API_KEY
+cp .env.example .env          # sets DEBUG=true; add ANTHROPIC_API_KEY
 just migrate
 just createsuperuser
 just dev

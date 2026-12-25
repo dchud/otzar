@@ -4,20 +4,22 @@ System administration reference for the otzar catalog application.
 
 ## Configuration reference
 
-All configuration is via environment variables, loaded from a `.env` file or
-set in the environment of the running process. See `.env.example` for a
-template. A setting left empty takes its default, except `DEBUG`, where empty
-means false.
+All configuration is via environment variables, loaded from the `.env` file
+beside `manage.py` or set in the environment of the running process; a
+variable set in the environment wins over the file. No other `.env` is read,
+such as one in a directory above. See `.env.example` for a template. A
+setting left empty takes its default.
 
 ### Django core
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `SECRET_KEY` | Yes (production) | Insecure dev fallback | Django secret key. With `DEBUG` false the app refuses to start on the fallback or an empty value. Generate with: `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
-| `DEBUG` | No | `true` | Set to `false` in production. Accepts `true`, `1`, `yes` (case-insensitive). |
+| `DEBUG` | No | `false` | `true` for local development, as `.env.example` sets it. Accepts `true`, `1`, `yes` (case-insensitive); anything else, or no value, is false. The container image refuses to start with it true unless `ALLOW_DEBUG` is also true. |
+| `ALLOW_DEBUG` | No | (empty) | `true` lets the container image start with `DEBUG` true, which it otherwise refuses: with `DEBUG` on, a failing page shows the visitor the settings and source, and the HTTPS cookie and HSTS settings are off. For a container run on purpose to see a fault, never for the site. |
 | `ALLOWED_HOSTS` | No | `localhost,127.0.0.1` | Comma-separated list of hostnames the app will serve. In production, set to the hostname the site is served from. |
 | `CSRF_TRUSTED_ORIGINS` | No | (empty) | Comma-separated list of origins for CSRF validation. Set to the full site URL including scheme (e.g. `https://catalog.example.org`). |
-| `DATA_DIR` | No | Project root | Directory for the SQLite database, the caches, and media files. In production, point it at storage that survives a restart or a rebuilt container. Locally, defaults to the project directory. |
+| `DATA_DIR` | No | Project root | Directory for the SQLite database, the caches, and media files. In production, point it at storage that survives a restart or a rebuilt container. Locally, defaults to the project directory. A relative path is taken from the project directory, not from where the command was started. |
 | `TIME_ZONE` | No | `UTC` | IANA time zone name for the site, e.g. `America/New_York`. Sets where a day begins and ends -- the daily OCR cap resets at midnight in this zone -- and how times are shown. Stored timestamps are UTC whatever this is set to, so changing it moves no data. The app refuses to start on a name it does not recognize. |
 | `FORWARDED_ALLOW_IPS` | Yes (production) | `127.0.0.1` | Address of the reverse proxy, read by `entrypoint.sh` and passed to gunicorn's `--forwarded-allow-ips`. Gunicorn passes `X-Forwarded-*` headers through to Django only from this address. With the proxy on the host and the app in a container, set it to the Docker bridge address the proxy's requests arrive from. |
 

@@ -9,9 +9,14 @@ from dotenv import load_dotenv
 
 from otzar import build_info
 
-load_dotenv()
-
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# The project's own .env, beside manage.py, and no other. Given no path,
+# python-dotenv searches upward from this file and loads the first .env
+# it meets, so a checkout inside another one -- a git worktree under
+# tmp/ -- would run on the outer checkout's settings and keys. Variables
+# already in the environment win over the file.
+load_dotenv(BASE_DIR / ".env")
 
 # Resolved here so it is read once per process, at startup. Shelling out
 # to git during a render would pay a subprocess on every page for a
@@ -24,13 +29,21 @@ _DEV_SECRET_KEY = "django-insecure-dev-only-change-me"
 # same way an absent one does.
 SECRET_KEY = os.environ.get("SECRET_KEY") or _DEV_SECRET_KEY
 
-DEBUG = os.environ.get("DEBUG", "true").lower() in ("true", "1", "yes")
+# False unless set: a .env that has lost the line, or the image run
+# without one, serves as production does rather than showing settings
+# and paths on its error pages. Local development sets DEBUG=true in
+# .env, as .env.example does. entrypoint.sh reads the value the same
+# way.
+DEBUG = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 
 # The fallback is published in this file, so a production process
 # running on it signs sessions and CSRF tokens with a key anyone can
 # read. Refuse to start rather than run that way.
 if not DEBUG and SECRET_KEY == _DEV_SECRET_KEY:
-    raise ImproperlyConfigured("SECRET_KEY must be set when DEBUG is false.")
+    raise ImproperlyConfigured(
+        "SECRET_KEY must be set when DEBUG is false. For local "
+        "development, copy .env.example to .env, which sets DEBUG=true."
+    )
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -128,8 +141,10 @@ WSGI_APPLICATION = "otzar.wsgi.application"
 
 # Root for persistent data: the SQLite database, the file-based caches
 # and uploaded media all live under it. Point it at storage that
-# outlives the process; defaults to the project directory.
-DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR).resolve()
+# outlives the process; defaults to the project directory. A relative
+# path is taken from the project directory, as .env is, not from
+# wherever the command was started.
+DATA_DIR = (BASE_DIR / (os.environ.get("DATA_DIR") or BASE_DIR)).resolve()
 
 # Both caches are file caches, so that the worker processes share them.
 # A FileBasedCache keeps one file per entry. A write that finds

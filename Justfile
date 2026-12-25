@@ -57,11 +57,13 @@ check-quick:
 # `--force` is not optional. Without it the command rebuilds only when
 # assets/input.css is newer than the output, and the classes that go
 # stale are the ones a template added -- which that check never looks at.
-# A full build takes about a second.
+# A full build takes about a second. DEBUG=true lets Django start
+# without a .env, as in a git worktree; the stylesheet does not depend
+# on it.
 
 # Build Tailwind CSS from scratch
 tailwind:
-    uv run python manage.py tailwind build --force
+    DEBUG=true uv run python manage.py tailwind build --force
 
 # Load test/demo data
 load-test-data:
