@@ -299,12 +299,14 @@ class Found:
     def cards(self):
         return [card for group in self.groups for card in group.cards]
 
-    @property
-    def sources(self):
-        """The catalogs the records are from: "the National Library of
-        Israel and the Library of Congress"."""
-        sources = dict.fromkeys(card.source_named for card in self.cards)
-        return words(source for source in sources if source)
+
+def sources(candidates):
+    """The catalogs *candidates* are from, in the order they were found:
+    "the National Library of Israel and the Library of Congress"."""
+    found = dict.fromkeys(
+        named(candidate.get("source_catalog")) for candidate in candidates
+    )
+    return words(source for source in found if source)
 
 
 def lay_out(candidates, matches=None, isbn=""):
