@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import boto3
 import httpx
 import pytest
+from botocore.exceptions import ClientError
 from django.core.management import CommandError, call_command
 from moto import mock_aws
 
@@ -121,10 +122,58 @@ def test_snapshot_leaves_no_copy_behind(s3, database):
     ]
 
 
-def test_no_monthly_copy_after_the_first(s3, database):
+def test_a_months_first_snapshot_is_its_monthly_copy(s3, database):
+    """The instance can be stopped on the 1st, or that day's run fail,
+    so the month's copy comes from its first snapshot, on any day."""
+    backups.take_snapshot(s3, BUCKET, now=datetime(2026, 9, 3, 7, tzinfo=UTC))
+
+    manifest = json.loads(read(s3, "monthly/2026/09/manifest.json"))
+    assert manifest["created_at"] == "2026-09-03T07:00:00+00:00"
+    assert read(s3, "monthly/2026/09/db.sqlite3.gz") == read(
+        s3, "snapshots/2026/09/03/db.sqlite3.gz"
+    )
+
+
+def test_later_snapshots_leave_the_monthly_copy_alone(s3, database):
+    for day, hour in ((1, 7), (1, 9), (2, 7)):
+        now = datetime(2026, 9, day, hour, tzinfo=UTC)
+        backups.take_snapshot(s3, BUCKET, now=now)
+
+    manifest = json.loads(read(s3, "monthly/2026/09/manifest.json"))
+    assert manifest["created_at"] == "2026-09-01T07:00:00+00:00"
+
+
+def test_a_monthly_copy_cut_short_is_made_again(s3, database):
+    """The manifest is copied second, so a month holding the database
+    and no manifest is one whose copy stopped part-way."""
+    s3.put_object(
+        Bucket=BUCKET, Key="monthly/2026/09/db.sqlite3.gz", Body=b"cut"
+    )
+
     backups.take_snapshot(s3, BUCKET, now=datetime(2026, 9, 2, tzinfo=UTC))
 
+    assert read(s3, "monthly/2026/09/db.sqlite3.gz") == read(
+        s3, "snapshots/2026/09/02/db.sqlite3.gz"
+    )
+    manifest = json.loads(read(s3, "monthly/2026/09/manifest.json"))
+    assert manifest["created_at"] == "2026-09-02T00:00:00+00:00"
+
+
+def test_a_refused_monthly_check_fails_the_snapshot(s3, database):
+    """Only a missing copy is written. A check the bucket refuses would
+    otherwise replace the month's copy every day, and is reported."""
+    refused = ClientError(
+        {"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadObject"
+    )
+
+    with (
+        patch.object(s3, "head_object", side_effect=refused),
+        pytest.raises(ClientError),
+    ):
+        backups.take_snapshot(s3, BUCKET, now=datetime(2026, 9, 2, tzinfo=UTC))
+
     assert not any(key.startswith("monthly/") for key in keys(s3))
+    assert backups.LATEST_KEY not in keys(s3)
 
 
 def test_dated_keys_are_utc_whatever_the_local_zone(s3, database):

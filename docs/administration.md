@@ -470,11 +470,13 @@ uploads it:
 |---|---|---|
 | `snapshots/YYYY/MM/DD/db.sqlite3.gz` | The database | 35 days |
 | `snapshots/YYYY/MM/DD/manifest.json` | Record count, commit, time | 35 days |
-| `monthly/YYYY/MM/` | A copy of the pair taken on the 1st | 400 days |
+| `monthly/YYYY/MM/` | A copy of the first pair taken that month | 400 days |
 | `snapshots/latest.json` | The newest manifest | Replaced daily |
 
-Dates in keys are UTC. The retention periods are the bucket's lifecycle rules,
-not the command's. The host's scheduler runs the command daily, as
+Dates in keys are UTC. The monthly copy is made from the month's first
+snapshot, on whatever day it is taken, so a month whose 1st was missed still
+gets one. The retention periods are the bucket's lifecycle rules, not the
+command's. The host's scheduler runs the command daily, as
 `docker compose exec app python manage.py snapshot_db`, and a deploy runs it
 with `--no-ping` before replacing the image.
 

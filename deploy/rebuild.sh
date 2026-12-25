@@ -9,7 +9,7 @@
 #   --at TIME    the replica's state at TIME (RFC 3339, e.g.
 #                2026-09-22T14:00:00Z), within its seven days of history
 #   --snapshot   a daily snapshot (YYYY-MM-DD, kept 35 days) or the
-#                monthly one taken on the 1st (YYYY-MM, kept 13 months)
+#                monthly one, the month's first (YYYY-MM, kept 13 months)
 #   --from PATH  restore from this replica path instead of the one in
 #                .env, such as the path in use before an earlier rebuild
 #
