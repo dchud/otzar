@@ -8,16 +8,19 @@ from catalog.models import Author, Record
 from catalog.search import ensure_fts_table, index_record
 from tests.e2e.conftest import login, search_results
 
+SUPERUSER = "testsuperuser"
+
 
 @pytest.fixture
-def admin_user(db):
+def superuser(db):
+    """Someone who can change any record in the admin."""
     return User.objects.create_superuser(
-        username="testadmin", password="testpass123", email="a@example.com"
+        username=SUPERUSER, password="testpass123", email="a@example.com"
     )
 
 
 @pytest.fixture
-def indexed_record(db, admin_user):
+def indexed_record(db, superuser):
     ensure_fts_table()
     author = Author.objects.create(name="Halevi, Yehudah")
     record = Record.objects.create(title="Sefer ha-Kuzari")
@@ -39,7 +42,7 @@ class TestAdminEditsReachSearch:
     def test_a_retitled_record_is_found_under_its_new_title(
         self, page, live_server, indexed_record
     ):
-        login(page, live_server)
+        login(page, live_server, username=SUPERUSER)
         page.goto(
             f"{live_server.url}/admin/catalog/record/"
             f"{indexed_record.pk}/change/"
@@ -60,7 +63,7 @@ class TestAdminEditsReachSearch:
         self, page, live_server, indexed_record
     ):
         author = indexed_record.authors.first()
-        login(page, live_server)
+        login(page, live_server, username=SUPERUSER)
         page.goto(
             f"{live_server.url}/admin/catalog/author/{author.pk}/change/"
         )

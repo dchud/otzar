@@ -38,7 +38,7 @@ HEBREW_TO_CAPITAL = """async () => {
 
 
 @pytest.fixture
-def hebrew_record(db, staff_user):
+def record_with_a_hebrew_title(db, staff_user):
     ensure_fts_table()
     record = Record.objects.create(
         title=HEBREW_TITLE,
@@ -57,7 +57,7 @@ def record_url(live_server, record):
 @pytest.mark.django_db(transaction=True)
 class TestFaces:
     def test_the_faces_come_from_the_site(
-        self, page, live_server, hebrew_record
+        self, page, live_server, record_with_a_hebrew_title
     ):
         blocked = []
 
@@ -69,7 +69,7 @@ class TestFaces:
                 route.abort("connectionfailed")
 
         page.route("**/*", only_the_site)
-        page.goto(record_url(live_server, hebrew_record))
+        page.goto(record_url(live_server, record_with_a_hebrew_title))
         faces = page.evaluate(LOADED_FACES)
 
         sans = [face for face in faces if face["family"] == "Otzar Sans"]
