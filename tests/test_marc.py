@@ -1493,3 +1493,47 @@ class TestObsoleteSeriesStatementAndIssn:
         record = _record_with([("490", "1", "$aA series")])
 
         assert parse_record(record)["series_issn"] is None
+
+
+class TestOclcNumber:
+    """035 $a, as WorldCat writes the number: its digits alone."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "(OCoLC)1291697920",
+            "(OCoLC)on1291697920",
+            "on1291697920",
+            " (OCoLC) on1291697920 ",
+        ],
+    )
+    def test_a_long_number_loses_its_prefix(self, value):
+        record = marc_record(("035", f"$a{value}"))
+        assert parse_record(record)["oclc"] == "1291697920"
+
+    @pytest.mark.parametrize(
+        "value, number",
+        [
+            ("(OCoLC)ocm00012345", "12345"),
+            ("ocm00012345", "12345"),
+            ("(OCoLC)ocn123456789", "123456789"),
+            ("ocn123456789", "123456789"),
+            ("(OCoLC)00012345", "12345"),
+        ],
+    )
+    def test_a_shorter_number_loses_its_padding_too(self, value, number):
+        record = marc_record(("035", f"$a{value}"))
+        assert parse_record(record)["oclc"] == number
+
+    def test_another_systems_number_is_not_an_oclc_number(self):
+        record = marc_record(
+            ("035", "$a(DE-599)DNB840117906"),
+            ("035", "$a(OCoLC)ocm00012345"),
+        )
+        assert parse_record(record)["oclc"] == "12345"
+
+    @pytest.mark.parametrize(
+        "value", ["(DE-599)DNB840117906", "(OCoLC)", "(OCoLC)M-ESTCN"]
+    )
+    def test_without_one_there_is_none(self, value):
+        assert parse_record(marc_record(("035", f"$a{value}")))["oclc"] is None

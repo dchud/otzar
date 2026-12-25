@@ -280,7 +280,10 @@ Links a Record to external identifiers: ISBN, LCCN, LC classification
 source's own control number, typed by the source's code. The sources whose
 numbers are kept are `OWN_NUMBERS` in `sources/catalogs.py`: every catalog but
 LC, whose number is the LCCN, and Open Library. Compound unique constraint on
-(record, type, value).
+(record, type, value). An OCLC number is kept as WorldCat writes it, the
+digits alone: the prefixes a catalog writes before it in 035 `$a`, `(OCoLC)`,
+`ocm`, `ocn` and `on`, are dropped, and so are the zeros an `ocm` number is
+padded with.
 
 ### TitlePageImage
 
