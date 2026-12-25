@@ -238,7 +238,8 @@ fi
 # A start that fails exits the container, and Docker restarts it, so a
 # restart ends the wait at once. A container that compose left running,
 # because nothing about it changed, reports the step it reached and is
-# followed the same way.
+# followed the same way. An image whose entrypoint writes no step, as a
+# rollback to an older one may be, is followed by /health/ alone.
 start_limit=900
 health_limit=60
 
@@ -259,6 +260,13 @@ check_running() {
         start_failed "the app exited during its start and was restarted"
 }
 
+# Straight to Caddy on this host, whatever DNS and the firewall say,
+# with the site's name for the certificate and the Host header.
+healthy() {
+    curl -fs -o /dev/null --max-time 5 \
+        --resolve "$site:443:127.0.0.1" "https://$site/health/"
+}
+
 waited_from=$SECONDS
 deadline=$((SECONDS + start_limit))
 shown=
@@ -268,6 +276,7 @@ while :; do
     step=$(docker compose exec -T "$APP_SERVICE" \
         cat /run/otzar-start 2> /dev/null) || step=
     [[ $step == "starting gunicorn" ]] && break
+    [[ -z $step ]] && healthy && break
     if [[ -n $step && $step != "$shown" ]]; then
         echo "deploy: app: $step"
         shown=$step
@@ -281,13 +290,10 @@ while :; do
     fi
     sleep 2
 done
-echo "deploy: app: starting gunicorn"
+echo "deploy: app: ${step:-answering}"
 
-# Straight to Caddy on this host, whatever DNS and the firewall say,
-# with the site's name for the certificate and the Host header.
 deadline=$((SECONDS + health_limit))
-until curl -fs -o /dev/null --max-time 5 \
-    --resolve "$site:443:127.0.0.1" "https://$site/health/"; do
+until healthy; do
     check_running
     if ((SECONDS >= deadline)); then
         start_failed "https://$site/health/ did not answer within $health_limit s of gunicorn starting"

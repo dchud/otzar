@@ -481,7 +481,9 @@ then sends that commit's `deploy/` directory to the instance and runs
    starts;
 4. prints each of those steps as the app reaches it, for up to 15 minutes,
    since migrating and rebuilding the index take longer as the catalog grows,
-   then waits up to 60 seconds for `/health/` to answer through Caddy;
+   then waits up to 60 seconds for `/health/` to answer through Caddy; an
+   image whose entrypoint reports no steps, as an older one in a rollback may
+   be, is followed by `/health/` alone;
 5. removes older images, keeping the previous one, and prints the age of the
    newest backups and, again, how to roll back.
 
