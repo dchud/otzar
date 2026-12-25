@@ -80,6 +80,11 @@ def database_path() -> Path:
     return Path(settings.DATABASES["default"]["NAME"])
 
 
+def free_megabytes(path: Path) -> int:
+    """Free space, in whole megabytes, on the disk that holds *path*."""
+    return shutil.disk_usage(path).free // 2**20
+
+
 def copy_database(source: Path, destination: Path) -> int:
     """Copy *source* to *destination* with SQLite's online backup API.
 

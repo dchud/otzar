@@ -383,7 +383,8 @@ Then it asks for four values it does not show:
   site has no OCR until it is set with `just env-set ANTHROPIC_API_KEY`.
 - `BACKUP_PING_URL` and `STAGING_SWEEP_PING_URL`, the dead-man's-switch
   checks for the [scheduled jobs](#scheduled-jobs). Either can be left
-  empty.
+  empty, and `just configure` then says that a failed run will be recorded
+  only on the instance; [Check-ins](#check-ins) sets them up later.
 
 Keep all of these in a password manager: they are what a new `.env` needs
 that `configure.sh` cannot supply. Everything else in the file is generated,
@@ -438,6 +439,7 @@ Then create the first account and check the rest:
     `free -m` shows how much of the 1 GiB and the swap the app and the test
     restore use together. The journal ends with the test restore's report
     and `Finished otzar-task@snapshot.service`.
+6. Set up the [check-ins](#check-ins), so that a failure reaches you.
 
 ## Publishing an image
 
@@ -530,7 +532,7 @@ published image stays in GHCR.
 | `just env-set KEY=value` | Changes a setting in the instance's `.env` and recreates the app with it |
 | `just env-set KEY` | The same, asking for the value, which keeps a secret out of shell history |
 | `just deploy-logs` | Follows the app's logs from the last 200 lines; arguments such as `--since 1h` pass to `docker compose logs` |
-| `just backup-status` | Prints the age of the newest replica object and of the latest snapshot |
+| `just backup-status` | Prints the free disk space, whether each check URL is set, and the age of the newest replica object and of the latest snapshot |
 | `just maintenance on` / `off` | Shows or clears the maintenance page |
 | `just rebuild ...` | Rebuilds the database from a backup |
 
@@ -564,8 +566,52 @@ ssh otzar systemctl --failed                             # any failed run
 
 A run's output stays in the instance's journal. With a ping URL set, the
 check service behind it alerts when a success ping is late, which covers a
-job that failed and a timer that stopped firing. Until those URLs are set,
-`systemctl --failed` is the record of a failed run.
+job that failed and a timer that stopped firing. Without one,
+`systemctl --failed` on the instance is the only record of a failed run, and
+`manage.py check` warns (`otzar.W002`, `otzar.W003`).
+
+## Check-ins
+
+The instance sends no alerts itself. A failure reaches the owner through two
+outside services, set up once:
+
+- A dead-man's-switch service, such as healthchecks.io, for the two daily
+  jobs. Each job requests its check's URL after a good run, and the URL with
+  `/fail` appended after a bad one. The service alerts when a success ping is
+  late or a failure ping arrives, so a timer that stopped firing is caught as
+  well as a failed run. The snapshot also fails when the disk that holds the
+  database has less than `DISK_FREE_MIN_MB` free, so a filling disk is
+  reported through the same check.
+- An uptime monitor that requests `https://<site>/health/` every few minutes
+  and alerts on anything but `200`. It catches what the daily jobs cannot: the
+  instance stopped, the app's container restarting without end (Caddy
+  answers `502`), the database unreadable (`503`), and a DNS or certificate
+  problem. A dead-man's-switch service only waits for pings and requests
+  nothing, so this is a second service, such as UptimeRobot.
+
+To set them up:
+
+1. At the dead-man's-switch service, make two checks, one for the snapshot
+   and one for the staging sweep, each with a period of one day, a grace time
+   of two hours and an email alert.
+2. Put their URLs on the instance. Without `=value`, `just env-set` asks for
+   each, which keeps it out of shell history and the instance's logs:
+
+    ```sh
+    just env-set BACKUP_PING_URL
+    just env-set STAGING_SWEEP_PING_URL
+    ```
+
+3. `just backup-status` shows both as `set`.
+4. Run each job once, and check that its ping arrives at the service:
+
+    ```sh
+    ssh otzar sudo systemctl start otzar-task@staging-sweep
+    ssh otzar sudo systemctl start otzar-task@snapshot
+    ```
+
+5. At the uptime monitor, add an HTTP check of `https://<site>/health/` every
+   five minutes, with an email alert.
 
 ## Where secrets live
 

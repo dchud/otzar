@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -65,6 +66,9 @@ def s3(monkeypatch, settings):
     settings.LITESTREAM_REPLICA_PATH = REPLICA
     settings.LITESTREAM_MODE = "replicate"
     settings.BACKUP_PING_URL = ""
+    # The disk check reads the machine running the tests; a floor of
+    # nothing keeps every other test independent of its free space.
+    settings.DISK_FREE_MIN_MB = 0
     settings.BUILD_INFO = BuildInfo(commit="abc1234")
     with mock_aws():
         client = boto3.client("s3", region_name="us-east-1")
@@ -346,6 +350,52 @@ def test_a_failed_snapshot_pings_failure(s3, database, settings):
 
 
 @pytest.mark.django_db
+def test_a_disk_short_of_space_pings_failure(s3, database, settings):
+    """The snapshot and the replica test still run, so the failure
+    ping says everything that is wrong, not only the first thing."""
+    settings.BACKUP_PING_URL = PING
+    settings.DISK_FREE_MIN_MB = 1024
+
+    with (
+        litestream_runs(s3),
+        patch.object(backups, "free_megabytes", return_value=300),
+        patch(f"{COMMAND}.httpx.get") as get,
+        patch(f"{COMMAND}.httpx.post") as post,
+        pytest.raises(
+            CommandError,
+            match=r"disk: 300 MB free .* under DISK_FREE_MIN_MB \(1024\)",
+        ),
+    ):
+        run()
+
+    get.assert_not_called()
+    assert post.call_args.args == (PING + "/fail",)
+    assert b"300 MB free" in post.call_args.kwargs["content"]
+    assert "snapshots/latest.json" in keys(s3)
+
+
+@pytest.mark.django_db
+def test_the_disk_check_reports_the_free_space(s3, database):
+    with (
+        litestream_runs(s3),
+        patch.object(backups, "free_megabytes", return_value=5000),
+    ):
+        out = run()
+
+    assert "disk: 5000 MB free" in out
+
+
+def test_free_space_is_read_from_the_disk(tmp_path):
+    usage = SimpleNamespace(total=0, used=0, free=3 * 2**20 + 1)
+    with patch.object(
+        backups.shutil, "disk_usage", return_value=usage
+    ) as disk_usage:
+        assert backups.free_megabytes(tmp_path) == 3
+
+    disk_usage.assert_called_once_with(tmp_path)
+
+
+@pytest.mark.django_db
 def test_without_a_ping_url_nothing_is_requested(s3, database):
     with (
         litestream_runs(s3),
@@ -490,6 +540,23 @@ def test_backup_status_names_the_newest_backups_and_their_ages(s3):
     assert (
         f"snapshot s3://{BUCKET}/snapshots/2026/09/24/db.sqlite3.gz: "
         f"taken {taken:%Y-%m-%dT%H:%M:%SZ}, 2 hours ago, 3 records" in out
+    )
+
+
+def test_backup_status_says_who_would_be_told(s3, settings):
+    settings.BACKUP_PING_URL = PING
+    settings.STAGING_SWEEP_PING_URL = ""
+    settings.DISK_FREE_MIN_MB = 1024
+
+    with patch.object(backups, "free_megabytes", return_value=5000):
+        out = status()
+
+    assert "disk: 5000 MB free (snapshot_db fails under 1024)" in out
+    assert "BACKUP_PING_URL: set" in out
+    assert PING not in out
+    assert (
+        "STAGING_SWEEP_PING_URL: not set, so a failure of the daily "
+        "staging sweep is recorded only in the instance's journal" in out
     )
 
 

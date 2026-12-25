@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -9,14 +11,20 @@ from django.urls import include, path
 from catalog.search_views import catalog_search
 from otzar.views import LogoutView, robots_txt
 
+logger = logging.getLogger(__name__)
+
 
 def health_check(request):
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
         return JsonResponse({"status": "ok"})
-    except Exception as e:  # noqa: BLE001 - any failure means unhealthy
-        return JsonResponse({"status": "error", "detail": str(e)}, status=503)
+    except Exception:
+        # Any failure means unhealthy. The error's text can name
+        # database files and settings, so it goes to the log, and the
+        # answer, which anyone can request, says only that it failed.
+        logger.exception("health check: the database query failed")
+        return JsonResponse({"status": "error"}, status=503)
 
 
 urlpatterns = [

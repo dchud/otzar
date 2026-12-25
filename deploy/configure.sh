@@ -147,6 +147,10 @@ else
     ask anthropic_api_key "ANTHROPIC_API_KEY (empty for none: no OCR)"
     ask backup_ping_url "BACKUP_PING_URL (empty for none)"
     ask staging_sweep_ping_url "STAGING_SWEEP_PING_URL (empty for none)"
+    [[ -n $backup_ping_url ]] ||
+        echo "configure: BACKUP_PING_URL is empty, so a failed backup is recorded only on the instance; see Check-ins in docs/deployment.md" >&2
+    [[ -n $staging_sweep_ping_url ]] ||
+        echo "configure: STAGING_SWEEP_PING_URL is empty, so a failed staging sweep is recorded only on the instance" >&2
 fi
 generated_password=
 if [[ -z $site_password ]]; then

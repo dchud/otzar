@@ -275,6 +275,16 @@ if LITESTREAM_MODE not in LITESTREAM_MODES:
 # and the URL with /fail appended after a bad one. Anyone holding it
 # can send the success ping, so it is kept with the secrets.
 BACKUP_PING_URL = os.environ.get("BACKUP_PING_URL", "").strip()
+# snapshot_db fails, and so pings /fail, when the disk holding DATA_DIR
+# has less free space than this, in megabytes. The database, the
+# staged photographs and the snapshot's scratch copy all live there.
+_disk_free_min = os.environ.get("DISK_FREE_MIN_MB", "").strip() or "1024"
+DISK_FREE_MIN_MB = int(_disk_free_min) if _disk_free_min.isdecimal() else -1
+if DISK_FREE_MIN_MB < 0:
+    raise ImproperlyConfigured(
+        f"DISK_FREE_MIN_MB is {_disk_free_min!r}; expected a whole "
+        "number of megabytes, 0 or more"
+    )
 
 # How long a discarded scan, and a staged image nothing references,
 # are kept before cleanup_staging deletes them. The scheduled sweep and
