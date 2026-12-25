@@ -12,6 +12,7 @@ __pycache__
 db.sqlite3*
 media/
 cache/
+gate/
 staticfiles/
 static/css/tailwind.css
 tmp/

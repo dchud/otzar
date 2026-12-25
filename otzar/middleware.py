@@ -1,7 +1,7 @@
 import hmac
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 from django.http import HttpResponse, HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.utils.http import escape_leading_slashes
@@ -16,6 +16,9 @@ SITE_PASSWORD_OK = "site_password_ok"
 # then waits. The count starts again that long after the last one.
 MAX_WRONG_PASSWORDS = 10
 WRONG_PASSWORD_WAIT = 60 * 60  # seconds
+
+# The cache that holds the counts: one of settings.CACHES.
+TRIES_CACHE = "gate"
 
 
 class RobotsTagMiddleware:
@@ -45,10 +48,11 @@ class SitePasswordMiddleware:
     password hash and the lockout bookkeeping that a login attempt
     costs. Authenticated users pass without it.
 
-    Wrong passwords are counted for each address in the cache, and past
-    ``MAX_WRONG_PASSWORDS`` the address is refused without looking at
-    what it sends. Guesses sent at the same moment can be counted as
-    one, which lets a few more through and no more than that.
+    Wrong passwords are counted for each address in the ``gate`` cache,
+    which nothing else writes to, and past ``MAX_WRONG_PASSWORDS`` the
+    address is refused without looking at what it sends. Guesses sent
+    at the same moment can be counted as one, which lets a few more
+    through and no more than that.
 
     Exempt paths are the health check, robots.txt, and the phone
     handoff URL, whose link signs the phone in by itself.
@@ -73,8 +77,9 @@ class SitePasswordMiddleware:
         if request.session.get(SITE_PASSWORD_OK):
             return self.get_response(request)
 
+        counts = caches[TRIES_CACHE]
         tries_key = f"site-password-tries:{client_ip(request)}"
-        tries = cache.get(tries_key, 0)
+        tries = counts.get(tries_key, 0)
         if tries >= MAX_WRONG_PASSWORDS:
             return self._page(
                 "<p>Too many wrong passwords have been entered from this "
@@ -86,7 +91,7 @@ class SitePasswordMiddleware:
         if request.method == "POST":
             guess = request.POST.get("site_password", "")
         if hmac.compare_digest(guess.encode(), password.encode()):
-            cache.delete(tries_key)
+            counts.delete(tries_key)
             request.session[SITE_PASSWORD_OK] = True
             # The POST was meant for the gate, not for the view
             # underneath, so load that view afresh with a GET. A path
@@ -99,7 +104,7 @@ class SitePasswordMiddleware:
 
         problem = ""
         if guess:
-            cache.set(tries_key, tries + 1, WRONG_PASSWORD_WAIT)
+            counts.set(tries_key, tries + 1, WRONG_PASSWORD_WAIT)
             problem = '<p role="alert">That password is not right.</p>\n'
         return self._page(
             '<form method="post">\n'

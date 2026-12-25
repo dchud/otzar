@@ -17,7 +17,7 @@ means false.
 | `DEBUG` | No | `true` | Set to `false` in production. Accepts `true`, `1`, `yes` (case-insensitive). |
 | `ALLOWED_HOSTS` | No | `localhost,127.0.0.1` | Comma-separated list of hostnames the app will serve. In production, set to the hostname the site is served from. |
 | `CSRF_TRUSTED_ORIGINS` | No | (empty) | Comma-separated list of origins for CSRF validation. Set to the full site URL including scheme (e.g. `https://catalog.example.org`). |
-| `DATA_DIR` | No | Project root | Directory for the SQLite database, cache, and media files. In production, point it at storage that survives a restart or a rebuilt container. Locally, defaults to the project directory. |
+| `DATA_DIR` | No | Project root | Directory for the SQLite database, the caches, and media files. In production, point it at storage that survives a restart or a rebuilt container. Locally, defaults to the project directory. |
 | `TIME_ZONE` | No | `UTC` | IANA time zone name for the site, e.g. `America/New_York`. Sets where a day begins and ends -- the daily OCR cap resets at midnight in this zone -- and how times are shown. Stored timestamps are UTC whatever this is set to, so changing it moves no data. The app refuses to start on a name it does not recognize. |
 | `FORWARDED_ALLOW_IPS` | Yes (production) | `127.0.0.1` | Address of the reverse proxy, read by `entrypoint.sh` and passed to gunicorn's `--forwarded-allow-ips`. Gunicorn passes `X-Forwarded-*` headers through to Django only from this address. With the proxy on the host and the app in a container, set it to the Docker bridge address the proxy's requests arrive from. |
 
@@ -151,12 +151,13 @@ so only someone who holds the shared password can reach them.
 
 Ten wrong site passwords from one address block that address at the gate for an
 hour after the last one. Logged-in users at that address are not affected, and
-the right password clears the count. The count is in the cache, not the
-database. To clear it, and everything else cached, before the hour is up:
+the right password clears the count. The counts are kept in a cache of their
+own, in `DATA_DIR/gate/`, not in the database or with the catalog responses. To
+clear them before the hour is up:
 
 ```bash
 uv run python manage.py shell -c \
-  "from django.core.cache import cache; cache.clear()"
+  "from django.core.cache import caches; caches['gate'].clear()"
 ```
 
 The limits are `MAX_WRONG_PASSWORDS` and `WRONG_PASSWORD_WAIT` in
@@ -410,6 +411,8 @@ What is worth keeping:
   `AWS_S3_MEDIA_BUCKET` is set.
 - `DATA_DIR/cache/` -- the file-based cache of catalog responses. They are
   fetched again when needed; no need to back it up.
+- `DATA_DIR/gate/` -- the site password gate's counts of wrong passwords, each
+  kept for an hour; no need to back it up.
 
 Static files are built into the container image and are not backed up either.
 

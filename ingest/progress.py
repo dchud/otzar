@@ -63,7 +63,10 @@ class SearchProgress:
     """Records one search's lines as its catalogs are asked and answer.
 
     The catalogs answer on threads of their own, so the lines are kept
-    here under a lock and written to the cache whole each time.
+    here under a lock and written to the cache whole each time. A record
+    the cache deletes to make room while the search runs is written
+    again, complete, with the next line; until then the page keeps
+    showing what it last had.
     """
 
     def __init__(self, key):
