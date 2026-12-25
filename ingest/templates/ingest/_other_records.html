@@ -21,7 +21,7 @@ Context:
     {% if offer.what %}
     <label class="offer-choice">
       <input type="checkbox" name="include" value="{{ offer.key }}" aria-describedby="offer-{{ offer.key }}"{% if offer.key in included %} checked{% endif %}>
-      <span>Add {{ offer.what }} from {% if offer.card.source == card.source %}another {{ offer.card.source }} record{% else %}the {{ offer.card.source }}{% endif %}</span>
+      <span>Add {{ offer.what }} from {% if offer.card.source == card.source %}another {{ offer.card.source }} record{% else %}{{ offer.card.source_named }}{% endif %}</span>
     </label>
     {% endif %}
     <div id="offer-{{ offer.key }}" class="offer-about">

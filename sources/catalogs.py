@@ -1,15 +1,21 @@
-"""The other libraries' catalogs, and how each is asked.
+"""The other libraries' catalogs, and how each is asked; and Open
+Library, which is not a library's catalog.
 
 One entry in ``CATALOGS`` holds everything that differs from one catalog
 to the next. Code that needs to know which catalogs there are, or
 anything about one of them, reads it from here, so a catalog that answers
 SRU with MARC is added by adding its entry.
 
+``SOURCES`` adds ``OPEN_LIBRARY`` to them: everywhere a record can come
+from, with the names a record's page gives each. How Open Library is
+asked is in ``sources.openlibrary``.
+
 An entry is plain data. ``in_use()`` is the one place that says which of
-them are asked.
+the catalogs are asked.
 """
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 # The steps of a title search: the name of each, and its CQL template.
 #
@@ -23,16 +29,39 @@ from dataclasses import dataclass
 Steps = tuple[tuple[str, str], ...]
 
 
-@dataclass(frozen=True)
-class Catalog:
-    """A library's catalog that answers SRU with MARC records."""
+@dataclass(frozen=True, kw_only=True)
+class Source:
+    """Somewhere a record can come from."""
+
+    # Whether it is a library's catalog.
+    library_catalog: ClassVar[bool] = False
 
     # What is stored with a record that came from it. It never changes.
     code: str
-    # As a sentence names it, after "the".
+    # Its name: "National Library of Israel", "Open Library".
     name: str
     # As a label names it, where there is room for a word: "DNB number".
     short: str
+    # The word a sentence puts before its name, if any.
+    article: str = "the"
+    # Whether the number it files a record under is kept as a number of its
+    # own. The Library of Congress's is the LCCN, which other catalogs give
+    # as well.
+    keeps_own_number: bool = True
+
+    @property
+    def in_a_sentence(self) -> str:
+        """Its name as a sentence gives it: "the National Library of
+        Israel", "Open Library"."""
+        return f"{self.article} {self.name}".strip()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Catalog(Source):
+    """A library's catalog that answers SRU with MARC records."""
+
+    library_catalog: ClassVar[bool] = True
+
     # The address of its SRU server. ``SRU_<code>_URL`` in the environment
     # stands in for it.
     url: str
@@ -41,10 +70,6 @@ class Catalog:
     version: str = "1.1"
     # What it calls MARC 21 in XML.
     schema: str = "marcxml"
-    # Whether the number it files a record under is kept as a number of its
-    # own. The Library of Congress's is the LCCN, which other catalogs give
-    # as well.
-    keeps_own_number: bool = True
     # Whether it is asked for an ISBN only when the others have nothing.
     last_resort: bool = False
     # How it is searched from a title page, the narrowest search first. With
@@ -170,9 +195,34 @@ CATALOGS = (
     ),
 )
 
-# The catalogs whose own number for a record is kept, by the type of number
-# it is, which is the catalog's code.
-OWN_NUMBERS = {c.code: c for c in CATALOGS if c.keeps_own_number}
+# Open Library, which gives its editions in JSON of its own, made from
+# library catalogs' records or from booksellers' data. It is asked for an
+# ISBN only when no catalog has a record for it. Its number for an edition
+# is the edition's key: "OL22378020M".
+OPEN_LIBRARY = Source(
+    code="OPENLIB", name="Open Library", short="Open Library", article=""
+)
+
+# Everywhere a record can come from.
+SOURCES = (*CATALOGS, OPEN_LIBRARY)
+
+# The sources whose own number for a record is kept, by the type of number
+# it is, which is the source's code.
+OWN_NUMBERS = {s.code: s for s in SOURCES if s.keeps_own_number}
+
+_BY_CODE = {s.code: s for s in SOURCES}
+
+
+def by_code(code: str | None) -> Source | None:
+    """The source with *code*, or None."""
+    return _BY_CODE.get(code or "")
+
+
+def named(code: str | None) -> str:
+    """The source with *code* as a sentence names it: "the Library of
+    Congress". A code that is no source's stands for itself."""
+    source = by_code(code)
+    return source.in_a_sentence if source else code or ""
 
 
 def in_use() -> tuple[Catalog, ...]:

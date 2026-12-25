@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.text import get_text_list
 
-from catalog.models import Record
+from sources.catalogs import named
 
 JPEG_SUFFIXES = {".jpg", ".jpeg"}
 
@@ -167,11 +167,9 @@ class ScanResult(models.Model):
         "the National Library of Israel or the Library of Congress". One
         it did not ask says why: "the Library of Congress (not asked,
         because it did not answer in the last five minutes)"."""
-        names = dict(Record._meta.get_field("source_catalog").choices)
         return get_text_list(
             [
-                f"the {names.get(code, code)}"
-                + (NOT_ASKED if code in self.not_asked else "")
+                named(code) + (NOT_ASKED if code in self.not_asked else "")
                 for code in self.unanswered
             ]
         )

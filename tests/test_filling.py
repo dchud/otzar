@@ -213,15 +213,15 @@ class TestTheRecord:
     def test_it_says_which_catalog_gave_what(self):
         record = _add(NLI, LC)
         assert record.source_line == (
-            "National Library of Israel; romanized title, romanized names, "
-            "page count, subjects, call number and LCCN from the Library of "
-            "Congress"
+            "the National Library of Israel; romanized title, romanized "
+            "names, page count, subjects, call number and LCCN from the "
+            "Library of Congress"
         )
         assert {s.source for s in Subject.objects.all()} == {"LC"}
 
     def test_one_made_from_a_single_record(self):
         record = _add(NLI)
-        assert record.source_line == "National Library of Israel"
+        assert record.source_line == "the National Library of Israel"
         assert not OtherSource.objects.exists()
         assert (record.title_romanized, record.subjects.count()) == ("", 0)
 
@@ -283,7 +283,8 @@ class TestTheRecord:
     def test_two_records_of_one_catalog(self):
         record = _add(_record("NLI"), _record("NLI", edition=["2nd ed."]))
         assert record.source_line == (
-            "National Library of Israel; edition from another of its records"
+            "the National Library of Israel; edition from another of its "
+            "records"
         )
 
 

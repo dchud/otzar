@@ -384,6 +384,11 @@ AXES_DISABLE_ACCESS_LOG = True
 # gate off; with DEBUG false, the otzar.W001 system check says so.
 SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "").strip()
 
+# The contact, usually an email address, that requests to Open Library
+# give in their User-Agent, as it asks an application to. Empty leaves
+# it out. See sources.openlibrary.
+OPEN_LIBRARY_CONTACT = os.environ.get("OPEN_LIBRARY_CONTACT", "").strip()
+
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"

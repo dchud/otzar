@@ -2,8 +2,9 @@
 one, and what is already here.
 
 A candidate is the dict ``sources.marc.parse_record`` makes of a
-catalog's record. It stays on its ``ScanResult``; a page names one by its
-key.
+catalog's record, or ``sources.openlibrary.read_edition`` of an Open
+Library edition, which has no MARC. It stays on its ``ScanResult``; a
+page names one by its key.
 """
 
 import hashlib
@@ -14,7 +15,7 @@ from catalog.isbn import both_forms
 from catalog.models import ExternalIdentifier, Record
 from catalog.utils import description_text, strip_marc_punctuation
 from sources.catalogs import OWN_NUMBERS
-from sources.marc import coded_year, stored_control_field
+from sources.marc import YEAR, coded_year, stored_control_field
 
 
 def candidate_key(candidate):
@@ -40,10 +41,12 @@ def find_candidate(scan, key):
 
 def candidate_year(candidate):
     """The year a candidate's record files by, and how much of it is
-    known, from 008 Date 1 in its MARC."""
-    return coded_year(
-        stored_control_field(candidate.get("source_marc"), "008")
-    )
+    known, from 008 Date 1 in its MARC. A record with no MARC carries
+    the two as ``year`` and ``year_precision``."""
+    marc = candidate.get("source_marc")
+    if marc is None:
+        return candidate.get("year"), candidate.get("year_precision") or YEAR
+    return coded_year(stored_control_field(marc, "008"))
 
 
 def as_record(candidate):
@@ -53,7 +56,9 @@ def as_record(candidate):
     The year comes from 008 Date 1 in the candidate's MARC, with how
     much of it is known; the date as printed (260/264 $c) is kept as the
     displayed date. Reading a year out of $c is never safe: it carries
-    Hebrew-calendar years, brackets, ranges and corrections.
+    Hebrew-calendar years, brackets, ranges and corrections. An Open
+    Library edition, which has no MARC, carries the year read from its
+    date: see ``candidate_year``.
     """
     year, precision = candidate_year(candidate)
 
@@ -81,9 +86,12 @@ def as_record(candidate):
 
 def control_number(candidate):
     """The type and value of the number its own catalog files this
-    record under, or None."""
+    record under, or None: 001 in its MARC, or for a record with no
+    MARC, its ``control_number``."""
     code = candidate.get("source_catalog")
-    number = stored_control_field(candidate.get("source_marc"), "001")
+    number = candidate.get("control_number") or stored_control_field(
+        candidate.get("source_marc"), "001"
+    )
     if code not in OWN_NUMBERS or not number or not number.strip():
         return None
     return code, number.strip()

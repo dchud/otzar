@@ -11,15 +11,15 @@ from catalog import credits
 from catalog.fields import NFCCharField, NFCTextField
 from catalog.id_generation import generate_record_id
 from catalog.relators import role_names, unique
-from sources.catalogs import CATALOGS, OWN_NUMBERS
+from sources.catalogs import CATALOGS, OWN_NUMBERS, SOURCES
 
 # Choices that come from the table of catalogs are functions, so that adding
 # a catalog to it needs no migration.
 
 
 def source_catalogs() -> list[tuple[str, str]]:
-    """The catalogs a record can come from, by code."""
-    return [(catalog.code, catalog.name) for catalog in CATALOGS]
+    """The catalogs a record can come from, and Open Library, by code."""
+    return [(source.code, source.name) for source in SOURCES]
 
 
 def subject_sources() -> list[tuple[str, str]]:
@@ -269,7 +269,7 @@ class Record(models.Model):
 
     @property
     def source_line(self):
-        """Where the record came from, to follow "Record from the"."""
+        """Where the record came from, to follow "Record from"."""
         return credits.line(self)
 
     def get_date_display(self):

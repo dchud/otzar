@@ -1,13 +1,14 @@
 """Searching the catalogs in ``sources.catalogs``: for the book a title
-page names, and for an ISBN.
+page names, and for an ISBN, which Open Library is asked for when no
+catalog has it.
 
 A title search puts broader and broader CQL queries to a catalog and
 stops at the first that returns records. The queries are the steps in the
 catalog's entry.
 
-A catalog that could not be reached is not asked again for
-``NOT_ASKED_FOR`` seconds, except by a search again. It is remembered in
-the default cache, which the worker processes share.
+A catalog that could not be reached, or Open Library, is not asked again
+for ``NOT_ASKED_FOR`` seconds, except by a search again. It is remembered
+in the default cache, which the worker processes share.
 """
 
 import logging
@@ -19,9 +20,17 @@ from dataclasses import dataclass, field
 from django.core.cache import cache
 
 from catalog.letters import words
-from sources.catalogs import Catalog, Steps, in_use, searched_by_title
+from sources.catalogs import (
+    OPEN_LIBRARY,
+    Catalog,
+    Source,
+    Steps,
+    in_use,
+    searched_by_title,
+)
 from sources.marc import extract_marc_records, parse_record
 from sources.normalize import page_years, publisher_words, set_title
+from sources.openlibrary import look_up
 from sources.sru import (
     SRUClient,
     SRUResult,
@@ -215,11 +224,11 @@ def run_cascade(
 NOT_ASKED_FOR = 5 * 60
 
 
-def _unreachable_key(catalog: Catalog) -> str:
+def _unreachable_key(catalog: Source) -> str:
     return f"catalog-unreachable:{catalog.code}"
 
 
-def _lately_unreachable(catalog: Catalog) -> bool:
+def _lately_unreachable(catalog: Source) -> bool:
     """Whether *catalog* could not be reached less than
     ``NOT_ASKED_FOR`` seconds ago. Trouble reading the cache counts as
     no."""
@@ -230,7 +239,7 @@ def _lately_unreachable(catalog: Catalog) -> bool:
         return False
 
 
-def _remember(catalog: Catalog, answer: CascadeResult) -> None:
+def _remember(catalog: Source, answer: CascadeResult) -> None:
     """Remember whether *catalog* could be reached, as *answer* found.
 
     It is remembered as unreachable only when it gave no records. One
@@ -271,7 +280,7 @@ def _not_asked() -> CascadeResult:
 # Told of each catalog as a search asks it, with no answer yet, and again
 # when it answers, with what it found: for a page to show while it waits.
 # One that is not asked is told of once, with its answer.
-Progress = Callable[[Catalog, CascadeResult | None], None]
+Progress = Callable[[Source, CascadeResult | None], None]
 
 
 def _tell(progress: Progress | None, catalog, answer) -> None:
@@ -286,14 +295,14 @@ def _tell(progress: Progress | None, catalog, answer) -> None:
 
 
 def _at_once(
-    catalogs: Iterable[Catalog],
-    ask: Callable[[Catalog], CascadeResult],
+    catalogs: Iterable[Source],
+    ask: Callable[[Source], CascadeResult],
     progress: Progress | None = None,
     again: bool = False,
 ) -> dict[str, CascadeResult]:
     """*ask* each of *catalogs* at the same time: what each found, by its
     code, in the order given. *progress* hears of each as it is asked
-    and as it answers.
+    and as it answers. Open Library is asked as a catalog is.
 
     A catalog that could not be reached in the last five minutes is answered for
     at once, as not asked, unless this is a search *again*, which asks
@@ -387,7 +396,8 @@ def isbn_lookup(
     """Look up an ISBN: what each catalog asked found, by its code.
 
     The catalogs of last resort are asked when none of the others has it,
-    and only then does *progress* hear of them.
+    and Open Library when no catalog has it. *progress* hears of each
+    only when it is asked.
     One catalog failing does not lose what the others found; its result
     says what went wrong. A search *again* asks even a catalog that could
     not be reached in the last five minutes.
@@ -404,11 +414,33 @@ def isbn_lookup(
             unreachable=not (result.success or result.refused),
         )
 
-    found = _at_once(
-        (c for c in in_use() if not c.last_resort), ask, progress, again
-    )
-    if any(answer.records for answer in found.values()):
-        return found
-    return found | _at_once(
-        (c for c in in_use() if c.last_resort), ask, progress, again
+    found = {}
+    for sources, asking in (
+        ([c for c in in_use() if not c.last_resort], ask),
+        ([c for c in in_use() if c.last_resort], ask),
+        ([OPEN_LIBRARY], lambda _: _from_open_library(isbn)),
+    ):
+        found |= _at_once(sources, asking, progress, again)
+        if any(answer.records for answer in found.values()):
+            break
+    return found
+
+
+def _from_open_library(isbn: str) -> CascadeResult:
+    """What Open Library has for *isbn*, as a catalog's result. Nothing
+    here raises: trouble of any kind is an answer that did not come."""
+    try:
+        answer = look_up(isbn)
+    except Exception:
+        logger.exception("Search failed: Open Library for ISBN %s", isbn)
+        return CascadeResult(error="The search failed", unreachable=True)
+    if not answer.success:
+        logger.warning(
+            "No answer to Open Library for ISBN %s: %s", isbn, answer.error
+        )
+    return CascadeResult(
+        records=answer.records,
+        total_hits=len(answer.records),
+        error=answer.error,
+        unreachable=not answer.success,
     )

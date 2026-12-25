@@ -57,7 +57,7 @@
     {% with source_line=preview.source_line %}
     {% if source_line %}
     <dt>Record from</dt>
-    <dd>{{ source_line }}</dd>
+    <dd>{{ source_line|capfirst }}</dd>
     {% endif %}
     {% endwith %}
   </dl>

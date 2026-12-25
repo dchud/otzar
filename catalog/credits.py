@@ -12,7 +12,7 @@ import unicodedata
 
 from django.utils.text import get_text_list
 
-from sources.catalogs import OWN_NUMBERS
+from sources.catalogs import OWN_NUMBERS, named
 
 # The details a catalog can be credited with, by the name each has in a
 # sentence, in the order a sentence lists them.
@@ -118,10 +118,10 @@ def credited(record, gave):
 
 
 def line(record):
-    """The catalogs *record* came from and what each is credited with:
-    "National Library of Israel; subjects and LCCN from the Library of
-    Congress"."""
-    parts = [record.get_source_catalog_display()]
+    """The catalogs *record* came from and what each is credited with,
+    to follow "Record from": "the National Library of Israel; subjects
+    and LCCN from the Library of Congress", or "Open Library"."""
+    parts = [named(record.source_catalog)]
     for other in record.other_sources.all():
         what = get_text_list(credited(record, other.gave), "and")
         if not what:
@@ -129,7 +129,7 @@ def line(record):
         whose = (
             "another of its records"
             if other.catalog == record.source_catalog
-            else f"the {other.get_catalog_display()}"
+            else named(other.catalog)
         )
         parts.append(f"{what} from {whose}")
     return "; ".join(filter(None, parts))
