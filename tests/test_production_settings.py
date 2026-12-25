@@ -86,8 +86,21 @@ def test_production_settings_trust_the_proxy_and_secure_cookies():
     assert values["proxy_header"] == list(PROXY_HEADER)
     assert values["session_secure"] is True
     assert values["csrf_secure"] is True
-    assert values["hsts"] == 3600
+    assert values["hsts"] == 365 * 24 * 60 * 60
     assert values["ssl_redirect"] is False
+
+
+def test_caddy_sends_the_hsts_header_django_would():
+    """Caddy sends HSTS on every response, its own error and maintenance
+    pages among them, with the value Django is set to, and drops
+    Django's copy, so that a page carries the header once."""
+    result = _run(_READ_SETTINGS, **_production())
+    assert result.returncode == 0, result.stderr
+    seconds = json.loads(result.stdout)["hsts"]
+    caddyfile = (BASE_DIR / "deploy" / "Caddyfile").read_text()
+    lines = [line.strip() for line in caddyfile.splitlines()]
+    assert f'header Strict-Transport-Security "max-age={seconds}"' in lines
+    assert "header_down -Strict-Transport-Security" in lines
 
 
 _READ_DEFAULTS = """

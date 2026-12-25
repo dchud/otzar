@@ -579,11 +579,14 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # An hour: long enough to satisfy the check, short enough that a
-    # mistake in the TLS setup locks browsers out for an hour rather
-    # than a year. Raise it once the site has served https without
-    # incident.
-    SECURE_HSTS_SECONDS = 3600
+    # A year, the period expected of a site that serves only https. A
+    # browser that has seen the header uses only https for this host
+    # for that long: a certificate that stops working makes the site
+    # unreachable there until it is fixed, with no plain-http fallback.
+    # Caddy sends the header with this value on every response, its own
+    # error and maintenance pages included, in place of Django's: see
+    # deploy/Caddyfile.
+    SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
     # Caddy redirects http to https before a request reaches Django,
     # so SECURE_SSL_REDIRECT stays off and check --deploy's W008 is
     # expected. So are W005 and W021: HSTS covers this host only, not
