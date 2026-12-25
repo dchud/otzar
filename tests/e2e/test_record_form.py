@@ -25,7 +25,47 @@ def _box(page, label):
 
 def _save(page):
     page.get_by_role("button", name="Save changes").click()
-    page.wait_for_url("**/catalog/**", timeout=5000)
+    page.wait_for_url("**/catalog/**")
+
+
+# How long a picker waits for the next letter before it asks for
+# suggestions, in static/js/picker.js.
+TYPING_PAUSE_MS = 150
+
+
+class Suggestions:
+    """The requests a page sends for a picker's suggestions."""
+
+    def __init__(self, page):
+        self._page = page
+        self._sent = []
+        page.on(
+            "request",
+            lambda request: (
+                self._sent.append(request)
+                if "/ingest/suggest/" in request.url
+                else None
+            ),
+        )
+
+    def settled(self):
+        """Wait until a search the picker was waiting to make would have
+        been sent, and every one it has sent has been answered. A list
+        that an answer could open has had its chance once this returns.
+
+        A timer the page starts now runs out after one of the same
+        length started before it, so once it has, the picker's has too.
+        """
+        self._page.evaluate(
+            "(pause) => new Promise((done) => setTimeout(done, pause))",
+            TYPING_PAUSE_MS,
+        )
+        answered = 0
+        while answered < len(self._sent):
+            response = self._sent[answered].response()
+            if response is not None:
+                response.finished()
+            answered += 1
 
 
 @pytest.mark.django_db(transaction=True)
@@ -178,14 +218,15 @@ class TestChoosingOnly:
         """The languages in use are listed first, and Enter pressed before
         the answer to the typing has come must not choose from those."""
         _open(page, live_server, sample_record)
+        suggestions = Suggestions(page)
         _box(page, "Language").click()
         page.keyboard.type("yid")
         page.keyboard.press("Enter")
         expect(
             page.get_by_role("button", name="Remove Yiddish")
         ).to_be_visible()
-        # Longer than a search waits for the next letter.
-        page.wait_for_timeout(300)
+        # No answer that comes after the choice opens the list again.
+        suggestions.settled()
         expect(page.get_by_role("listbox")).to_have_count(0)
 
     def test_enter_in_an_empty_box_chooses_nothing(
@@ -249,10 +290,11 @@ class TestChoosingOnly:
         self, page, live_server, staff_user, sample_record
     ):
         _open(page, live_server, sample_record)
+        suggestions = Suggestions(page)
         _box(page, "Language").click()
         page.keyboard.type("a")
         page.get_by_label("Edition").click()
-        page.wait_for_timeout(300)
+        suggestions.settled()
         expect(page.get_by_role("listbox")).to_have_count(0)
 
     def test_a_list_that_cannot_be_loaded_says_so(

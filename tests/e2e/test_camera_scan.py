@@ -16,6 +16,23 @@ from tests.phones import phone_path
 
 ISBN = "9780140449136"
 
+# How long the barcode sent last has to be out of sight before it can be
+# taken again, in static/js/barcode-scan.js.
+GONE_AFTER_MS = 1000
+
+# Keeps the page's time of each frame the barcode reader reads, so that
+# a test can wait for the camera to have looked for a while rather than
+# for a time that a loaded machine fills with fewer frames.
+COUNT_FRAMES_READ = """() => {
+  window.framesRead = [];
+  const read = ZXingWASM.readBarcodes;
+  ZXingWASM.readBarcodes = async (...args) => {
+    const results = await read(...args);
+    window.framesRead.push(performance.now());
+    return results;
+  };
+}"""
+
 
 @pytest.fixture
 def camera(playwright, tmp_path):
@@ -107,6 +124,7 @@ def test_a_barcode_held_in_front_of_the_phone_is_sent_once(
     page = camera_page
     sent = lookups_sent(page)
     page.goto(live_server.url + phone_path(staff_user))
+    page.evaluate(COUNT_FRAMES_READ)
 
     page.get_by_role("button", name="Scan with the camera").click()
 
@@ -118,7 +136,13 @@ def test_a_barcode_held_in_front_of_the_phone_is_sent_once(
             f"ISBN {ISBN} has been sent. Hold up the next barcode."
         )
     ).to_be_visible(timeout=10000)
-    page.wait_for_timeout(3000)
+    # The camera goes on reading the barcode for longer than one out of
+    # sight takes to be forgotten. The frame before the last one counted
+    # has been dealt with, sending and all, by the time the last is read.
+    page.wait_for_function(
+        "(after) => window.framesRead.filter((at) => at > after).length > 1",
+        arg=page.evaluate("performance.now()") + GONE_AFTER_MS,
+    )
     assert sent == [ISBN]
     assert ScanResult.objects.count() == 1
 

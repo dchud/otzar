@@ -1,7 +1,9 @@
 """Shared fixtures for end-to-end Playwright tests."""
 
+import math
 import os
 import re
+import threading
 
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
@@ -34,6 +36,126 @@ _LOOPBACK = ["127.0.0.1", "::1"]
 def pytest_collection_modifyitems(items):
     for item in items:
         item.add_marker(pytest.mark.allow_hosts(_LOOPBACK))
+
+
+# Upper bound on how long a stand-in held by ``Steps`` waits to be let
+# go on. Only a test that never gets to letting it go reaches it; it
+# exists so that such a test fails instead of holding a server thread
+# forever.
+RELEASE_TIMEOUT = 30
+
+
+class Steps:
+    """Holds a stand-in for a slow service at each of its steps until the
+    test lets it go on.
+
+    A sleep in the stand-in gives each state it reports a fixed time on
+    screen, and a page that asks for the state on a timer can miss it on
+    a loaded machine. Held instead, a state stays until the test has
+    seen it: the stand-in calls ``hold()`` after reporting it, and the
+    test calls ``release()`` once its assertions about it pass.
+
+    The stand-in runs on a server thread and the test on its own, so the
+    two calls can come in either order: a release that comes first lets
+    the next hold pass at once.
+    """
+
+    def __init__(self):
+        self._turn = threading.Condition()
+        self._released = 0
+
+    def hold(self):
+        """Wait here until the test lets the stand-in go on."""
+        with self._turn:
+            if not self._turn.wait_for(
+                lambda: self._released > 0, timeout=RELEASE_TIMEOUT
+            ):
+                raise AssertionError("the stand-in was never let go on")
+            self._released -= 1
+
+    def release(self, times=1):
+        """Let the stand-in past its next hold, or its next *times*."""
+        with self._turn:
+            self._released += times
+            self._turn.notify_all()
+
+    def release_all(self):
+        """Let the stand-in past every hold from here on."""
+        with self._turn:
+            self._released = math.inf
+            self._turn.notify_all()
+
+
+@pytest.fixture
+def steps():
+    """A ``Steps`` that lets its stand-in go on when the test ends, so
+    that a test that fails part way does not leave a request waiting."""
+    held = Steps()
+    yield held
+    held.release_all()
+
+
+def htmx_idle(page: Page, element_id):
+    """Wait until htmx is done with the element *element_id*: no request
+    of its own still out, and nothing being swapped into it.
+
+    htmx marks an element ``htmx-request`` while its request is out, and
+    takes the mark off once the answer is swapped in and before the
+    ``htmx:afterRequest`` handlers run, in one go. It then marks the
+    target ``htmx-settling`` for the settle delay (20 ms), and only after
+    that are the handlers of what was swapped in attached.
+    """
+    page.wait_for_function(
+        "(id) => {"
+        " const classes = document.getElementById(id).classList;"
+        " return !['htmx-request', 'htmx-swapping', 'htmx-settling']"
+        ".some((name) => classes.contains(name));"
+        " }",
+        arg=element_id,
+    )
+
+
+def poll_answered(page: Page, url, element_id):
+    """Wait for the next answer to the poll at *url*, and for the page to
+    have done what it says to the element *element_id*.
+
+    Whatever a poll could change, it has had its chance once this
+    returns, so an assertion that it changed nothing means something.
+    """
+    with page.expect_response(url) as answer:
+        pass
+    answer.value.finished()
+    htmx_idle(page, element_id)
+
+
+TITLE_PAGE_POLL = "**/ingest/scan-title/poll/**"
+
+
+def pin_poll(page: Page):
+    """Stop the poll on the title page screen from swapping its list of
+    photos out.
+
+    The poll replaces the whole list every few seconds, button and all,
+    and htmx drops a request whose element is no longer in the document.
+    A click that lands in the middle of a tick therefore does nothing at
+    all, silently -- which on a loaded runner is often enough. Serving
+    the poll a 204 leaves the DOM alone, so a button the test needs to
+    press stays the element it resolved.
+
+    Only pin the poll on a device whose list is not what the test is
+    checking, or lift the pin with ``unpin_poll`` once the click is
+    sent. Call it once the photos the test needs are on screen; it waits
+    out a tick already in flight, settle and all, before it returns.
+    """
+    page.route(
+        TITLE_PAGE_POLL, lambda route: route.fulfill(status=204, body="")
+    )
+    htmx_idle(page, "title-page-results")
+
+
+def unpin_poll(page: Page):
+    """Let the title page screen's poll swap its list again."""
+    page.unroute(TITLE_PAGE_POLL)
 
 
 @pytest.fixture
