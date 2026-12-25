@@ -30,14 +30,18 @@
 #      deployed last. Prints how to roll back first, so the moment to
 #      return to is on screen whatever happens next. If docker compose
 #      fails, OTZAR_IMAGE goes back to the previous image. The
-#      entrypoint migrates the database and rebuilds the search index
-#      before gunicorn starts.
-#   6. Waits up to 60 s for /health/ to answer through Caddy, removes
-#      this repository's images other than the running one and the one
-#      before it, which a rollback needs, and prints the age of the
-#      newest backups and how to roll back.
+#      entrypoint checks the replica, restores a missing database,
+#      migrates it and rebuilds the search index before gunicorn
+#      starts.
+#   6. Follows those steps, printing each, for up to 15 minutes, and
+#      stops early if the container exits. Then waits up to 60 s for
+#      /health/ to answer through Caddy, removes this repository's
+#      images other than the running one and the one before it, which
+#      a rollback needs, and prints the age of the newest backups and
+#      how to roll back.
 #
-# Every failure up to the health check exits non-zero. The backup report
+# Every failure up to the health check exits non-zero; one in step 6
+# says to read the app's logs before rolling back. The backup report
 # and the image removal at the end only warn, since the deploy has
 # succeeded by then.
 #
@@ -225,15 +229,68 @@ if ! docker compose up -d; then
     die "docker compose up failed; OTZAR_IMAGE is back to ${previous:-empty}"
 fi
 
-# 6. Check it: straight to Caddy on this host, whatever DNS and the
-# firewall say, with the site's name for the certificate and the Host
-# header.
-deadline=$((SECONDS + 60))
+# 6. Follow the start, then check it. The entrypoint writes the step it
+# is on to /run/otzar-start in the container. Migrating and rebuilding
+# the search index take longer as the catalog grows, so the start has
+# its own, longer limit, and the health check's covers only gunicorn
+# starting and Caddy's first certificate.
+#
+# A start that fails exits the container, and Docker restarts it, so a
+# restart ends the wait at once. A container that compose left running,
+# because nothing about it changed, reports the step it reached and is
+# followed the same way.
+start_limit=900
+health_limit=60
+
+start_failed() {
+    echo "deploy: $1; $image is in place" >&2
+    echo "deploy: read the app's logs before rolling back: just deploy-logs" >&2
+    how_to_roll_back >&2
+    exit 1
+}
+
+container=$(docker compose ps --all --quiet "$APP_SERVICE")
+restarts() {
+    docker inspect --format '{{.RestartCount}}' "$container" 2> /dev/null
+}
+started_with=$(restarts)
+check_running() {
+    [[ $(restarts) == "$started_with" ]] ||
+        start_failed "the app exited during its start and was restarted"
+}
+
+waited_from=$SECONDS
+deadline=$((SECONDS + start_limit))
+shown=
+shown_at=$SECONDS
+while :; do
+    check_running
+    step=$(docker compose exec -T "$APP_SERVICE" \
+        cat /run/otzar-start 2> /dev/null) || step=
+    [[ $step == "starting gunicorn" ]] && break
+    if [[ -n $step && $step != "$shown" ]]; then
+        echo "deploy: app: $step"
+        shown=$step
+        shown_at=$SECONDS
+    elif ((SECONDS - shown_at >= 30)); then
+        echo "deploy: app: still ${shown:-starting}, $((SECONDS - waited_from)) s in"
+        shown_at=$SECONDS
+    fi
+    if ((SECONDS >= deadline)); then
+        start_failed "the app's start did not finish within $((start_limit / 60)) min (last step: ${shown:-none})"
+    fi
+    sleep 2
+done
+echo "deploy: app: starting gunicorn"
+
+# Straight to Caddy on this host, whatever DNS and the firewall say,
+# with the site's name for the certificate and the Host header.
+deadline=$((SECONDS + health_limit))
 until curl -fs -o /dev/null --max-time 5 \
     --resolve "$site:443:127.0.0.1" "https://$site/health/"; do
+    check_running
     if ((SECONDS >= deadline)); then
-        how_to_roll_back >&2
-        die "https://$site/health/ did not answer within 60 s; $image is in place; check: just deploy-logs"
+        start_failed "https://$site/health/ did not answer within $health_limit s of gunicorn starting"
     fi
     sleep 2
 done

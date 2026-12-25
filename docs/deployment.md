@@ -476,17 +476,22 @@ then sends that commit's `deploy/` directory to the instance and runs
    `/opt/otzar`, reloading Caddy if its configuration changed, and installs
    the [scheduled jobs](#scheduled-jobs)' units and timers;
 3. pulls the image, prints how to roll back, and starts the app with the
-   image; the entrypoint applies migrations and rebuilds the search index
-   before gunicorn starts;
-4. waits up to 60 seconds for `/health/` to answer through Caddy;
+   image; the entrypoint checks the replica, restores the database if it is
+   missing, applies migrations and rebuilds the search index before gunicorn
+   starts;
+4. prints each of those steps as the app reaches it, for up to 15 minutes,
+   since migrating and rebuilding the index take longer as the catalog grows,
+   then waits up to 60 seconds for `/health/` to answer through Caddy;
 5. removes older images, keeping the previous one, and prints the age of the
    newest backups and, again, how to roll back.
 
-Any failure before the health check stops the deploy with a non-zero exit and
-says which image is still running. If the health check fails, the new image
-stays in place, and the script prints how to roll back. What is deployed is the
-commit's image, never the working tree, so uncommitted changes cannot reach the
-instance.
+Any failure before the start stops the deploy with a non-zero exit and says
+which image is still running. If the app exits during its start, the start
+runs past its limit, or `/health/` does not answer, the new image stays in
+place, and the script says to read `just deploy-logs` before rolling back and
+prints how to roll back: a start that is slow but working needs no rollback.
+What is deployed is the commit's image, never the working tree, so uncommitted
+changes cannot reach the instance.
 
 A failed snapshot means that the app or its backups have a problem. To deploy
 the commit that fixes it, leave the snapshot out:

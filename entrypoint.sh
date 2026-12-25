@@ -18,15 +18,30 @@
 # on from, an empty start against a bucket that holds a replica, or a
 # database behind its replica. The container then exits, and /health/
 # stops answering.
+#
+# Each step of the start is logged and written to $START_STEP, in the
+# container's own filesystem, which a new container starts without.
+# deploy.sh reads it to follow a start: migrating and rebuilding the
+# index take longer as the catalog grows, and /health/ answers only
+# once gunicorn runs.
 set -eu
 
+START_STEP=/run/otzar-start
+
+step() {
+    printf '%s\n' "$1" > "$START_STEP"
+    echo "entrypoint: $1" >&2
+}
+
 serve() {
+    step "migrating the database"
     python manage.py migrate --noinput
 
     # The index holds text as the code that built it read it, so each
     # start builds it again, before the first search rather than in it.
     # The rebuild is one transaction: if it fails, the index is as it
     # was, and the catalog is served with that.
+    step "rebuilding the search index"
     python manage.py reindex ||
         echo "entrypoint: the search index was not rebuilt; run manage.py reindex" >&2
 
@@ -45,12 +60,21 @@ serve() {
     # The access log's first field is X-Forwarded-For, which Caddy sets
     # to the client's address; the connection itself always comes from
     # the proxy. A request that bypasses Caddy logs "-".
+    #
+    # exec, so that gunicorn is the process the stop signal reaches:
+    # Litestream's child under replication, the container's first
+    # process otherwise. On SIGTERM it stops taking requests and gives
+    # those under way --graceful-timeout seconds to finish.
+    # stop_grace_period in deploy/compose.yml allows for that and for
+    # Litestream's last sync before Docker kills the container.
+    step "starting gunicorn"
     exec gunicorn otzar.wsgi:application \
         --bind 0.0.0.0:8000 \
         --worker-class gthread \
         --workers 2 \
         --threads 4 \
         --timeout 120 \
+        --graceful-timeout 30 \
         --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1}" \
         --access-logfile - \
         --access-logformat '%({x-forwarded-for}i)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s"' \
@@ -60,6 +84,8 @@ serve() {
 if [ "${1:-}" = serve ]; then
     serve
 fi
+
+step "starting"
 
 # Without DATA_DIR the settings fall back to the project directory, and
 # /app is the image's own filesystem: the catalog would be written into
@@ -94,11 +120,13 @@ if [ "$mode" = off ] || [ -z "${AWS_S3_BACKUP_BUCKET:-}" ]; then
 fi
 
 litestream-config > /etc/litestream.yml
+step "checking the replica"
 python manage.py check_replica
 
 # A fresh disk pulls the latest replicated copy before migrate runs. An
 # existing database is left alone, and an empty replica (the first
 # start) restores nothing and lets migrate create the database.
+step "restoring the database if it is missing"
 litestream restore -config /etc/litestream.yml \
     -if-db-not-exists -if-replica-exists \
     -o "$DATA_DIR/db.sqlite3" "$DATA_DIR/db.sqlite3"
