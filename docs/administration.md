@@ -371,43 +371,6 @@ command exit non-zero. With `--apply` and `STAGING_SWEEP_PING_URL` set, it
 requests that URL after a clean sweep and the URL with `/fail` appended,
 carrying the errors, after a failed one.
 
-### `snapshot_db`
-
-Uploads a dated copy of the database to the backup bucket and test-restores
-the Litestream replica. See [Backup and restore](#backup-and-restore).
-
-```bash
-uv run python manage.py snapshot_db [--replica-timeout SECONDS]
-    [--restore-timeout SECONDS] [--no-ping]
-```
-
-| Option | Default | Description |
-|---|---|---|
-| `--replica-timeout` | 60 | Seconds to wait for Litestream to upload a write the command makes. |
-| `--restore-timeout` | 300 | Seconds to allow the test restore. |
-| `--no-ping` | off | Do not request `BACKUP_PING_URL`. For a run that is not the scheduled one, whose ping would hide that the schedule had stopped. |
-
-Exits non-zero when the snapshot, the replica check or the success ping
-fails.
-
-### `check_replica`
-
-Run by `entrypoint.sh` at every start, before it restores the database. It
-compares `LITESTREAM_REPLICA_PATH` and the database on disk with the replicas
-in the backup bucket, and exits non-zero, stopping the start, when the start
-would serve or replicate the wrong data. See [Backup and
-restore](#backup-and-restore).
-
-### `fetch_snapshot`
-
-Downloads a snapshot from the backup bucket and unpacks it to the database
-path, or to `--output`. It refuses to write over an existing file.
-`deploy/rebuild.sh --snapshot` runs it; it is rarely run by hand.
-
-```bash
-uv run python manage.py fetch_snapshot YYYY-MM-DD|YYYY-MM [--output PATH]
-```
-
 ### `clean_headings_naming_nothing`
 
 Takes out of records read from MARC what names nothing: a place or publisher
@@ -451,6 +414,43 @@ Headings that name nothing and have no records left are listed, not deleted.
 To delete them, open the list in the admin, choose **No linked records**
 beside it, select them and run **Delete selected items with no linked
 records**.
+
+### `snapshot_db`
+
+Uploads a dated copy of the database to the backup bucket and test-restores
+the Litestream replica. See [Backup and restore](#backup-and-restore).
+
+```bash
+uv run python manage.py snapshot_db [--replica-timeout SECONDS]
+    [--restore-timeout SECONDS] [--no-ping]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--replica-timeout` | 60 | Seconds to wait for Litestream to upload a write the command makes. |
+| `--restore-timeout` | 300 | Seconds to allow the test restore. |
+| `--no-ping` | off | Do not request `BACKUP_PING_URL`. For a run that is not the scheduled one, whose ping would hide that the schedule had stopped. |
+
+Exits non-zero when the snapshot, the replica check or the success ping
+fails.
+
+### `check_replica`
+
+Run by `entrypoint.sh` at every start, before it restores the database. It
+compares `LITESTREAM_REPLICA_PATH` and the database on disk with the replicas
+in the backup bucket, and exits non-zero, stopping the start, when the start
+would serve or replicate the wrong data. See [Backup and
+restore](#backup-and-restore).
+
+### `fetch_snapshot`
+
+Downloads a snapshot from the backup bucket and unpacks it to the database
+path, or to `--output`. It refuses to write over an existing file.
+`deploy/rebuild.sh --snapshot` runs it; it is rarely run by hand.
+
+```bash
+uv run python manage.py fetch_snapshot YYYY-MM-DD|YYYY-MM [--output PATH]
+```
 
 
 ## Backup and restore
