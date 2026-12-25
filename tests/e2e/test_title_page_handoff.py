@@ -8,7 +8,6 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
-from django.conf import settings
 from django.core.files.base import ContentFile
 from playwright.sync_api import expect
 
@@ -1182,12 +1181,12 @@ class TestConcurrentDeviceFeedback:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_user_is_told_when_the_daily_cap_is_reached(
-        self, mock_ocr, page, live_server, staff_user, monkeypatch
+        self, mock_ocr, page, live_server, staff_user, settings
     ):
         """A capped user is mid-workflow with a photo they just took --
         an unexplained failure would be the worst outcome, so the
         refusal has to say what happened and when it clears."""
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "1")
+        settings.OCR_DAILY_CALL_CAP = 1
         APIUsageLog.objects.create(
             api="ocr", user=staff_user, input_tokens=1, output_tokens=1
         )

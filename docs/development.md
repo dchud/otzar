@@ -296,7 +296,8 @@ One row per API call that was or may have been charged for: user, model, token
 counts, and whether it produced a reading. `reserve()` writes the row before
 the call, so the daily cap counts calls that are under way, and the row is
 deleted if the call was refused or never connected. A row without a model is a
-call that timed out, which may have been charged for.
+call that was sent and got no answer, because it timed out or its connection
+was lost; it may have been charged for.
 
 ### HandEntry (ingest app)
 

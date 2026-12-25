@@ -27,7 +27,7 @@ means false.
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | For title page scanning | (none) | Anthropic API key. Required only if using title page photograph/OCR ingest. Not needed for ISBN scan or manual entry. |
 | `CLAUDE_MODEL` | No | `claude-sonnet-5-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
-| `OCR_DAILY_CALL_CAP` | No | `500` | Title pages that can be read in a day, across all users. The day ends at midnight in `TIME_ZONE`. |
+| `OCR_DAILY_CALL_CAP` | No | `500` | Title pages that can be read in a day, across all users. The day ends at midnight in `TIME_ZONE`. A whole number, 1 or more; anything else stops the app at startup. |
 
 ### Media storage on S3
 

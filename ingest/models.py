@@ -1,4 +1,3 @@
-import os
 import secrets
 from datetime import timedelta
 from importlib import import_module
@@ -21,14 +20,6 @@ JPEG_SUFFIXES = {".jpg", ".jpeg"}
 # stop believing it. Extraction takes 5-9 seconds against a title
 # page; the margin is for a slow model, not a crashed one.
 OCR_LEASE_TIMEOUT = timedelta(minutes=2)
-
-# Ceiling on OCR calls per day used when OCR_DAILY_CALL_CAP is not set
-# in the environment. The account has one Anthropic API key and one
-# bill, so the cap is a single number shared by every user rather than
-# a per-user allowance. High enough that a normal cataloging session
-# never approaches it; low enough that a retry loop left running
-# overnight cannot spend without bound.
-DEFAULT_DAILY_OCR_CALL_CAP = 500
 
 # What follows the name of a catalog that a search could not reach and
 # did not ask, as the search's progress words it too.
@@ -185,8 +176,9 @@ class APIUsageLog(models.Model):
     One row per call that was, or may have been, charged for. The row is
     written before the call, so that the daily cap counts calls under
     way, and filled in when the answer arrives. A call that was refused
-    or never got through spent nothing, and its row is removed. One the
-    app stopped waiting for may have been answered and charged all the
+    or never got through spent nothing, and its row is removed. One sent
+    whose answer never arrived, because the app stopped waiting or the
+    connection was lost, may have been answered and charged all the
     same: its row stays, with no model and no tokens.
     """
 
@@ -211,17 +203,8 @@ class APIUsageLog(models.Model):
 
     @classmethod
     def daily_cap(cls):
-        """The configured ceiling on OCR calls per day.
-
-        Read from the environment on every call rather than cached, the
-        same way ``ingest.ocr`` reads ``CLAUDE_MODEL`` and
-        ``ANTHROPIC_API_KEY`` -- a changed value takes effect without a
-        restart, and a test can override it per case with
-        ``monkeypatch.setenv``.
-        """
-        return int(
-            os.environ.get("OCR_DAILY_CALL_CAP") or DEFAULT_DAILY_OCR_CALL_CAP
-        )
+        """The ceiling on OCR calls per day, ``OCR_DAILY_CALL_CAP``."""
+        return settings.OCR_DAILY_CALL_CAP
 
     @classmethod
     def calls_today(cls):
