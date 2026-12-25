@@ -4,6 +4,8 @@ it lacks."""
 from dataclasses import dataclass
 from itertools import pairwise
 
+from django.db.models import Q
+
 
 @dataclass
 class Missing:
@@ -60,12 +62,14 @@ def missing(series):
 
 @dataclass
 class Volume:
-    """One volume the catalog has: its number, what to call it, and its
-    record, which a volume entered by hand can be without."""
+    """One volume the catalog has: its number, what to call it, its
+    record, which a volume entered by hand can be without, and whether
+    the collection holds a copy, which one with a record can lack."""
 
     number: str
     name: str
     record: object
+    held: bool = True
 
 
 @dataclass
@@ -81,24 +85,31 @@ class SetVolumes:
         return len(self.numbered) + len(self.unnumbered)
 
 
-def _volume(number, record, series):
+def _volume(number, record, series, held=True):
     """A record titled as its set is goes by the title of its part, which
     says which volume it is."""
     if record is None:
-        return Volume(number, "", None)
+        return Volume(number, "", None, held)
     names = [record.title, record.volume_part_title]
     if record.title == series.title and record.volume_part_title:
         names = names[1:]
-    return Volume(number, " : ".join(filter(None, names)), record)
+    return Volume(number, " : ".join(filter(None, names)), record, held)
 
 
 def volumes(series):
-    """The volumes of *series*, those whose number is known in order."""
-    held = series.volumes.filter(held=True).select_related("record")
+    """The volumes of *series*, those whose number is known in order.
+
+    A place with a record is listed whether or not its copy is held, so
+    that the record is on its set's page. One not held is among the
+    missing as well.
+    """
+    places = series.volumes.filter(
+        Q(held=True) | Q(record__isnull=False)
+    ).select_related("record")
     return SetVolumes(
         numbered=[
-            _volume(place.volume_number, place.record, series)
-            for place in held
+            _volume(place.volume_number, place.record, series, place.held)
+            for place in places
         ],
         unnumbered=[
             _volume(record.volume_part_number, record, series)

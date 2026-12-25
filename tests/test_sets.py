@@ -130,6 +130,19 @@ class TestTheSetPage:
         page = client.get(f"/browse/series/{talmud.pk}/")
         assert "7 No record" in _text(page)
 
+    def test_a_volume_with_a_record_and_no_copy(self, client, talmud):
+        """The catalog has the record, and the collection lacks the
+        book: it is missing, and its record is listed in its place."""
+        _hold(talmud, "1", volume_part_title="Berakhot")
+        lacked = _hold(talmud, "2", volume_part_title="Shabbat")
+        SeriesVolume.objects.filter(record=lacked).update(held=False)
+        page = client.get(f"/browse/series/{talmud.pk}/")
+        text = _text(page)
+        assert "Missing: 2" in text
+        assert "1 Berakhot 2 Shabbat not held" in text
+        html = page.content.decode()
+        assert f'href="/catalog/{lacked.record_id}/{lacked.slug}/"' in html
+
     def test_a_publishers_series_opens_its_records(self, client, db):
         series = Series.objects.create(title="ArtScroll")
         response = client.get(f"/browse/series/{series.pk}/")

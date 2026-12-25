@@ -223,6 +223,14 @@ class TestSets:
         text = _text(client, volume)
         assert "Volumes 1 2 3 not held" in text
 
+    def test_a_volume_with_a_record_and_no_copy_is_not_held(
+        self, client, volume
+    ):
+        SeriesVolume.objects.filter(record=volume).update(held=False)
+        first = Record.objects.get(title="Volume 1")
+        assert "Volumes 1 2 not held 3 not held" in _text(client, first)
+        assert "Volumes 1 2 not held 3 not held" in _text(client, volume)
+
     def test_the_volumes_without_a_number_are_counted(self, client, volume):
         series = Series.objects.get()
         unnumbered = _record("Index")

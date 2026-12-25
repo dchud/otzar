@@ -223,6 +223,26 @@ class TestReadingWithoutAnAccount:
         )
         expect(page.get_by_text("Pesahim")).to_be_visible()
 
+    def test_a_volume_whose_copy_is_not_held(
+        self, page, live_server, set_of_three
+    ):
+        """The catalog has the record of volume 3 and the collection
+        lacks the book: both pages show it, and say it is not held."""
+        SeriesVolume.objects.filter(volume_number="3").update(held=False)
+        record = Record.objects.get(volume_part_title="Berakhot")
+        page.goto(record_url(live_server, record))
+
+        expect(page.get_by_text("dashed: not held")).to_be_visible()
+        page.get_by_role("link", name="3 not held", exact=True).click()
+        expect(page.get_by_text("Pesahim")).to_be_visible()
+
+        page.get_by_role("link", name="Talmud Bavli").first.click()
+        expect(page.get_by_text("Missing: 2–3")).to_be_visible()
+        volumes = page.get_by_role("list", name="Volumes", exact=True)
+        expect(volumes.get_by_role("link")).to_have_text(
+            ["1 Berakhot", "3 Pesahim not held"], use_inner_text=True
+        )
+
     def test_a_set_from_the_browse_list(self, page, live_server, set_of_three):
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(f"{live_server.url}/browse/series/")
