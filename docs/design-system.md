@@ -31,9 +31,9 @@ upgrade one, is in `static/vendor/SOURCES.md`.
 |-------------|--------------------|--------------------------------------------------|
 | `text-2xl`  | 24 / 32 px         | The page heading; the title on a record page, from md up |
 | `text-xl`   | 20 / 28 px         | The title of the record a screen is about, below the page heading; the title on a record page on a phone |
-| `text-lg`   | 18 / 28 px         | Section headings                                 |
-| `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone; a title in a row of results |
-| `text-sm`   | 14 / 20 px         | Interface text: navigation, buttons, lists, tables, field labels |
+| `text-lg`   | 18 / 28 px         | Section headings; a title in a row of results    |
+| `text-base` | 16 / 24 px         | Reading text: notes, summaries; fields on a phone; a row of results or a browse list, under its title or heading |
+| `text-sm`   | 14 / 20 px         | Interface text: navigation, buttons, filters, tables, field labels |
 | `text-xs`   | 12 / 16 px         | Metadata, counts, badges, column headings        |
 
 A text field is 16px on a phone and 14px from the `sm` width up. iOS zooms
@@ -98,7 +98,7 @@ Three rules decide which role a thing takes:
 | `line`     | Dividers and the borders of panels and cards               |
 | `control`  | The borders of fields and secondary buttons                |
 | `ink`      | Text                                                       |
-| `muted`    | Secondary text: dates, counts, labels, help text           |
+| `muted`    | Secondary text: counts, labels, help text                  |
 
 ### The accent
 

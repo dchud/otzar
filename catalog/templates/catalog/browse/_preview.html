@@ -17,8 +17,8 @@
     <li>
       <a href="{{ row.url }}" class="block font-semibold text-link hover:underline"{{ row.record.title|text_attrs:row.record.language }}>{{ row.record.title }}</a>
       {% if row.romanized_title %}<p{{ row.romanized_title|text_attrs:row.record.language }}>{{ row.romanized_title }}</p>{% endif %}
-      {% if row.byline %}<p class="text-muted"{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>{% endif %}
-      {% if row.record.year_display or row.shelves %}<p class="text-muted">{{ row.record.year_display }}{% if row.record.year_display and row.shelves %} · {% endif %}{{ row.shelves|bdi }}</p>{% endif %}
+      {% if row.byline %}<p{{ row.byline.0|dir_attr }}>{% for part in row.byline %}{% if not forloop.first %} · {% endif %}{{ part|bdi }}{% endfor %}</p>{% endif %}
+      {% if row.record.year_display or row.shelves %}<p>{{ row.record.year_display }}{% if row.record.year_display and row.shelves %} · {% endif %}{{ row.shelves|bdi }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>

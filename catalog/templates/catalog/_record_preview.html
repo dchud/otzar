@@ -12,7 +12,7 @@
   <p class="text-sm"{{ preview.subtitle|text_attrs:preview.language }}>{{ preview.subtitle }}</p>
   {% endif %}
   {% if preview.title_romanized and preview.title_romanized != preview.title %}
-  <p class="text-sm text-muted"{{ preview.title_romanized|text_attrs:preview.language }}>{{ preview.title_romanized }}</p>
+  <p class="text-sm"{{ preview.title_romanized|text_attrs:preview.language }}>{{ preview.title_romanized }}</p>
   {% endif %}
   {% if preview.statement_of_responsibility %}
   <p class="text-sm"{{ preview.statement_of_responsibility|text_attrs:preview.language }}>{{ preview.statement_of_responsibility }}</p>
