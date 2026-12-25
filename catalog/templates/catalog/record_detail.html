@@ -122,9 +122,9 @@
         <span class="text-sm text-muted">Volumes</span>
         {% for volume in set.volumes %}
         {% if volume.record_id == record.pk %}
-        <span class="volume" aria-current="true">{{ volume.volume_number|bdi }}</span>
+        <span class="volume{% if not volume.held %} volume-missing{% endif %}" aria-current="true">{{ volume.volume_number|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
         {% elif volume.record %}
-        <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="volume">{{ volume.volume_number|bdi }}</a>
+        <a href="{% url 'catalog:record_detail' record_id=volume.record.record_id slug=volume.record.slug|default:'-' %}" class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</a>
         {% else %}
         <span class="volume{% if not volume.held %} volume-missing{% endif %}">{{ volume.volume_number|bdi }}{% if not volume.held %}<span class="sr-only"> not held</span>{% endif %}</span>
         {% endif %}

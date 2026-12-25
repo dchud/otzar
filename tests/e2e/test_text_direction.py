@@ -7,11 +7,19 @@ alignment.
 """
 
 import pytest
+from django.contrib.auth.models import User
 from playwright.sync_api import expect
 
-from catalog.models import Author, Publisher, Record
+from catalog.models import (
+    Author,
+    Location,
+    Publisher,
+    Record,
+    Series,
+    SeriesVolume,
+)
 from catalog.search import ensure_fts_table, index_record
-from tests.e2e.conftest import search_results
+from tests.e2e.conftest import login, search_results
 
 HEBREW_TITLE = "תורה נביאים וכתובים"
 ROMANIZED_TITLE = "Torah, Neviʼim u-Khetuvim"
@@ -145,3 +153,72 @@ class TestLists:
         expect(
             titles.get_by_text("The social life of information", exact=True)
         ).to_have_css("direction", "ltr")
+
+
+def _x_after(name):
+    """Where the text after *name*, in the same line, starts."""
+    return name.evaluate(
+        """element => {
+            const range = document.createRange();
+            range.selectNodeContents(element.nextSibling);
+            return range.getBoundingClientRect().x;
+        }"""
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+class TestNamesInALine:
+    """A name in Hebrew in a line of English keeps the line's
+    punctuation and numbers on their side of it."""
+
+    def test_volumes_missing_from_a_set_keep_their_order(
+        self, page, live_server, db
+    ):
+        series = Series.objects.create(title="Talmud", kind=Series.KIND_WORK)
+        SeriesVolume.objects.create(
+            series=series,
+            volume_number="1",
+            record=Record.objects.create(title="Berakhot"),
+        )
+        for number in ("3", "מפתח", "אינדקס"):
+            SeriesVolume.objects.create(
+                series=series, volume_number=number, held=False
+            )
+        page.goto(f"{live_server.url}/browse/series/{series.pk}/")
+
+        expect(
+            page.get_by_text("Missing: 2–3, אינדקס, מפתח", exact=True)
+        ).to_be_visible()
+        first = page.get_by_text("אינדקס", exact=True)
+        second = page.get_by_text("מפתח", exact=True)
+        expect(first).to_have_css("direction", "rtl")
+        # Read left to right, as the line is, the one named first is
+        # first, and the comma between them stays after it.
+        assert first.bounding_box()["x"] < second.bounding_box()["x"]
+        assert _x_after(first) > first.bounding_box()["x"]
+
+    def test_a_shelf_to_merge_has_its_count_after_its_name(
+        self, page, live_server, db
+    ):
+        User.objects.create_superuser("testadmin", password="testpass123")
+        cellar = Location.objects.create(label="מרתף")
+        Location.objects.create(label="Hall")
+        for title in ("One", "Two", "Three"):
+            Record.objects.create(title=title).locations.add(cellar)
+        login(page, live_server)
+        page.goto(f"{live_server.url}/admin/catalog/location/")
+        for shelf in ("מרתף", "Hall"):
+            page.get_by_role(
+                "checkbox", name=f"Select this object for an action - {shelf}"
+            ).check()
+        page.get_by_role("combobox", name="Action").select_option(
+            label="Merge selected shelves into one"
+        )
+        page.get_by_role("button", name="Run").click()
+
+        expect(
+            page.get_by_role("radio", name="מרתף (3 records)")
+        ).to_be_visible()
+        name = page.get_by_text("מרתף", exact=True)
+        expect(name).to_have_css("direction", "rtl")
+        assert _x_after(name) > name.bounding_box()["x"]

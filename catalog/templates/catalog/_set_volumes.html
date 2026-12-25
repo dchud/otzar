@@ -2,10 +2,11 @@
   The volumes of a set the catalog has, and the numbers of those it
   lacks. Takes "series" and "volumes". The columns start on the side the
   set's title does, and each line on the side its own does, with the
-  number beside it.
+  number beside it. Each of those lacked is isolated, so that two
+  volumes named in Hebrew keep their order and their comma.
 {% endcomment %}
 {% if volumes.missing.count %}
-<p class="text-warning">Missing: {{ volumes.missing }}</p>
+<p class="text-warning">Missing: {% for part in volumes.missing.parts %}{{ part|bdi }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {% if volumes.numbered %}
 <ol class="set-volumes" aria-label="Volumes"{{ series.title|dir_attr }}>

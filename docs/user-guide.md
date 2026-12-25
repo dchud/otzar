@@ -114,8 +114,9 @@ authors. Each entry shows how many records it has.
 - A **title** opens its record.
 - A **set** in the series list opens a page that lists its volumes and the
   numbers of any that are missing, and the list says how many those are. A
-  publisher's series has no missing volumes, since it is not something to
-  complete.
+  volume with a record whose copy is not held is listed, marked **not held**,
+  and counted among the missing. A publisher's series has no missing volumes,
+  since it is not something to complete.
 - **Find a heading** by typing any part of any of its names. An author is found
   by the Hebrew name, the romanized name or a variant spelling, and the list
   shows the name that matched. Accents, marks and hyphens make no difference,

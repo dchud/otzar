@@ -736,11 +736,27 @@ def _in_own_script(record: mrrc.Record, *tags: str) -> list[mrrc.Field]:
     ]
 
 
+def _says_not_known(code: str, text: str | None) -> bool:
+    form = _NOT_KNOWN_RE.get(code)
+    return bool(form and form.fullmatch(_clean(text)))
+
+
+def names_no_place(text: str | None) -> bool:
+    """Whether *text*, as the $a of a 260 or 264, says only that the
+    place of publication is not known."""
+    return _says_not_known("a", text)
+
+
+def names_no_publisher(text: str | None) -> bool:
+    """Whether *text*, as the $b of a 260 or 264, says only that the
+    publisher is not known."""
+    return _says_not_known("b", text)
+
+
 def _is_not_known(subfield: mrrc.Subfield) -> bool:
     """Whether a $a or $b says only that the place or publisher is not
     known."""
-    form = _NOT_KNOWN_RE.get(subfield.code)
-    return bool(form and form.fullmatch(_clean(subfield.value)))
+    return _says_not_known(subfield.code, subfield.value)
 
 
 def _whole_brackets(text: str) -> str:
@@ -1033,8 +1049,20 @@ def _subject_headings(record: mrrc.Record) -> list[str]:
         for field in record.fields()
         if field.tag in _SUBJECTS
         and (heading := _heading(field, field.tag))
-        and not _CHAIN_PERIOD_RE.match(heading)
+        and not is_chain_period(heading)
     )
+
+
+def is_chain_period(heading: str | None) -> bool:
+    """Whether a subject heading is a period from a chain of subjects,
+    as the Deutsche Nationalbibliothek enters one: ":z Geschichte"."""
+    return bool(heading and _CHAIN_PERIOD_RE.match(heading))
+
+
+def names_no_series(title: str | None) -> bool:
+    """Whether a series title is nothing but what introduces a number,
+    such as "#" or "; 134"."""
+    return bool(title and _NO_SERIES_TITLE_RE.fullmatch(title))
 
 
 def _series_statement(
@@ -1048,9 +1076,15 @@ def _series_statement(
         value and _whole_brackets(value)
         for value in (get_field_value(record, tag, [code]) for code in "av")
     )
-    if title and _NO_SERIES_TITLE_RE.fullmatch(title):
+    if names_no_series(title):
         title = None
     return title, volume
+
+
+def is_language_code(code: str | None) -> bool:
+    """Whether *code* has the shape of a code in MARC's list of
+    languages, rather than blanks or the fill character."""
+    return bool(code and _LANGUAGE_CODE_RE.fullmatch(code))
 
 
 def _language(record: mrrc.Record) -> str | None:
@@ -1062,7 +1096,7 @@ def _language(record: mrrc.Record) -> str | None:
     indicator of 7 means the code is from another list than MARC's.
     """
     code = (get_field_value(record, "008") or "")[35:38]
-    if _LANGUAGE_CODE_RE.fullmatch(code):
+    if is_language_code(code):
         return code
     codes = [
         code
@@ -1070,7 +1104,7 @@ def _language(record: mrrc.Record) -> str | None:
         if field.indicator2 != "7"
         for code in _subfield_values(field, ["a"])
     ]
-    if len(codes) == 1 and _LANGUAGE_CODE_RE.fullmatch(codes[0]):
+    if len(codes) == 1 and is_language_code(codes[0]):
         return codes[0]
     return None
 
