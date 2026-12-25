@@ -125,6 +125,18 @@ class TestTheSetPage:
         html = client.get(f"/browse/series/{talmud.pk}/").content.decode()
         assert f'href="/catalog/{record.record_id}/-/"' in html
 
+    def test_each_missing_volume_is_set_apart(self, client, talmud):
+        """Two names in Hebrew, with a comma between them, keep their
+        order in a line read left to right."""
+        _hold(talmud, "1")
+        _lack(talmud, "3", "מפתח", "אינדקס")
+        html = client.get(f"/browse/series/{talmud.pk}/").content.decode()
+        assert (
+            "Missing: <bdi>2–3</bdi>, "
+            '<bdi dir="rtl" lang="he">אינדקס</bdi>, '
+            '<bdi dir="rtl" lang="he">מפתח</bdi></p>'
+        ) in html
+
     def test_a_volume_held_without_a_record(self, client, talmud):
         SeriesVolume.objects.create(series=talmud, volume_number="7")
         page = client.get(f"/browse/series/{talmud.pk}/")

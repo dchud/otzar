@@ -21,12 +21,17 @@ class Missing:
             last - first + 1 for first, last in self.runs
         )
 
-    def __str__(self):
+    @property
+    def parts(self):
+        """Each run and each other volume, as the line names it."""
         runs = (
             f"{first}" if first == last else f"{first}–{last}"
             for first, last in self.runs
         )
-        return ", ".join([*runs, *self.others])
+        return [*runs, *self.others]
+
+    def __str__(self):
+        return ", ".join(self.parts)
 
 
 def missing(series):
