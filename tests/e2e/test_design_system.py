@@ -7,7 +7,9 @@ docs/design-system.md; these tests check what the browser draws.
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import login
+from catalog.models import Author, Record
+from catalog.search import ensure_fts_table, index_record
+from tests.e2e.conftest import login, search_results
 
 # Every piece of visible text whose contrast with the background behind
 # it is below 4.5:1, the WCAG AA level for body text. Text under a
@@ -164,3 +166,49 @@ class TestFields:
         )
         expect(button).to_have_css("color", page.evaluate(ROLE, "on-accent"))
         assert button.bounding_box()["height"] >= 44
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRecordLists:
+    """What is under a title in a list of records -- its byline, year
+    and language, another form of a heading -- is in ink, at the size
+    of reading text, in both modes and at both widths."""
+
+    @pytest.mark.parametrize("mode", ["light", "dark"])
+    @pytest.mark.parametrize("width", [1280, 390], ids=["desk", "phone"])
+    def test_a_row_of_results(
+        self, page, live_server, sample_record, mode, width
+    ):
+        set_mode(page, mode)
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{live_server.url}/search/?q=social")
+        ink = page.evaluate(ROLE, "ink")
+        row = search_results(page).get_by_role("listitem").first
+
+        title = row.get_by_role("heading", name=sample_record.title)
+        expect(title).to_have_css("font-size", "18px")
+        for text in ("Brown, John Seely; Duguid, Paul", "2000", "English"):
+            line = row.get_by_text(text, exact=False).last
+            expect(line).to_have_css("color", ink)
+            expect(line).to_have_css("font-size", "16px")
+
+    @pytest.mark.parametrize("mode", ["light", "dark"])
+    def test_another_form_of_a_heading(self, page, live_server, db, mode):
+        ensure_fts_table()
+        author = Author.objects.create(
+            name="ביאליק, חיים נחמן", name_romanized="Bialik, Ḥayim Naḥman"
+        )
+        record = Record.objects.create(title="Shirim")
+        record.authors.add(author)
+        index_record(record)
+        set_mode(page, mode)
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(f"{live_server.url}/browse/authors/")
+        ink = page.evaluate(ROLE, "ink")
+        entry = (
+            page.get_by_role("main").get_by_role("link", name="Bialik").first
+        )
+        for name in (author.name, author.name_romanized):
+            form = entry.get_by_text(name, exact=True)
+            expect(form).to_have_css("color", ink)
+            expect(form).to_have_css("font-size", "16px")
