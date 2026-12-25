@@ -257,7 +257,10 @@ Record.
 ### ExternalIdentifier
 
 Links a Record to external identifiers: ISBN, LCCN, NLI control number, VIAF
-ID, or OCLC number. Compound unique constraint on (record, type, value).
+ID, or OCLC number. Compound unique constraint on (record, type, value). An
+OCLC number is kept as WorldCat writes it, the digits alone: the prefixes a
+catalog writes before it in 035 `$a`, `(OCoLC)`, `ocm`, `ocn` and `on`, are
+dropped, and so are the zeros an `ocm` number is padded with.
 
 ### TitlePageImage
 

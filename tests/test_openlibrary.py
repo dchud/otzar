@@ -113,6 +113,13 @@ class TestWhatIsRead:
     def test_an_edition_statement_keeps_its_abbreviation(self):
         assert _read(JAMES, edition_name="2nd ed.")["edition"] == ["2nd ed."]
 
+    @pytest.mark.parametrize(
+        "numbers", [["ocm52241796"], ["052241796"], ["", "52241796"]]
+    )
+    def test_the_oclc_number_is_written_as_worldcat_writes_it(self, numbers):
+        record = _read(JAMES, oclc_numbers=numbers)
+        assert record["oclc"] == "52241796"
+
     def test_the_dewey_number_where_there_is_one(self):
         record = _read(ALBOM, dewey_decimal_class=["977.4"])
         assert record["dewey_classification"] == "977.4"

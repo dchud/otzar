@@ -34,6 +34,12 @@ _HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
 # overrides and isolates.
 _DIRECTION_MARK_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
+# An OCLC number in 035 $a, after the prefixes that say it is one: the
+# MARC code for OCLC, and the prefixes of OCLC's own records.
+_OCLC_PREFIXES = r"\(OCoLC\)\s*(?:oc[mn]|on)?|oc[mn]|on"
+_FROM_OCLC_RE = re.compile(rf"\s*(?:{_OCLC_PREFIXES})")
+_OCLC_NUMBER_RE = re.compile(rf"(?:(?:{_OCLC_PREFIXES})\s*)?0*(\d+)")
+
 # The C1 control range. MARC-8 brackets a leading article that sorting
 # should skip between a non-sorting begin and end character, and those
 # convert to U+0098 and U+009C. Browsers render the range as nothing, so
@@ -880,6 +886,28 @@ def _edition_notes(record: mrrc.Record) -> list[str]:
     return unique(filter(None, notes))
 
 
+def oclc_number(value: str | None) -> str | None:
+    """The OCLC number in *value*, as WorldCat writes it: the digits
+    alone, without the zeros an "ocm" number is padded with.
+
+    Catalogs write a prefix before it in 035 $a: the MARC code for OCLC,
+    "(OCoLC)", the one OCLC's own records give the number's length by,
+    "ocm", "ocn" or "on", or both. Returns None when *value* is not a
+    number with those, or none of them, before it.
+    """
+    number = _OCLC_NUMBER_RE.fullmatch((value or "").strip())
+    return number[1] if number else None
+
+
+def _oclc(record: mrrc.Record) -> str | None:
+    """The OCLC number in the first 035 that is OCLC's."""
+    for field in record.get_fields("035"):
+        for value in _subfield_values(field, ["a"]):
+            if _FROM_OCLC_RE.match(value) and (number := oclc_number(value)):
+                return number
+    return None
+
+
 def _clean(value: str | None) -> str:
     """One subfield's value, as a heading holds it.
 
@@ -1250,14 +1278,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
     # --- LCCN (010$a) ---
     result["lccn"] = get_field_value(marc_record, "010", ["a"])
 
-    # --- OCLC (035$a) ---
-    oclc = None
-    for field in marc_record.get_fields("035"):
-        vals = _subfield_values(field, ["a"])
-        if vals and "OCoLC" in vals[0]:
-            oclc = vals[0].replace("(OCoLC)", "").strip()
-            break
-    result["oclc"] = oclc
+    result["oclc"] = _oclc(marc_record)
 
     # --- Classification ---
     # LC call number from 050$a + 050$b

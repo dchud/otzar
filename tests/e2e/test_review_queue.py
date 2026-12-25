@@ -481,6 +481,37 @@ class TestAlreadyInTheCatalog:
         expect(page.get_by_role("status")).to_contain_text("Added ")
         assert Record.objects.count() == 2
 
+    def test_an_oclc_number_with_a_prefix_finds_the_copy_here(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """One catalog writes (OCoLC)on1291697920 and another
+        1291697920, and both are WorldCat's 1291697920."""
+        ensure_fts_table()
+        here = Record.objects.create(title="Biblia Hebraica, from LC")
+        here.external_identifiers.create(
+            identifier_type="OCLC", value="1291697920"
+        )
+        queued_scan.candidate_records = [
+            {
+                **parse_record(
+                    marc_record(
+                        ("245", "$aBiblia Hebraica."),
+                        ("035", "$a(OCoLC)on1291697920"),
+                    )
+                ),
+                "source_catalog": "NLI",
+            }
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        card = page.get_by_role(
+            "article", name="from the National Library of Israel"
+        )
+        expect(card).to_contain_text("Already in the catalog")
+        expect(card).to_contain_text("OCLC 1291697920")
+        expect(card).not_to_contain_text("on1291697920")
+
     def test_a_book_not_here_has_no_notice(
         self, page, live_server, staff_user, queued_scan
     ):
