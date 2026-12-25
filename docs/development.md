@@ -291,6 +291,15 @@ the call, so the daily cap counts calls that are under way, and the row is
 deleted if the call was refused or never connected. A row without a model is a
 call that timed out, which may have been charged for.
 
+### HandEntry (ingest app)
+
+The record a manual entry form added, by the token the form carried. Each empty
+form gets a new token in a hidden field. A second post with the same token,
+from a second press or Back and send again, is led to the record instead of
+making another. The view looks the token up and saves the record in one
+transaction, which takes the write lock at its start, so of two posts arriving
+together the second finds the first's record. Deleted with its record.
+
 ### PhoneLink (ingest app)
 
 A link that signs a phone in, shown as a QR code. Holds a random token, the

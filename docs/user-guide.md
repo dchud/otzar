@@ -170,6 +170,12 @@ is needed. Use this when no catalog has the book.
 [Editing a record](#editing-a-record) says how the form works. Afterwards the
 form is there again, empty, with a link to the book just added.
 
+A form adds one book. While it is being sent, **Add record** cannot be pressed
+again. Going back to the form and pressing **Add record** again opens the
+record it added rather than adding another; when the browser loads the form
+again instead, it is empty. Start each new book, a second copy too, from an
+empty form.
+
 #### Scan or enter an ISBN
 
 Choose **Scan or enter ISBN**, which is **ISBN** on a phone. Use your phone or

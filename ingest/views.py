@@ -53,6 +53,7 @@ from ingest.forms import CopyForm, RecordForm
 from ingest.models import (
     OCR_LEASE_TIMEOUT,
     APIUsageLog,
+    HandEntry,
     PhoneLink,
     ScanResult,
 )
@@ -542,20 +543,35 @@ def candidate_source(request, scan_id, key):
 
 def _record_form(request, record=None):
     """The form for a new record, or for changing *record*. Adding one
-    leads back to an empty form, for the next."""
+    leads back to an empty form, for the next.
+
+    A form for a new record adds one. It carries a token, and sent again
+    it leads to the record it added: see ``HandEntry``.
+    """
     adding = record is None
+    entry = (
+        (request.POST.get("entry") or HandEntry.new_token())
+        if adding
+        else None
+    )
     form = RecordForm(request.POST or None, instance=record)
     if request.method == "POST" and form.is_valid():
         if adding:
             form.instance.created_by = request.user
         ensure_fts_table()
         with transaction.atomic():
-            record = form.save()
-            index_record(record)
+            added = HandEntry.record_for(entry) if adding else None
+            if added is None:
+                record = form.save()
+                index_record(record)
+                if adding:
+                    HandEntry.objects.create(token=entry, record=record)
+        if added is not None:
+            return redirect(record_url(added))
         if adding:
             return _say_added(request, record, reverse("manual_entry"))
         return redirect(record_url(record, list_opened_from(request)))
-    context = {"form": form, "record": record}
+    context = {"form": form, "record": record, "entry": entry}
     if record is not None:
         context["record_url"] = record_url(record, list_opened_from(request))
     return render(request, "ingest/manual_entry.html", context)

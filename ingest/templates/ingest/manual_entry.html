@@ -19,8 +19,15 @@ column down a wide screen.{% endcomment %}
 <script src="{% versioned_static 'js/picker.js' %}"></script>
 
 <div class="max-w-5xl">
-<form method="post" class="space-y-8">
+{% comment %}A new record's form is named by a token, so that sending it
+again leads to the record it added rather than adding another. Back from
+the next page shows it as it was left, token and all, or, when the
+browser loads it again, empty: autocomplete="off" keeps the browser from
+filling a new form with what was typed into the old one, which would
+send it again under a new token.{% endcomment %}
+<form method="post" id="record-form" class="space-y-8"{% if entry %} autocomplete="off"{% endif %}>
   {% csrf_token %}
+  {% if entry %}<input type="hidden" name="entry" value="{{ entry }}">{% endif %}
 
   {% if form.errors %}
   <div class="notice notice-danger">
@@ -161,4 +168,18 @@ column down a wide screen.{% endcomment %}
   </div>
 </form>
 </div>
+<script>
+  // A second press while the form is on its way would send it again.
+  // A page the browser shows again from its history comes back as it
+  // was left, so the button is let go there.
+  (function () {
+    const button = document.querySelector("#record-form button[type='submit']");
+    document.getElementById("record-form").addEventListener("submit", function () {
+      button.disabled = true;
+    });
+    window.addEventListener("pageshow", function () {
+      button.disabled = false;
+    });
+  })();
+</script>
 {% endblock %}

@@ -247,6 +247,90 @@ class TestManualEntryFlow:
         assert record.authors.first().name == "Test Author"
         assert record.locations.first().label == "Shelf B-3"
 
+    def test_the_form_sent_twice_lands_on_the_one_record(
+        self, page, live_server, staff_user
+    ):
+        """The same form arriving twice, as it does after Back and send
+        again in a browser that keeps the page as it was left, leads to
+        the record it added. The browser here keeps no such page, so the
+        test sends the form's post a second time itself."""
+        ensure_fts_table()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/new/")
+
+        def sent_twice(route):
+            if route.request.method == "POST":
+                route.fetch(max_redirects=0)
+            route.continue_()
+
+        page.route("**/ingest/new/", sent_twice)
+        page.get_by_label("Title", exact=True).fill("A book sent twice")
+        page.get_by_role("button", name="Add record").click()
+
+        expect(
+            page.get_by_role("heading", level=1, name="A book sent twice")
+        ).to_be_visible()
+        assert Record.objects.filter(title="A book sent twice").count() == 1
+
+    def test_a_second_press_while_the_form_is_on_its_way_sends_nothing(
+        self, page, live_server, staff_user
+    ):
+        ensure_fts_table()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/new/")
+        sent = []
+        page.route(
+            "**/ingest/new/",
+            lambda route: (
+                sent.append(route)
+                if route.request.method == "POST"
+                else route.continue_()
+            ),
+        )
+        page.get_by_label("Title", exact=True).fill("A book pressed twice")
+        button = page.get_by_role("button", name="Add record")
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+        # The first post is held back, as on a slow connection, and the
+        # mouse presses where the button is without waiting for it.
+        page.mouse.click(*middle)
+        page.wait_for_timeout(500)
+        page.mouse.click(*middle)
+        page.wait_for_timeout(500)
+
+        assert len(sent) == 1
+        sent[0].continue_()
+        expect(
+            page.get_by_role("status").filter(has_text="Added ")
+        ).to_contain_text("Added A book pressed twice")
+        assert Record.objects.filter(title="A book pressed twice").count() == 1
+
+    def test_back_to_a_form_loaded_again_finds_it_empty(
+        self, page, live_server, staff_user
+    ):
+        """Filled in again with what was typed, a form loaded again would
+        send it as another book."""
+        ensure_fts_table()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/new/")
+        title = page.get_by_label("Title", exact=True)
+        title.fill("A book entered once")
+        page.get_by_role("button", name="Add record").click()
+        expect(
+            page.get_by_role("status").filter(has_text="Added ")
+        ).to_contain_text("Added A book entered once")
+
+        page.go_back()
+
+        expect(
+            page.get_by_role(
+                "heading", level=1, name="Enter a record manually"
+            )
+        ).to_be_visible()
+        expect(title).to_have_value("")
+
     def test_edit_form_shows_language_name(
         self, page, live_server, staff_user, german_record
     ):
