@@ -132,8 +132,13 @@ def _headings(model, name):
 
 
 def _series():
-    rows = Series.objects.annotate(n=Count("records")).prefetch_related(
-        "volumes"
+    """The series that records are under, as every list holds its
+    headings. That goes for a set as well: one with no record left is
+    left out, whatever volumes of it are entered."""
+    rows = (
+        Series.objects.annotate(n=Count("records"))
+        .filter(n__gt=0)
+        .prefetch_related("volumes")
     )
     return [
         Entry(
@@ -272,7 +277,7 @@ LISTS = {
             "series",
             "series",
             _series,
-            Series.objects.count,
+            _distinct(Record.series.through, "series"),
             "series",
         ),
         BrowseList(

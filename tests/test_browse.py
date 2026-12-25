@@ -53,6 +53,7 @@ def library(db):
     Author.objects.create(name="Nobody")
     Subject.objects.create(heading="Nothing")
     Publisher.objects.create(name="No one")
+    Series.objects.create(title="No series")
     Location.objects.create(label="Empty")
     return records
 
@@ -191,6 +192,12 @@ class TestSets:
         entry = _rows(client, "/browse/series/")[0].entry
         page = client.get(f"/browse/series/{talmud.pk}/")
         assert entry.missing == page.context["volumes"].missing.count
+
+    def test_a_set_with_no_records_is_left_out(self, client, talmud):
+        """Its volumes are entered, and every one of them is missing."""
+        talmud.records.all().delete()
+        assert _headings(client, "/browse/series/") == []
+        assert browse.LISTS["series"].size() == 0
 
     def test_a_publishers_series_has_nothing_missing(self, client, library):
         html = client.get("/browse/series/").content.decode()

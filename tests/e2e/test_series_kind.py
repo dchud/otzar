@@ -115,6 +115,26 @@ class TestConfirmingAPublishersSeries:
             page.get_by_role("link", name="ArtScroll series 1 record")
         ).to_be_visible()
 
+    def test_a_series_left_with_no_records_is_not_listed(
+        self, page, live_server, db
+    ):
+        ensure_fts_table()
+        Record.objects.create(title="Bereshit").series.add(
+            Series.objects.create(title="ArtScroll series")
+        )
+        Series.objects.create(title="Mesorah Heritage series")
+
+        page.goto(f"{live_server.url}/browse/series/")
+
+        lists = page.get_by_role("navigation", name="Browse lists")
+        expect(lists.get_by_role("link", name="Series")).to_have_text(
+            "Series 1"
+        )
+        entries = page.get_by_role("list", name="Series", exact=True)
+        expect(entries.get_by_role("link")).to_have_text(
+            ["ArtScroll series 1 record"], use_inner_text=True
+        )
+
 
 @pytest.mark.django_db(transaction=True)
 class TestConfirmingAWorkInParts:
