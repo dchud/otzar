@@ -2,6 +2,10 @@
 photo is sent as soon as it is chosen: a phone's camera has already asked
 whether to use it, and one that is wrong is discarded from the list.
 
+A phone signed in by the code takes the photo: capture opens its camera
+alone. Anywhere else the button offers the photos already taken as well, as
+a phone's browser does for a file input without capture.
+
 Context:
   phone_mode  true on a phone signed in by the code
 {% endcomment %}
@@ -27,7 +31,7 @@ Context:
            id="image-input"
            name="image"
            accept="image/*"
-           capture="environment"
+           {% if phone_mode %}capture="environment"{% endif %}
            class="sr-only">
 
     <div id="upload-spinner" class="htmx-indicator">

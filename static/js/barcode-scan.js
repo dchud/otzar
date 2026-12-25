@@ -57,6 +57,10 @@
   const context = canvas.getContext("2d", { willReadFrequently: true });
 
   let scanning = false;
+  // Each start and each stop, counted. A start waiting for the camera,
+  // or for the browser to ask whether it may have it, goes on only if
+  // nothing has stopped or started the scanning since.
+  let attempt = 0;
   let stream = null;
   let animationId = null;
   let torchOn = false;
@@ -199,19 +203,28 @@
 
   // --- Camera ---
 
-  async function startCamera() {
+  // Opens the camera for the start counted *thisAttempt*. A camera
+  // handed over after that start was stopped is turned off again.
+  async function startCamera(thisAttempt) {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const opened = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: "environment" },
           width: { ideal: 1920 },
           height: { ideal: 1080 },
         },
       });
+      if (thisAttempt !== attempt) {
+        opened.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+      stream = opened;
       video.srcObject = stream;
       await video.play();
-      return true;
+      return thisAttempt === attempt;
     } catch (e) {
+      // Stopping while the video starts to play interrupts it.
+      if (thisAttempt !== attempt) return false;
       if (e.name === "NotAllowedError") {
         setStatus(
           "Camera access was denied. To enable it: open your browser settings, " +
@@ -260,6 +273,7 @@
   // --- Start / stop ---
 
   async function startScanning() {
+    const thisAttempt = ++attempt;
     scanning = true;
     lastRead = null;
     readCount = 0;
@@ -277,13 +291,14 @@
       () => true,
       () => false
     );
-    if (!(await startCamera())) return;
-    if (!(await decoder)) {
+    if (!(await startCamera(thisAttempt))) return;
+    const decoderReady = await decoder;
+    if (thisAttempt !== attempt) return;
+    if (!decoderReady) {
       setStatus("The barcode reader did not load. Type the ISBN instead.", true);
       stopScanning({ keepStatus: true });
       return;
     }
-    if (!scanning) return;
 
     keepFocusing();
     if (supportsTorch()) torchBtn.classList.remove("hidden");
@@ -295,6 +310,7 @@
 
   function stopScanning(options) {
     scanning = false;
+    attempt++;
     if (animationId) {
       cancelAnimationFrame(animationId);
       animationId = null;

@@ -6,6 +6,7 @@ import logging
 import os
 
 import anthropic
+import httpx2
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,19 @@ class OCRUnavailable(Exception):
         self.may_be_charged = may_be_charged
 
 
+# The errors of the SDK's HTTP client that show a request never left:
+# no connection was made, or none was free to send it on.
+NEVER_SENT = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
+
+
 def _unavailable(error):
     """Say what an error from the Anthropic SDK means to the person."""
-    if isinstance(error, anthropic.APITimeoutError):
-        return OCRUnavailable(NO_ANSWER, may_be_charged=True)
+    if isinstance(error, anthropic.APIConnectionError):
+        # A timeout is one of these. A request that may have been sent
+        # may have been answered and billed, however the connection
+        # ended after it.
+        sent = not isinstance(error.__cause__, NEVER_SENT)
+        return OCRUnavailable(NO_ANSWER, may_be_charged=sent)
     status = getattr(error, "status_code", None)
     # 401, 402 and 403: the key or its account. 404: the model's name.
     if status in (401, 402, 403, 404):

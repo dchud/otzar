@@ -242,10 +242,12 @@ that catalog: the page lists it among those that could not be searched, with
 
 #### Title page photograph
 
-Choose **Title page**, and press **Take or choose a photo**, which is **Take a
-photo** on a phone. The photo is sent as soon as it is taken or chosen, and
-listed under **Photos to review**, one row for each. If a photo is not right,
-**Discard** it and take another.
+Choose **Title page**, and press **Take or choose a photo**. On a phone
+signed in with the QR code it is **Take a photo**, and opens the camera; on a
+phone signed in with a password it offers the photos already taken as well.
+The photo is sent as soon as it is taken or chosen, and listed under **Photos
+to review**, one row for each. If a photo is not right, **Discard** it and
+take another.
 
 Nothing is read from a photo until you press **Read** on its row. The photo is
 then sent to the Anthropic API, which reads the title, the author, the edition,
@@ -376,8 +378,9 @@ the page is loaded again.
 
 Each scan is one row: the title, how many records were found and in which
 catalogs, and who scanned it. The newest is open. Press a row to open or close
-it. A title page scan also keeps its photograph and what was read from it,
-under **Read from the title page**.
+it; the records of a row are fetched when it is first opened. A title page
+scan also keeps its photograph and what was read from it, under **Read from
+the title page**.
 
 From the queue, you can:
 
@@ -434,9 +437,11 @@ from the catalog record, and you can correct it. Log in, then:
 - When the catalog is showing the records of a publisher's series, choose
   **Edit series**.
 
-On a set's page, **Edit** also adds volumes to its list: type "1-13", "all 13"
-or "1, 3, 5". A volume listed this way counts as missing until a record for it
-is added, so this says what the set has and not which volumes you own.
+On a set's page, **Edit** also adds volumes to its list: type "1-13", "all 13",
+"1, 3, 5" or "1-5, 8". Each volume is a number from 1, and at most 500 are
+added at a time; anything else adds nothing and says why. A volume listed this
+way counts as missing until a record for it is added, so this says what the
+set has and not which volumes you own.
 
 A volume is missing when you have entered it without having it, when its
 number falls between two volumes you have, or when the set's total says there

@@ -334,6 +334,21 @@ if STAGING_RETENTION_DAYS < 1:
         f"STAGING_RETENTION_DAYS is {_staging_retention!r}; expected a "
         "whole number of days, 1 or more"
     )
+# The title pages that can be read in a day, across all users. The
+# account has one Anthropic API key and one bill, so the cap is a single
+# number shared by every user rather than a per-user allowance. The
+# default is high enough that a normal cataloging session never comes
+# near it, and low enough that a retry loop left running overnight
+# cannot spend without bound.
+_ocr_daily_call_cap = os.environ.get("OCR_DAILY_CALL_CAP", "").strip() or "500"
+OCR_DAILY_CALL_CAP = (
+    int(_ocr_daily_call_cap) if _ocr_daily_call_cap.isdecimal() else 0
+)
+if OCR_DAILY_CALL_CAP < 1:
+    raise ImproperlyConfigured(
+        f"OCR_DAILY_CALL_CAP is {_ocr_daily_call_cap!r}; expected a "
+        "whole number of readings, 1 or more"
+    )
 # The staging sweep's dead-man's switch, as BACKUP_PING_URL is the
 # snapshot's. cleanup_staging requests it only after a run with
 # --apply: a report changes nothing, so it says nothing about whether

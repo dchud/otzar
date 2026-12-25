@@ -1392,12 +1392,53 @@ class TestTitleAndSubtitle:
             ("$aThe agent$b: a novel", "The agent : a novel"),
             ("$aDer Agent =$bThe agent", "Der Agent = The agent"),
             ("$aSukkah ;$bBetsah", "Sukkah ; Betsah"),
-            ("$aהסוכן :\u200f$bרומן", "הסוכן :\u200f רומן"),
+            ("$aהסוכן :\u200f$bרומן", "הסוכן : רומן"),
             ("$aThe agent", "The agent"),
         ],
     )
     def test_a_mark_is_put_in_only_where_there_is_none(self, statement, title):
         assert parse_record(marc_record(("245", statement)))["title"] == title
+
+
+class TestDirectionMarks:
+    """The marks that steer text direction are invisible, and are read
+    out of the title statement as they are out of headings."""
+
+    @pytest.mark.parametrize(
+        "statement, title",
+        [
+            # An embedding at the end, twice, and never closed.
+            ('$a2 ניגוני חב"ד\u202a\u202a', '2 ניגוני חב"ד'),
+            ("$aזכרון :\u200f$b\u200fהיעדר", "זכרון : היעדר"),
+            ("$a\u2067ספר\u2069 התפילה", "ספר התפילה"),
+            ("$a\u202eכתר\u202c", "כתר"),
+        ],
+    )
+    def test_none_is_left_in_the_title(self, statement, title):
+        assert parse_record(marc_record(("245", statement)))["title"] == title
+
+    def test_none_is_left_in_the_statement_of_responsibility(self):
+        parsed = parse_record(
+            marc_record(("245", "$aשירים /$c\u202bיעקב צ' מאיר"))
+        )
+        assert parsed["statement_of_responsibility"] == "יעקב צ' מאיר"
+
+    def test_none_is_left_in_the_part(self):
+        parsed = parse_record(
+            marc_record(("245", "$aתלמוד בבלי.$n\u200fחלק א\u200f,$pברכות"))
+        )
+        assert parsed["volume_part_number"] == "חלק א,"
+        assert parsed["volume_part_title"] == "ברכות"
+
+    def test_none_is_left_in_the_romanized_title(self):
+        parsed = parse_record(
+            marc_record(
+                ("245", "$6880-01$aSefer ha-tefilah\u200e"),
+                ("880", "$6245-01$aספר התפילה"),
+            )
+        )
+        assert parsed["title"] == "ספר התפילה"
+        assert parsed["title_romanized"] == "Sefer ha-tefilah"
 
 
 class TestVariantTitles:
@@ -1493,3 +1534,47 @@ class TestObsoleteSeriesStatementAndIssn:
         record = _record_with([("490", "1", "$aA series")])
 
         assert parse_record(record)["series_issn"] is None
+
+
+class TestOclcNumber:
+    """035 $a, as WorldCat writes the number: its digits alone."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "(OCoLC)1291697920",
+            "(OCoLC)on1291697920",
+            "on1291697920",
+            " (OCoLC) on1291697920 ",
+        ],
+    )
+    def test_a_long_number_loses_its_prefix(self, value):
+        record = marc_record(("035", f"$a{value}"))
+        assert parse_record(record)["oclc"] == "1291697920"
+
+    @pytest.mark.parametrize(
+        "value, number",
+        [
+            ("(OCoLC)ocm00012345", "12345"),
+            ("ocm00012345", "12345"),
+            ("(OCoLC)ocn123456789", "123456789"),
+            ("ocn123456789", "123456789"),
+            ("(OCoLC)00012345", "12345"),
+        ],
+    )
+    def test_a_shorter_number_loses_its_padding_too(self, value, number):
+        record = marc_record(("035", f"$a{value}"))
+        assert parse_record(record)["oclc"] == number
+
+    def test_another_systems_number_is_not_an_oclc_number(self):
+        record = marc_record(
+            ("035", "$a(DE-599)DNB840117906"),
+            ("035", "$a(OCoLC)ocm00012345"),
+        )
+        assert parse_record(record)["oclc"] == "12345"
+
+    @pytest.mark.parametrize(
+        "value", ["(DE-599)DNB840117906", "(OCoLC)", "(OCoLC)M-ESTCN"]
+    )
+    def test_without_one_there_is_none(self, value):
+        assert parse_record(marc_record(("035", f"$a{value}")))["oclc"] is None

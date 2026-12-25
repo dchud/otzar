@@ -21,7 +21,7 @@ from catalog.models import ExternalIdentifier, Record
 from catalog.results import record_url
 from catalog.search import ensure_fts_table
 from ingest.candidates import as_record, control_number, identifiers
-from ingest.cards import lay_out
+from ingest.cards import lay_out, sources
 from ingest.models import ScanResult
 from ingest.views import _create_record_from_candidate
 from sources import openlibrary
@@ -112,6 +112,13 @@ class TestWhatIsRead:
 
     def test_an_edition_statement_keeps_its_abbreviation(self):
         assert _read(JAMES, edition_name="2nd ed.")["edition"] == ["2nd ed."]
+
+    @pytest.mark.parametrize(
+        "numbers", [["ocm52241796"], ["052241796"], ["", "52241796"]]
+    )
+    def test_the_oclc_number_is_written_as_worldcat_writes_it(self, numbers):
+        record = _read(JAMES, oclc_numbers=numbers)
+        assert record["oclc"] == "52241796"
 
     def test_the_dewey_number_where_there_is_one(self):
         record = _read(ALBOM, dewey_decimal_class=["977.4"])
@@ -256,6 +263,15 @@ class TestLookingUp:
             [],
             error,
         )
+
+    def test_an_edition_with_no_title_is_left_out(self, requests):
+        edition = {**_edition(JAMES), "title": "", "subtitle": None}
+        requests.side_effect = [
+            _answer(_saved(f"books-{JAMES}.json")),
+            _answer(json.dumps(edition)),
+        ]
+        result = look_up(JAMES)
+        assert (result.success, result.records) == (True, [])
 
     def test_an_http_error(self, requests):
         requests.return_value = _answer("Too many requests", status=429)
@@ -406,7 +422,10 @@ class TestItsCard:
             False,
             True,
         ]
-        assert found.sources == "Open Library and the Library of Congress"
+        assert (
+            sources([_read(ALBOM), catalogs])
+            == "Open Library and the Library of Congress"
+        )
 
 
 def _text(response):

@@ -213,10 +213,25 @@ def set_title(metadata: dict) -> str:
 
 # --- Years ---
 
-# A four-digit Gregorian year, wherever it sits in a catalog date:
-# "[1999]", "c1999", "©1999", "1994-2003". The range excludes a Hebrew
-# year written in digits ("5759 [1999]").
-_GREGORIAN_YEAR_RE = re.compile(r"(?<!\d)(1[4-9]\d\d|20\d\d)(?!\d)")
+# Years are read only from dates: a catalog's date of publication (260
+# or 264 $c) and the date on a title page. Every number in a date is a
+# Gregorian year, wherever it sits ("[985]", "c1999", "1994-2003"),
+# except those the date shows to be something else: a Hebrew year in
+# digits (5759, or 759 beside its 1999), a year with dashes for its
+# unknown digits (199-, 19--), a century or a decade written with
+# letters (18th, 1990s), and a number of one or two digits beside a
+# longer one (a day, a month, the end of a range written short).
+_NUMBER_RE = re.compile(r"(?<!\d)\d+(?!\d)")
+
+# Digits a catalog supplies in brackets belong to the number they
+# complete: "[5]759", "19[8]5".
+_SUPPLIED_DIGITS_RE = re.compile(r"(?<=\d)\[(\d+)\]|\[(\d+)\](?=\d)")
+
+# The dashes after a year with digits not known: "199-", "19--".
+_UNKNOWN_DIGITS_RE = re.compile(r"-+(?!\d)")
+
+# A Hebrew year in digits, with its thousands: 5759.
+_HEBREW_DIGITS_RE = re.compile(r"(?<!\d)(5[2-9]\d\d|6000)(?!\d)")
 
 _HEBREW_LETTERS = "א-ת"
 _GEMATRIA_MARKS = "'\"‘’“”׳״"
@@ -320,29 +335,61 @@ def hebrew_year_to_gregorian(value: str | None) -> int | None:
     return year - _HEBREW_GREGORIAN_OFFSET if year else None
 
 
+def _gregorian_years(text: str) -> frozenset[int]:
+    """The Gregorian years in a date written in digits. See the rule
+    above ``_NUMBER_RE``."""
+    text = _SUPPLIED_DIGITS_RE.sub(lambda m: m[1] or m[2], text)
+    found = list(_NUMBER_RE.finditer(text))
+    longest = max((len(number[0]) for number in found), default=0)
+    numbers = []
+    for number in found:
+        digits, after = number[0], text[number.end() :]
+        dashes = _UNKNOWN_DIGITS_RE.match(after)
+        if (
+            _HEBREW_DIGITS_RE.fullmatch(digits)
+            or (dashes and len(digits) + len(dashes[0]) == 4)
+            or after[:1].isalpha()
+            or len(digits) <= 2 < longest
+        ):
+            continue
+        numbers.append(digits)
+    years = {int(digits) for digits in numbers}
+    # A Hebrew year without its thousands, 744, is 5744: the year that
+    # begins in the autumn of 1983 and ends in 1984.
+    return frozenset(
+        int(digits)
+        for digits in numbers
+        if not (
+            len(digits) == 3
+            and {
+                5000 + int(digits) - _HEBREW_GREGORIAN_OFFSET - before
+                for before in (0, 1)
+            }
+            & years
+        )
+    )
+
+
 def extract_years(value: str | None) -> frozenset[int]:
     """Return every year named in *value*, Gregorian and gematria alike.
 
-    A catalog date arrives as "[1999]", "c1999", or "1994-2003", and an
-    NLI record may carry the year only as it was printed, "תרמ"ז.";
-    a title-page reading may carry either form, or both. Each year
-    found is returned once, so "תשע"ד (2014)" is {2014}.
+    A catalog date arrives as "[1999]", "c1999", "[985]" or
+    "1994-2003", and an NLI record may carry the year only as it was
+    printed, "תרמ"ז.". Each year found is returned once, so "תשע"ד
+    (2014)" is {2014}.
 
     Returns an empty set when no year can be read.
     """
     if not value:
         return frozenset()
     text = str(value)
-    years = {int(match) for match in _GREGORIAN_YEAR_RE.findall(text)}
+    years = set(_gregorian_years(text))
     for token in _HEBREW_YEAR_RE.findall(text):
         year = hebrew_year_to_gregorian(token)
         if year is not None:
             years.add(year)
     return frozenset(years)
 
-
-# A Hebrew year in digits. Its range and the Gregorian one do not meet.
-_HEBREW_DIGITS_RE = re.compile(r"(?<!\d)(5[2-9]\d\d|6000)(?!\d)")
 
 # A year typed or read without its mark: תשע, שנת תשע.
 _UNMARKED_YEAR_RE = re.compile(rf"(?:ב?שנת\s+)?([{_HEBREW_LETTERS}]{{2,}})")
@@ -368,8 +415,7 @@ def page_years(value: str | None) -> frozenset[int]:
     2010. Where the page gives a Gregorian year too, that is the year.
     """
     text = value or ""
-    gregorian = {int(match) for match in _GREGORIAN_YEAR_RE.findall(text)}
-    return frozenset(gregorian) or frozenset(
+    return _gregorian_years(text) or frozenset(
         year - _HEBREW_GREGORIAN_OFFSET - before
         for year in _years_on_a_page(text)
         for before in (0, 1)
@@ -379,6 +425,6 @@ def page_years(value: str | None) -> frozenset[int]:
 def in_gregorian(value: str | None) -> str:
     """The date on a title page as Gregorian years, "2009 or 2010", or ""
     where it gives them itself or gives none."""
-    if _GREGORIAN_YEAR_RE.search(value or ""):
+    if _gregorian_years(value or ""):
         return ""
     return " or ".join(map(str, sorted(page_years(value))))

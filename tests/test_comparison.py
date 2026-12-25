@@ -105,6 +105,19 @@ class TestSameBook:
     def test_by_title_and_year(self):
         assert same_book([_book(), _book(date="c1983")]) == [[0, 1]]
 
+    @pytest.mark.parametrize("year", ["1350", "[985]"])
+    def test_by_title_and_an_early_year(self, year):
+        assert same_book([_book(date=year), _book(date=f"{year}.")]) == [
+            [0, 1]
+        ]
+
+    def test_a_hebrew_year_in_digits_is_no_year_to_share(self):
+        """Without its thousands, 744 is the year 5744, which is 1983
+        or 1984, and no catalog's 744 is the year 744."""
+        assert same_book(
+            [_book(date="744 [1983 or 1984]"), _book(date="[744]")]
+        ) == [[0], [1]]
+
     @pytest.mark.parametrize(
         "other",
         [

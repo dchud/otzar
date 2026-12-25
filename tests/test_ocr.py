@@ -1,4 +1,8 @@
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -23,6 +27,8 @@ from ingest.ocr import (
 from tests.candidates import named, published_by
 from tests.photographs import photograph
 from tests.scans import scan_with
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -336,6 +342,9 @@ class TestTitlePageScanView:
         assert response.status_code == 200
         assert b"Take or choose a photo" in response.content
         assert b'accept="image/*"' in response.content
+        # A file input with capture opens the camera alone on a phone,
+        # and one signed in with a password is to choose a photo too.
+        assert b"capture=" not in response.content
         # Desktop view shows the QR handoff sidebar.
         assert b"Use your phone" in response.content
         assert b"target=title" in response.content
@@ -355,6 +364,7 @@ class TestTitlePageScanView:
         response = client_logged_in.get("/ingest/scan-title/")
         assert response.status_code == 200
         assert b"<span>Take a photo</span>" in response.content
+        assert b'capture="environment"' in response.content
         # No QR sidebar in phone mode.
         assert b"Use your phone" not in response.content
         # Capture form and poll pane are present.
@@ -1335,6 +1345,59 @@ class TestOCRLeaseRaces:
         assert APIUsageLog.objects.count() == 1
 
     @patch("ingest.views.extract_metadata_from_image")
+    def test_a_photo_whose_book_was_added_is_not_read_again(
+        self, mock_ocr, client_logged_in, tmp_path, settings
+    ):
+        """Adding a book moves its photo to the record. Where the storage
+        failed, the scan kept the photo, and reading it again put the
+        added scan back in the queue."""
+        from catalog.models import Record
+        from ingest.models import ScanResult
+
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        record = Record.objects.create(title="Mishneh Torah")
+        ScanResult.objects.filter(pk=scan.pk).update(
+            status="confirmed",
+            created_record=record,
+            ocr_output=SAMPLE_OCR_RESPONSE,
+        )
+
+        response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        assert response.status_code == 409
+        assert b"has been added to the catalog" in response.content
+        mock_ocr.assert_not_called()
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        assert not ScanResult.objects.filter(status="pending").exists()
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_a_book_added_during_the_run_is_not_put_back(
+        self, mock_ocr, client_logged_in, tmp_path, settings
+    ):
+        """The other device adds the book while the photo is being read,
+        and the photo could not be moved to the record."""
+        from catalog.models import Record
+        from ingest.models import ScanResult
+
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        record = Record.objects.create(title="Mishneh Torah")
+
+        def added_midway(_image_bytes):
+            ScanResult.objects.filter(pk=scan.pk).update(
+                status="confirmed", created_record=record
+            )
+            return SAMPLE_OCR_RESPONSE, SAMPLE_USAGE
+
+        mock_ocr.side_effect = added_midway
+        response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        assert b"was added to the catalog while" in response.content
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        assert not scan.ocr_output
+
+    @patch("ingest.views.extract_metadata_from_image")
     def test_busy_response_is_renderable(
         self, mock_ocr, client_logged_in, tmp_path, settings
     ):
@@ -1383,20 +1446,12 @@ class TestOCRLeaseRaces:
 class TestAPIUsageLog:
     """The daily cap the OCR log feeds run_ocr's check with."""
 
-    def test_default_cap_when_env_var_unset(self, monkeypatch):
-        monkeypatch.delenv("OCR_DAILY_CALL_CAP", raising=False)
-        assert APIUsageLog.daily_cap() == 500
-
-    def test_cap_reads_the_env_var(self, monkeypatch):
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "7")
+    def test_the_cap_is_the_setting(self, settings):
+        settings.OCR_DAILY_CALL_CAP = 7
         assert APIUsageLog.daily_cap() == 7
 
-    def test_an_empty_env_var_is_the_default(self, monkeypatch):
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "")
-        assert APIUsageLog.daily_cap() == 500
-
-    def test_reserving_stops_at_the_cap(self, monkeypatch, user):
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "2")
+    def test_reserving_stops_at_the_cap(self, settings, user):
+        settings.OCR_DAILY_CALL_CAP = 2
         assert APIUsageLog.reserve(user) is not None
         assert APIUsageLog.reserve(user) is not None
         assert APIUsageLog.reserve(user) is None
@@ -1447,9 +1502,9 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_call_is_refused_once_the_cap_is_reached(
-        self, mock_ocr, client_logged_in, user, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, user, tmp_path, settings
     ):
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "1")
+        settings.OCR_DAILY_CALL_CAP = 1
         APIUsageLog.objects.create(
             api="ocr", user=user, input_tokens=1, output_tokens=1
         )
@@ -1470,12 +1525,12 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_refusal_names_the_zone_whose_midnight_resets_the_cap(
-        self, mock_ocr, client_logged_in, user, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, user, tmp_path, settings
     ):
         """A cataloger in another zone would otherwise read "midnight"
         as their own."""
         settings.TIME_ZONE = "America/New_York"
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "1")
+        settings.OCR_DAILY_CALL_CAP = 1
         APIUsageLog.objects.create(
             api="ocr", user=user, input_tokens=1, output_tokens=1
         )
@@ -1491,9 +1546,9 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_call_proceeds_just_under_the_cap(
-        self, mock_ocr, client_logged_in, user, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, user, tmp_path, settings
     ):
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "2")
+        settings.OCR_DAILY_CALL_CAP = 2
         mock_ocr.return_value = (SAMPLE_OCR_RESPONSE, SAMPLE_USAGE)
         APIUsageLog.objects.create(
             api="ocr", user=user, input_tokens=1, output_tokens=1
@@ -1527,10 +1582,10 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_cap_is_a_shared_budget_across_users(
-        self, mock_ocr, client_logged_in, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, tmp_path, settings
     ):
         """One Anthropic key, one bill: another user's calls count too."""
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "1")
+        settings.OCR_DAILY_CALL_CAP = 1
         other = User.objects.create_user(
             username="other-cataloger", password="testpass123"
         )
@@ -1546,13 +1601,13 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_cap_resets_at_local_midnight(
-        self, mock_ocr, client_logged_in, user, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, user, tmp_path, settings
     ):
         from datetime import timedelta
 
         from django.utils import timezone
 
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "1")
+        settings.OCR_DAILY_CALL_CAP = 1
         mock_ocr.return_value = (SAMPLE_OCR_RESPONSE, SAMPLE_USAGE)
         yesterday = APIUsageLog.objects.create(
             api="ocr", user=user, input_tokens=1, output_tokens=1
@@ -1569,12 +1624,12 @@ class TestOCRDailyCap:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_a_retry_after_a_failed_reading_counts_against_the_cap(
-        self, mock_ocr, client_logged_in, tmp_path, settings, monkeypatch
+        self, mock_ocr, client_logged_in, tmp_path, settings
     ):
         """Each call that reaches the model costs money, so each one
         counts -- a retry loop on a bad photo is exactly what the cap
         exists to bound."""
-        monkeypatch.setenv("OCR_DAILY_CALL_CAP", "2")
+        settings.OCR_DAILY_CALL_CAP = 2
         mock_ocr.side_effect = [(None, SAMPLE_USAGE), (None, SAMPLE_USAGE)]
         scan = self._upload_scan(client_logged_in, tmp_path, settings)
 
@@ -1739,3 +1794,49 @@ class TestStagingImagePath:
         second = staging_image_path(None, "image.jpg")
         assert first != second
         assert first.startswith("staging/")
+
+
+_READ_CAP = """
+import django
+from django.conf import settings
+django.setup()
+print(settings.OCR_DAILY_CALL_CAP)
+"""
+
+
+def read_cap(value):
+    """Read OCR_DAILY_CALL_CAP in a fresh interpreter, where settings.py
+    parses it at import. An empty value stands for an unset one:
+    python-dotenv does not replace a variable already set, so the
+    developer's .env cannot supply one.
+    """
+    return subprocess.run(
+        [sys.executable, "-c", _READ_CAP],
+        env={
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": "otzar.settings",
+            "OCR_DAILY_CALL_CAP": value,
+        },
+        capture_output=True,
+        text=True,
+        cwd=BASE_DIR,
+        timeout=60,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(("value", "cap"), [("", "500"), (" 7 ", "7")])
+def test_the_cap_is_read_from_the_environment(value, cap):
+    result = read_cap(value)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == cap
+
+
+@pytest.mark.parametrize("value", ["fifty", "0", "-1", "2.5"])
+def test_a_cap_that_is_not_a_whole_number_stops_the_app(value):
+    result = read_cap(value)
+
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert f"OCR_DAILY_CALL_CAP is {value!r}" in result.stderr

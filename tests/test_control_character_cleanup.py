@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.db import connection
 
 from catalog.management.commands.clean_control_characters import (
+    DIRECTION_MARK_FIELDS,
     text_field_names,
 )
 from catalog.models import Author, Publisher, Record, Subject
@@ -77,6 +78,10 @@ class TestTextFieldNames:
         names = text_field_names(Record)
         assert "authors" not in names
         assert "created_by" not in names
+
+    def test_the_fields_without_direction_marks_are_scanned(self):
+        for model, names in DIRECTION_MARK_FIELDS.items():
+            assert set(names) <= set(text_field_names(model))
 
     def test_covers_the_related_models(self):
         assert set(text_field_names(Author)) >= {"name", "name_romanized"}
@@ -230,3 +235,59 @@ class TestReindexing:
                 [record.record_id],
             )
             assert cursor.fetchone()[0] == 1
+
+
+@pytest.mark.django_db
+class TestDirectionMarks:
+    """The marks that steer text direction are removed from the fields
+    the parser reads without them, and left in the others."""
+
+    def test_the_title_statement_loses_them(self):
+        record = Record.objects.create(
+            title='2 ניגוני חב"ד\u202a\u202a',
+            statement_of_responsibility="\u202bיעקב צ' מאיר",
+            volume_part_number="\u200fחלק א",
+        )
+
+        run("--apply")
+
+        record.refresh_from_db()
+        assert record.title == '2 ניגוני חב"ד'
+        assert record.statement_of_responsibility == "יעקב צ' מאיר"
+        assert record.volume_part_number == "חלק א"
+
+    def test_the_description_loses_them(self):
+        record = Record.objects.create(
+            title="Sefer",
+            place_of_publication="ירושלים\u200f",
+            edition="מהדורה ב\u200f",
+            physical_description="\u200e320 p.",
+        )
+
+        run("--apply")
+
+        record.refresh_from_db()
+        assert record.place_of_publication == "ירושלים"
+        assert record.edition == "מהדורה ב"
+        assert record.physical_description == "320 p."
+
+    def test_what_a_person_wrote_keeps_them(self):
+        record = Record.objects.create(
+            title="Sefer", notes="\u200fהערה", provenance="\u200fמן"
+        )
+
+        run("--apply")
+
+        record.refresh_from_db()
+        assert record.notes == "\u200fהערה"
+        assert record.provenance == "\u200fמן"
+
+    def test_the_report_names_the_repair(self):
+        record = Record.objects.create(title="ספר\u200f")
+
+        output = run()
+
+        assert record.record_id in output
+        assert "title" in output
+        record.refresh_from_db()
+        assert record.title == "ספר\u200f"

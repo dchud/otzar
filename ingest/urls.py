@@ -38,6 +38,11 @@ urlpatterns = [
         name="discard_title_scan",
     ),
     path("queue/", views.review_queue, name="review_queue"),
+    path(
+        "queue/<int:scan_id>/records/",
+        views.scan_records,
+        name="scan_records",
+    ),
     path("discard/<int:scan_id>/", views.discard_scan, name="discard_scan"),
     path("qr/", views.qr_code_view, name="qr_code"),
     path(

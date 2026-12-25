@@ -182,13 +182,19 @@ Data flows through the system in this sequence:
    then parses standard fields (245 for title, 100 for author, 260/264 for
    publication info, 650 for subjects, etc.). It handles both the NLI pattern
    (Hebrew in primary fields) and the LC pattern (Hebrew in linked 880 fields).
+   A record that cannot be read, or that has no title statement (245), is
+   left out of what a search found, and so is an Open Library edition with no
+   title.
 
 5. **Candidate review** -- Parsed records from catalog searches are stored as
    candidates on a `ScanResult`. `ingest/cards.py` sets each out with the code
    that sets out a record's page (`catalog/record_page.py`), so a card shows
    what adding it makes. Candidates that share an ISBN, or a title and a year,
    are grouped, and the facts they disagree on are marked. A card's notes and
-   MARC load when they are opened. The user chooses one and adds it on a page
+   MARC load when they are opened. The review queue and the barcode page lay
+   out only the scan whose row is open, since comparing a scan's candidates
+   grows with the square of their number; another row fetches its cards from
+   `scan_records` when it is opened. The user chooses one and adds it on a page
    of its own (`confirm_candidate`). The links to that page carry the list they
    are in as `from`, and adding or discarding leads back there. That page
    offers the other candidates for the book as ones to include: each ticked one
@@ -257,7 +263,10 @@ Record.
 ### ExternalIdentifier
 
 Links a Record to external identifiers: ISBN, LCCN, NLI control number, VIAF
-ID, or OCLC number. Compound unique constraint on (record, type, value).
+ID, or OCLC number. Compound unique constraint on (record, type, value). An
+OCLC number is kept as WorldCat writes it, the digits alone: the prefixes a
+catalog writes before it in 035 `$a`, `(OCoLC)`, `ocm`, `ocn` and `on`, are
+dropped, and so are the zeros an `ocm` number is padded with.
 
 ### TitlePageImage
 
@@ -290,7 +299,8 @@ One row per API call that was or may have been charged for: user, model, token
 counts, and whether it produced a reading. `reserve()` writes the row before
 the call, so the daily cap counts calls that are under way, and the row is
 deleted if the call was refused or never connected. A row without a model is a
-call that timed out, which may have been charged for.
+call that was sent and got no answer, because it timed out or its connection
+was lost; it may have been charged for.
 
 ### HandEntry (ingest app)
 
