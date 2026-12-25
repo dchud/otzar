@@ -1392,12 +1392,53 @@ class TestTitleAndSubtitle:
             ("$aThe agent$b: a novel", "The agent : a novel"),
             ("$aDer Agent =$bThe agent", "Der Agent = The agent"),
             ("$aSukkah ;$bBetsah", "Sukkah ; Betsah"),
-            ("$aהסוכן :\u200f$bרומן", "הסוכן :\u200f רומן"),
+            ("$aהסוכן :\u200f$bרומן", "הסוכן : רומן"),
             ("$aThe agent", "The agent"),
         ],
     )
     def test_a_mark_is_put_in_only_where_there_is_none(self, statement, title):
         assert parse_record(marc_record(("245", statement)))["title"] == title
+
+
+class TestDirectionMarks:
+    """The marks that steer text direction are invisible, and are read
+    out of the title statement as they are out of headings."""
+
+    @pytest.mark.parametrize(
+        "statement, title",
+        [
+            # An embedding at the end, twice, and never closed.
+            ('$a2 ניגוני חב"ד\u202a\u202a', '2 ניגוני חב"ד'),
+            ("$aזכרון :\u200f$b\u200fהיעדר", "זכרון : היעדר"),
+            ("$a\u2067ספר\u2069 התפילה", "ספר התפילה"),
+            ("$a\u202eכתר\u202c", "כתר"),
+        ],
+    )
+    def test_none_is_left_in_the_title(self, statement, title):
+        assert parse_record(marc_record(("245", statement)))["title"] == title
+
+    def test_none_is_left_in_the_statement_of_responsibility(self):
+        parsed = parse_record(
+            marc_record(("245", "$aשירים /$c\u202bיעקב צ' מאיר"))
+        )
+        assert parsed["statement_of_responsibility"] == "יעקב צ' מאיר"
+
+    def test_none_is_left_in_the_part(self):
+        parsed = parse_record(
+            marc_record(("245", "$aתלמוד בבלי.$n\u200fחלק א\u200f,$pברכות"))
+        )
+        assert parsed["volume_part_number"] == "חלק א,"
+        assert parsed["volume_part_title"] == "ברכות"
+
+    def test_none_is_left_in_the_romanized_title(self):
+        parsed = parse_record(
+            marc_record(
+                ("245", "$6880-01$aSefer ha-tefilah\u200e"),
+                ("880", "$6245-01$aספר התפילה"),
+            )
+        )
+        assert parsed["title"] == "ספר התפילה"
+        assert parsed["title_romanized"] == "Sefer ha-tefilah"
 
 
 class TestVariantTitles:
