@@ -200,7 +200,9 @@ class TestTitlePageHandoff:
         # Phone view: no QR sidebar.
         expect(page.get_by_text("Use your phone")).to_have_count(0)
         # The phone's button takes a photo; it does not offer to choose one.
-        expect(page.get_by_label("Take a photo")).to_have_count(1)
+        expect(page.get_by_label("Take a photo")).to_have_attribute(
+            "capture", "environment"
+        )
         # Guard against multi-line {# ... #} comment leaks: Django's
         # short-comment syntax is single-line only and silently leaks
         # multi-line comments as visible text.
@@ -878,6 +880,54 @@ class TestTitlePageHandoff:
         expect(searched.filter(has_text="LC:")).to_contain_text(
             "nothing matched"
         )
+
+    def test_a_password_sign_in_can_choose_a_photo(
+        self, page, live_server, staff_user
+    ):
+        """A phone signed in with a password gets the button a computer
+        does. With capture set, a phone's browser opens the camera and
+        offers no way to the photos already taken."""
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+
+        button = page.get_by_label("Take or choose a photo")
+        expect(button).to_have_count(1)
+        assert button.get_attribute("capture") is None
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_reading_again_once_the_book_is_added_says_so(
+        self, mock_ocr, page, live_server, staff_user
+    ):
+        """The book was added from another device, and its photo could
+        not be moved to the record, so the scan still has it."""
+        mock_ocr.return_value = (SAMPLE_OCR_RESPONSE, SAMPLE_USAGE)
+        with open(FIXTURE_IMAGE, "rb") as fh:
+            scan = ScanResult.objects.create(
+                scan_type="ocr", status="awaiting_ocr", scanned_by=staff_user
+            )
+            scan.image.save("blank.jpg", ContentFile(fh.read()))
+
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+        page.get_by_role("button", name="Read this photograph").click()
+        expect(page.get_by_label("Title (romanized)")).to_have_value(
+            "Mishneh Torah", timeout=10000
+        )
+
+        record = Record.objects.create(title="משנה תורה")
+        ScanResult.objects.filter(pk=scan.pk).update(
+            status="confirmed", created_record=record
+        )
+        page.get_by_role("button", name="Read it again").click()
+
+        expect(
+            page.get_by_text("This book has been added to the catalog.")
+        ).to_be_visible()
+        assert mock_ocr.call_count == 1
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        page.goto(f"{live_server.url}/ingest/queue/")
+        expect(page.get_by_text("No pending scans to review.")).to_be_visible()
 
 
 @pytest.mark.django_db(transaction=True)
