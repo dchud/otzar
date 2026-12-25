@@ -7,7 +7,8 @@
 #                                     the last 200 lines
 #   app.sh env-set KEY[=VALUE]...     change settings in .env and
 #                                     recreate the app with them; a KEY
-#                                     without a value is asked for
+#                                     without a value is asked for,
+#                                     hidden and twice
 #   app.sh deployed                   the commit of the image deployed
 #
 # and by systemd, for the jobs in systemd/:
@@ -34,7 +35,7 @@ die() {
 }
 
 usage() {
-    sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -78,8 +79,8 @@ case $action in
                 # shell history and the process list.
                 [[ -t 0 ]] ||
                     die "$key has no value and there is no terminal to ask for one"
-                read -rsp "$key: " value
-                echo
+                read_hidden value "$key" app ||
+                    die "$key: no answer; nothing was written"
             fi
             case $value in
                 *\'* | *$'\n'*)
