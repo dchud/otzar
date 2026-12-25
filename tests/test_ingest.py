@@ -908,7 +908,7 @@ class TestTitlePageImagePromotion:
         staged_path = scan.image.path
 
         with patch(
-            "ingest.views.ContentFile", side_effect=OSError("disk full")
+            "ingest.photographs.ContentFile", side_effect=OSError("disk full")
         ):
             response = client_logged_in.post(confirm_url(scan))
 
@@ -919,6 +919,29 @@ class TestTitlePageImagePromotion:
         scan.refresh_from_db()
         assert scan.image  # not cleared; the staged copy is intact
         assert os.path.exists(staged_path)
+
+    def test_a_photograph_moved_meanwhile_is_not_moved_twice(
+        self, user, tmp_path, settings
+    ):
+        """The staging sweep and the request that added the record can
+        both reach one scan. One that commits second, finding the scan
+        let go of its photograph, keeps nothing."""
+        from ingest.models import ScanResult
+        from ingest.photographs import move_to_record
+
+        settings.MEDIA_ROOT = str(tmp_path)
+        scan = self._staged_ocr_scan(user)
+        staged = scan.image.name
+        record = Record.objects.create(title="Mishneh Torah")
+        # The other run has committed and not yet deleted the file.
+        ScanResult.objects.filter(pk=scan.pk).update(image="")
+
+        assert move_to_record(scan, record) is False
+
+        assert not TitlePageImage.objects.exists()
+        copies = (tmp_path / "title-pages").rglob("*")
+        assert not [path for path in copies if path.is_file()]
+        assert (tmp_path / staged).exists()
 
 
 @pytest.mark.django_db

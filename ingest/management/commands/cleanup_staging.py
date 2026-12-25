@@ -1,12 +1,18 @@
 """Management command to reclaim staging storage.
 
-Two things accumulate in the staging area and nothing else removes
+Three things accumulate in the staging area and nothing else removes
 them:
 
 - ``discarded`` scans, whose rows stay so the queue can tell a rejected
   scan from one never taken;
 - image files no row references, which is what deleting a ScanResult
-  through the ORM leaves behind -- Django does not delete the file.
+  through the ORM leaves behind -- Django does not delete the file;
+- the photographs of confirmed scans that did not finish moving to the
+  record they identified, because the request that added the record
+  was cut off (see ``ingest.photographs.move_to_record``). The sweep
+  moves each to its record. One whose record has been deleted since
+  goes, as the record's own photographs did, once the scan is older
+  than the retention period.
 
 A scan awaiting OCR is left alone however long it has sat there. It is
 unfinished work rather than rejected work: somebody photographed a book
@@ -27,8 +33,9 @@ Everything here goes through the storage API -- listing, ageing and
 deleting -- so the sweep behaves the same on both backends. A walk of
 ``MEDIA_ROOT`` would find nothing on S3 and report a clean sweep.
 
-The command reports what it would delete and writes nothing unless
-``--apply`` is passed, because none of these deletions can be undone.
+The command reports what it would delete or move and writes nothing
+unless ``--apply`` is passed, because none of these deletions can be
+undone.
 The retention period is ``STAGING_RETENTION_DAYS``; ``--days`` replaces
 it for one run.
 
@@ -52,10 +59,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from ingest.models import ScanResult
+from ingest.photographs import move_to_record
 from otzar.pings import ping
 
 # The one directory in the default storage that staged images land in.
 STAGING_DIR = "staging"
+
+# The width of the summary's labels.
+LABEL = 33
 
 
 def referenced_image_names():
@@ -108,8 +119,9 @@ def _walk(storage, directory):
 
 class Command(BaseCommand):
     help = (
-        "Delete old discarded scans and orphaned staging images. "
-        "Reports what it would delete; pass --apply to delete."
+        "Delete old discarded scans and orphaned staging images, and "
+        "finish moving confirmed scans' photographs to their records. "
+        "Reports what it would do; pass --apply to do it."
     )
 
     def add_arguments(self, parser):
@@ -162,34 +174,36 @@ class Command(BaseCommand):
             apply_changes,
             errors,
         )
+        moved, unowned = self._finish_moves(cutoff, apply_changes, errors)
         orphans = self._delete_orphans(
             referenced, cutoff, apply_changes, errors
         )
 
-        total = discarded + orphans
+        total = discarded + unowned + orphans
         self.stdout.write("\n--- Summary ---")
-        self.stdout.write(f"{'Discarded scans:':<27}{discarded}")
-        self.stdout.write(
-            f"{'Images held by those rows:':<27}{discarded_files}"
-        )
-        self.stdout.write(f"{'Orphaned images:':<27}{orphans}")
-        self.stdout.write(f"{'Errors:':<27}{len(errors)}")
+        for label, count in (
+            ("Discarded scans", discarded),
+            ("Images held by those rows", discarded_files),
+            ("Photographs moved to records", moved),
+            ("Photographs of deleted records", unowned),
+            ("Orphaned images", orphans),
+            ("Errors", len(errors)),
+        ):
+            self.stdout.write(f"{label + ':':<{LABEL}}{count}")
 
         if not apply_changes:
-            if total:
-                self.stdout.write("\nRe-run with --apply to delete.")
+            if total or moved:
+                self.stdout.write("\nRe-run with --apply to make the changes.")
             return
+        done = f"{total} item(s) removed, {moved} photograph(s) moved."
         if errors:
             self.stdout.write(
                 self.style.ERROR(
-                    f"\nCleanup finished with {len(errors)} error(s): "
-                    f"{total} item(s) removed."
+                    f"\nCleanup finished with {len(errors)} error(s): {done}"
                 )
             )
             return
-        self.stdout.write(
-            self.style.SUCCESS(f"\nCleanup complete: {total} item(s) removed.")
-        )
+        self.stdout.write(self.style.SUCCESS(f"\nCleanup complete: {done}"))
 
     def _ping(self, errors):
         url = settings.STAGING_SWEEP_PING_URL
@@ -237,6 +251,73 @@ class Command(BaseCommand):
             scan.delete()
 
         return rows, files
+
+    def _finish_moves(self, cutoff, apply_changes, errors):
+        """Move what confirmed scans still hold to their records.
+
+        Returns ``(moved, deleted)``: the photographs moved, and those
+        deleted because their record had been deleted. A scan the
+        request that confirmed it moves meanwhile is passed over. A
+        photograph whose file is missing cannot be moved; the scan stops
+        naming it, and the run reports it once.
+        """
+        moved = deleted = 0
+        scans = (
+            ScanResult.objects.filter(scan_type="ocr", status="confirmed")
+            .exclude(image="")
+            .select_related("created_record")
+        )
+        for scan in scans:
+            name = scan.image.name
+            record = scan.created_record
+            if record is None:
+                if scan.updated_at >= cutoff:
+                    continue
+                self.stdout.write(
+                    f"  photograph of scan {scan.pk}, whose record was "
+                    f"deleted ({name})"
+                )
+                if not apply_changes:
+                    deleted += 1
+                    continue
+                # The row lets go first: a cut between the two leaves an
+                # orphan, which the orphan sweep removes.
+                ScanResult.objects.filter(pk=scan.pk, image=name).update(
+                    image=""
+                )
+                try:
+                    scan.image.storage.delete(name)
+                except Exception as exc:  # noqa: BLE001
+                    self._error(errors, f"could not delete {name}: {exc}")
+                else:
+                    deleted += 1
+                continue
+
+            self.stdout.write(
+                f"  photograph of scan {scan.pk} to record "
+                f"{record.record_id} ({name})"
+            )
+            if not apply_changes:
+                moved += 1
+                continue
+            try:
+                moved += move_to_record(scan, record)
+            except Exception as exc:  # noqa: BLE001
+                if not is_missing(exc):
+                    self._error(
+                        errors,
+                        f"could not move {name} to record "
+                        f"{record.record_id}: {exc}",
+                    )
+                elif ScanResult.objects.filter(pk=scan.pk, image=name).update(
+                    image=""
+                ):
+                    self._error(
+                        errors,
+                        f"{name}, the photograph of scan {scan.pk}, is "
+                        "missing; the scan no longer names it",
+                    )
+        return moved, deleted
 
     def _delete_orphans(self, referenced, cutoff, apply_changes, errors):
         """Delete staged files no row references, returning the count.

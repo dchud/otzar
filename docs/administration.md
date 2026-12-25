@@ -340,11 +340,11 @@ that should match.
 
 ### `cleanup_staging`
 
-Deletes old discarded scan results and orphaned staging images. It
-reports what it would delete and removes nothing unless `--apply` is
-passed, because none of these deletions can be undone. On the deployed
-site a daily timer runs it with `--apply`; see
-[Scheduled jobs](deployment.md#scheduled-jobs).
+Deletes old discarded scan results and orphaned staging images, and
+finishes moving title page photographs to their records. It reports what it
+would do and changes nothing unless `--apply` is passed, because none of these
+deletions can be undone. On the deployed site a daily timer runs it with
+`--apply`; see [Scheduled jobs](deployment.md#scheduled-jobs).
 
 ```bash
 uv run python manage.py cleanup_staging [--days N] [--apply]
@@ -361,6 +361,13 @@ This removes:
 2. Files under `staging/` in the media storage (`MEDIA_ROOT/staging/`, or
    the media bucket's `staging/`) that no `ScanResult` references, whose
    modification time is older than the cutoff.
+
+Adding a record from a title page scan saves the record first and then moves
+the scan's photograph to it. When the request is cut off between the two, by a
+deploy, a restart or a stopped worker, the confirmed scan keeps its photograph
+under `staging/`. The sweep moves each such photograph to its record. When the
+record has been deleted since, the photograph is deleted instead, as the
+record's own photographs were, once the scan is older than the cutoff.
 
 Scans awaiting OCR are left alone at any age. They are unfinished work
 rather than rejected work, and nothing else in the application removes

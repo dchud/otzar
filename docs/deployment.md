@@ -547,7 +547,7 @@ Three jobs run daily on the instance, each from a systemd timer that
 | Job | Time (UTC) | What it runs |
 |---|---|---|
 | `clearsessions` | 07:30 | `manage.py clearsessions`: deletes expired sessions, which Django removes only when this runs |
-| `staging-sweep` | 07:40 | `manage.py cleanup_staging --apply`: deletes discarded scans and orphaned staging images older than `STAGING_RETENTION_DAYS`; pings `STAGING_SWEEP_PING_URL` |
+| `staging-sweep` | 07:40 | `manage.py cleanup_staging --apply`: deletes discarded scans and orphaned staging images older than `STAGING_RETENTION_DAYS`, and moves any title page photograph a cut-off request left on a confirmed scan to its record; pings `STAGING_SWEEP_PING_URL` |
 | `snapshot` | 07:50 | `manage.py snapshot_db`: uploads the daily snapshot and test-restores the replica; pings `BACKUP_PING_URL` |
 
 They run after the day's automatic updates and before the 08:30 restart that
