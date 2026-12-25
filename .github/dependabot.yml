@@ -47,3 +47,27 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore
+
+  # The Dockerfile's FROM lines: the Python base image and uv, which is
+  # a stage of its own so that its tag is seen here. Caddy and
+  # Litestream are not images, and docs/deployment.md says how to check
+  # and update them by hand.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # python:3.13-slim names a Python version, which .python-version,
+    # pyproject.toml and the workflows name too; moving to the next one
+    # is a change to all of them, not a bump to the image alone. Each
+    # build pulls the current 3.13-slim, which carries Python's patch
+    # releases and Debian's security fixes.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
