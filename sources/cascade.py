@@ -149,7 +149,9 @@ def _ask(
     it has, and the ones it gave.
 
     Nothing here raises. One catalog's trouble, or one record that cannot
-    be read, costs what the others found nothing.
+    be read, costs what the others found nothing. A record with no title
+    statement (245), which MARC requires, is left out: added, it would
+    make a record with no title.
     """
     try:
         result = client.search(query, max_records=max_records)
@@ -165,9 +167,14 @@ def _ask(
     records = []
     for marc_record in marc_records:
         try:
-            records.append(parse_record(marc_record))
+            record = parse_record(marc_record)
         except Exception:
             logger.exception("Skipping a record that cannot be read")
+            continue
+        if record["title"]:
+            records.append(record)
+        else:
+            logger.warning("Skipping a record with no title from %s", query)
     return result, total_hits, records
 
 

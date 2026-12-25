@@ -189,6 +189,10 @@ def look_up(isbn: str) -> OpenLibraryResult:
     except Exception:
         logger.exception("Skipping an edition that cannot be read")
         return OpenLibraryResult(success=True)
+    # As a catalog's record with no title is.
+    if not record["title"]:
+        logger.warning("Skipping an edition with no title: %s", key[1])
+        return OpenLibraryResult(success=True)
     return OpenLibraryResult(success=True, records=[record])
 
 

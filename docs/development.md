@@ -182,6 +182,9 @@ Data flows through the system in this sequence:
    then parses standard fields (245 for title, 100 for author, 260/264 for
    publication info, 650 for subjects, etc.). It handles both the NLI pattern
    (Hebrew in primary fields) and the LC pattern (Hebrew in linked 880 fields).
+   A record that cannot be read, or that has no title statement (245), is
+   left out of what a search found, and so is an Open Library edition with no
+   title.
 
 5. **Candidate review** -- Parsed records from catalog searches are stored as
    candidates on a `ScanResult`. `ingest/cards.py` sets each out with the code
