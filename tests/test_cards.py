@@ -2,7 +2,7 @@
 
 import pytest
 
-from ingest.cards import lay_out
+from ingest.cards import lay_out, sources
 from sources.score import FieldVerdict, Match
 from tests.candidates import named, published_by
 
@@ -175,11 +175,27 @@ class TestAgreementWithTheTitlePage:
 
 
 def test_the_catalogs_are_named_once_each():
-    found = lay_out(
+    assert sources(
         [_book(), _book(date="1990"), _book(source_catalog="NLI", date="")]
-    )
-    assert found.sources == (
-        "the Library of Congress and the National Library of Israel"
+    ) == ("the Library of Congress and the National Library of Israel")
+
+
+def test_the_catalogs_are_named_in_the_order_they_were_found():
+    """However the records are grouped: the first and the last are one
+    book here."""
+    found = [
+        _book(source_catalog="NLI"),
+        _book(title="Another book", source_catalog="LC"),
+        _book(source_catalog="DNB"),
+    ]
+    assert [card.record.source_catalog for card in lay_out(found).cards] == [
+        "NLI",
+        "DNB",
+        "LC",
+    ]
+    assert sources(found) == (
+        "the National Library of Israel, the Library of Congress and the "
+        "Deutsche Nationalbibliothek"
     )
 
 

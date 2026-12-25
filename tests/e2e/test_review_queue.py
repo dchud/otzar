@@ -107,6 +107,37 @@ class TestQueueRows:
         page.get_by_text("1 record from the National").nth(1).click()
         expect(cards).to_have_count(2)
 
+    def test_a_closed_row_brings_its_records_when_opened(
+        self, page, live_server, staff_user, old_scan, queued_scan
+    ):
+        """Only the open row's records are on the page at first. The
+        others are fetched when their row is opened, and are added from
+        as the first are."""
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        rows = page.get_by_role(
+            "article", name="Biblia Hebraica Stuttgartensia", exact=True
+        )
+        expect(rows).to_have_count(2)
+        expect(rows.nth(1)).to_contain_text("1 record from the National")
+        use = page.get_by_role(
+            "link", name="Use this record", include_hidden=True
+        )
+        expect(use).to_have_count(1)
+
+        rows.nth(1).get_by_text("1 record from the National").click()
+        expect(use).to_have_count(2)
+        rows.nth(1).get_by_role("link", name="Use this record").click()
+        page.get_by_role("button", name="Add to catalog").click()
+
+        expect(page.get_by_role("status")).to_contain_text("Added ")
+        old_scan.refresh_from_db()
+        queued_scan.refresh_from_db()
+        assert (old_scan.status, queued_scan.status) == (
+            "confirmed",
+            "pending",
+        )
+
     def test_a_row_closes_again(
         self, page, live_server, staff_user, queued_scan
     ):

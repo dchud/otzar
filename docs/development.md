@@ -188,7 +188,10 @@ Data flows through the system in this sequence:
    that sets out a record's page (`catalog/record_page.py`), so a card shows
    what adding it makes. Candidates that share an ISBN, or a title and a year,
    are grouped, and the facts they disagree on are marked. A card's notes and
-   MARC load when they are opened. The user chooses one and adds it on a page
+   MARC load when they are opened. The review queue and the barcode page lay
+   out only the scan whose row is open, since comparing a scan's candidates
+   grows with the square of their number; another row fetches its cards from
+   `scan_records` when it is opened. The user chooses one and adds it on a page
    of its own (`confirm_candidate`). The links to that page carry the list they
    are in as `from`, and adding or discarding leads back there. That page
    offers the other candidates for the book as ones to include: each ticked one

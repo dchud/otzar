@@ -46,8 +46,8 @@ from ingest.authority import (
     resolve_author,
     single_strong_match,
 )
-from ingest.candidates import find_candidate, held_under_isbn
-from ingest.cards import lay_out
+from ingest.candidates import as_record, find_candidate, held_under_isbn
+from ingest.cards import lay_out, sources
 from ingest.filling import Filled
 from ingest.forms import CopyForm, RecordForm
 from ingest.models import (
@@ -1274,20 +1274,49 @@ def _reading(scan):
 def _for_queue(scans, opened=None, *, open_one=True):
     """*scans* with what a row of the queue shows. The one whose id is
     *opened* starts open, or else the first; with *open_one* false, only
-    the one whose id is *opened*."""
+    the one whose id is *opened*.
+
+    Only the open row's records are laid out. Laying them out compares
+    each with the others, and with the title page, so the cost grows
+    with the square of how many a scan found; a closed row says how
+    many there are and where from, and fetches its cards from
+    ``scan_records`` when it is opened.
+    """
     scans = list(scans)
     if open_one and scans and opened not in {scan.pk for scan in scans}:
         opened = scans[0].pk
     for scan in scans:
-        scan.found = _lay_out(scan)
+        candidates = scan.candidate_records or []
+        scan.is_open = scan.pk == opened
+        scan.found = _lay_out(scan) if scan.is_open else None
+        scan.record_count = len(candidates)
+        scan.sources = sources(candidates)
         scan.reading = _reading(scan)
         scan.is_long_pending = _is_long_pending(scan)
-        scan.is_open = scan.pk == opened
-        first = next(iter(scan.found.cards), None)
+        # The first record found heads the first group.
         scan.heading = (scan.ocr_output or {}).get("title") or (
-            first.record.title if first else ""
+            as_record(candidates[0]).title if candidates else ""
         )
     return scans
+
+
+@login_required
+@require_GET
+def scan_records(request, scan_id):
+    """The records of a scan in the queue, as its row shows them open:
+    a closed row asks for them when it is opened."""
+    scan = get_object_or_404(ScanResult, pk=scan_id)
+    if scan.status != "pending":
+        return _notice(request, "This scan has been added or discarded.")
+    return render(
+        request,
+        "ingest/_cards.html",
+        {
+            "found": _lay_out(scan),
+            "scan": scan,
+            "came_from": request.GET.get("from", "queue"),
+        },
+    )
 
 
 @login_required

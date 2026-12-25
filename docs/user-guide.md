@@ -378,8 +378,9 @@ the page is loaded again.
 
 Each scan is one row: the title, how many records were found and in which
 catalogs, and who scanned it. The newest is open. Press a row to open or close
-it. A title page scan also keeps its photograph and what was read from it,
-under **Read from the title page**.
+it; the records of a row are fetched when it is first opened. A title page
+scan also keeps its photograph and what was read from it, under **Read from
+the title page**.
 
 From the queue, you can:
 

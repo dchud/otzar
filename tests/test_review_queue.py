@@ -1,4 +1,5 @@
 from datetime import timedelta
+from difflib import SequenceMatcher
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -668,3 +669,133 @@ class TestLongPendingFilter:
         old = _backdated_scan(user, LONG_PENDING_DAYS + 1)
         response = client_logged_in.post(f"/ingest/discard/{old.pk}/")
         assert response.url == "/ingest/queue/"
+
+
+# One title as several catalogers romanize it, so that comparing two
+# of them takes difflib and not only an exact match.
+SPELLINGS = (
+    "Sefer ha-ikarim",
+    "Sefer ha-ʻikarim",
+    "Sefer ha-iḳarim",
+    "Sefer ha-ikkarim",
+    "Sefer ha-iqarim",
+    "Sefer ha-ʻiḳarim",
+)
+
+
+def _found_by_title(user):
+    """A title page scan and the records its search kept: one book in
+    several printings, so that every pair of them is compared."""
+    return ScanResult.objects.create(
+        scan_type="ocr",
+        ocr_output={"title": "Sefer ha-ikarim", "date": "1844"},
+        candidate_records=[
+            {
+                "title": title,
+                "authors": [named("Albo, Joseph")],
+                "date": "1844",
+                "publishers": [published_by("Rom", "Vilna")],
+                "source_catalog": "NLI",
+            }
+            for title in SPELLINGS
+        ],
+        scanned_by=user,
+    )
+
+
+def _comparisons(client, path, **query):
+    """The page at *path*, and how many difflib comparisons making it
+    took."""
+    with patch(
+        "sources.score.SequenceMatcher.ratio",
+        autospec=True,
+        side_effect=SequenceMatcher.ratio,
+    ) as ratio:
+        page = client.get(path, query)
+    return page, ratio.call_count
+
+
+@pytest.mark.django_db
+class TestComparingOnlyWhatIsShown:
+    """Laying out a scan's records compares each with the others and
+    with the title page, which grows with the square of how many there
+    are. Only the open row is laid out; another's records are fetched
+    when it is opened."""
+
+    def test_closed_rows_compare_nothing(self, client_logged_in, user):
+        newest = _found_by_title(user)
+        _, alone = _comparisons(client_logged_in, "/ingest/queue/")
+        assert alone > 0
+
+        for _ in range(5):
+            _found_by_title(user)
+        _, with_more = _comparisons(
+            client_logged_in, "/ingest/queue/", open=newest.pk
+        )
+
+        assert with_more == alone
+
+    def test_a_closed_row_still_says_what_it_found(
+        self, client_logged_in, user, pending_isbn_scan
+    ):
+        _found_by_title(user)
+        text = _queue_text(client_logged_in)
+        assert (
+            "The C Programming Language 2 records from the Library of "
+            "Congress and the National Library of Israel"
+        ) in text
+
+    def test_its_records_are_the_open_rows(
+        self, client_logged_in, user, pending_isbn_scan
+    ):
+        _found_by_title(user)
+        opened = client_logged_in.get(
+            "/ingest/queue/", {"open": pending_isbn_scan.pk}
+        )
+        fetched = client_logged_in.get(
+            f"/ingest/queue/{pending_isbn_scan.pk}/records/",
+            {"from": "queue"},
+        )
+
+        cards = fetched.content.decode()
+        assert fetched.status_code == 200
+        assert cards.strip() in opened.content.decode()
+        assert f"{confirm_url(pending_isbn_scan)}?from=queue" in cards
+
+    def test_a_scan_no_longer_waiting_has_none(
+        self, client_logged_in, pending_isbn_scan
+    ):
+        pending_isbn_scan.status = "discarded"
+        pending_isbn_scan.save()
+
+        fetched = client_logged_in.get(
+            f"/ingest/queue/{pending_isbn_scan.pk}/records/",
+            {"from": "queue"},
+        )
+
+        assert "Use this record" not in fetched.content.decode()
+        assert "has been added or discarded" in fetched.content.decode()
+
+    def test_the_barcode_pages_first_answer_compares_one_scan(
+        self, client_logged_in, user
+    ):
+        def scan():
+            return ScanResult.objects.create(
+                scan_type="isbn",
+                isbn="9780000000001",
+                candidate_records=_found_by_title(user).candidate_records,
+                scanned_by=user,
+            )
+
+        ScanResult.objects.filter(scan_type="ocr").delete()
+        newest = scan()
+        _, alone = _comparisons(client_logged_in, "/ingest/scan/poll/")
+        for _ in range(5):
+            scan()
+        ScanResult.objects.filter(scan_type="ocr").delete()
+        _, with_more = _comparisons(
+            client_logged_in, "/ingest/scan/poll/", open=newest.pk
+        )
+
+        assert alone > 0
+        assert with_more == alone

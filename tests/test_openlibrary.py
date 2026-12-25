@@ -21,7 +21,7 @@ from catalog.models import ExternalIdentifier, Record
 from catalog.results import record_url
 from catalog.search import ensure_fts_table
 from ingest.candidates import as_record, control_number, identifiers
-from ingest.cards import lay_out
+from ingest.cards import lay_out, sources
 from ingest.models import ScanResult
 from ingest.views import _create_record_from_candidate
 from sources import openlibrary
@@ -413,7 +413,10 @@ class TestItsCard:
             False,
             True,
         ]
-        assert found.sources == "Open Library and the Library of Congress"
+        assert (
+            sources([_read(ALBOM), catalogs])
+            == "Open Library and the Library of Congress"
+        )
 
 
 def _text(response):
