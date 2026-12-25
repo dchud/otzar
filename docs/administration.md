@@ -408,6 +408,50 @@ path, or to `--output`. It refuses to write over an existing file.
 uv run python manage.py fetch_snapshot YYYY-MM-DD|YYYY-MM [--output PATH]
 ```
 
+### `clean_headings_naming_nothing`
+
+Takes out of records read from MARC what names nothing: a place or publisher
+that the record says is not known ("[S.l.]", "[s.n.]", "[Verlag nicht
+ermittelbar]"), a series title that is only a number ("#", "; 134"), a period
+from a chain of subjects (":z Geschichte"), and a language that is not a code
+("|||"). The parser leaves these out of a record it reads; this applies the
+same rules to the records already in the catalog. It reports what it would
+change and writes nothing unless `--apply` is passed.
+
+```bash
+uv run python manage.py clean_headings_naming_nothing [--apply]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--apply` | off | Write the changes. Without it the command writes nothing. |
+
+For each record that has its catalog's MARC, it reads the MARC again with the
+parser, and:
+
+1. takes off the record the publishers, series and subjects that name nothing,
+   and its volume number in such a series;
+2. replaces a place that names nothing with the place the parser reads, which
+   is none unless the field gives another;
+3. replaces a language that is not a code with the one the parser reads, from
+   008 or 041, or with none;
+4. where it changes the place or takes off a publisher, and the record has no
+   publication statement, adds the one the parser reads, so that the record's
+   page still says in the catalog's words that the place or publisher is not
+   known;
+5. clears the place of a publisher on those records where that place names
+   nothing, since a record with no place of its own shows its publisher's.
+
+It then reindexes the records it changed. A record with no MARC, entered by
+hand or from Open Library, is left alone, and so is anything else in a record
+that differs from its MARC. A value that names nothing only in part, such as a
+place stored as "Dimashq : [S.l.]", is left as it is.
+
+Headings that name nothing and have no records left are listed, not deleted.
+To delete them, open the list in the admin, choose **No linked records**
+beside it, select them and run **Delete selected items with no linked
+records**.
+
 
 ## Backup and restore
 
