@@ -166,6 +166,25 @@ class TestTwoRecordsForOneBook:
             ["Not given: page count", "Not given: page count and subjects"]
         )
 
+    def test_two_records_of_an_early_book_are_put_together(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """A manuscript of 985 is dated as any book is."""
+        manuscript = {"title": "Mahzor", "date": "[985]"}
+        queued_scan.candidate_records = [
+            {**manuscript, "source_catalog": "NLI"},
+            {**manuscript, "date": "985.", "source_catalog": "LC"},
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        expect(
+            page.get_by_text("These 2 may be the same book.")
+        ).to_be_visible()
+        expect(
+            page.get_by_text("They agree on every fact they share.")
+        ).to_be_visible()
+
 
 # One book, as two catalogs give it: the first in Hebrew alone, the
 # second in both scripts with a number the first does not have.
