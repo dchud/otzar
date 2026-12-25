@@ -137,6 +137,30 @@ class TestQueueRows:
         expect(fields.get_by_role("row")).to_have_count(2)
         expect(fields).to_contain_text("Prefatory matter in German.")
 
+    def test_a_title_is_shown_without_the_marks_a_catalog_left_in_it(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """Two embeddings were left open at its end, and a mark sits
+        beside the colon."""
+        queued_scan.candidate_records = [
+            {
+                **parse_record(
+                    marc_record(
+                        ("245", '$a2 ניגוני חב"ד :\u200f$bהקלטות\u202a\u202a')
+                    )
+                ),
+                "source_catalog": "NLI",
+            }
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        card = page.get_by_role(
+            "article", name="from the National Library of Israel"
+        )
+        expect(card).to_contain_text('2 ניגוני חב"ד : הקלטות')
+        assert not {"\u200f", "\u202a"} & set(card.text_content())
+
 
 @pytest.mark.django_db(transaction=True)
 class TestTwoRecordsForOneBook:

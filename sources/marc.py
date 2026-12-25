@@ -30,9 +30,11 @@ ET.register_namespace("", MARC_NS)
 # Hebrew Unicode block range.
 _HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
 
-# The invisible characters that steer text direction: marks, embeddings,
-# overrides and isolates.
-_DIRECTION_MARK_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# The invisible characters that steer text direction, Unicode's
+# Bidi_Control: marks, embeddings, overrides and isolates.
+_DIRECTION_MARK_RE = re.compile(
+    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 
 # An OCLC number in 035 $a, after the prefixes that say it is one: the
 # MARC code for OCLC, and the prefixes of OCLC's own records.
@@ -269,6 +271,20 @@ def strip_control_characters(text: str | None) -> str | None:
     if not text:
         return text
     return _C1_CONTROL_RE.sub("", text)
+
+
+def strip_direction_marks(text: str | None) -> str | None:
+    """Remove the marks that steer text direction from *text*.
+
+    Catalogs put them beside punctuation in Hebrew and Arabic fields,
+    and sometimes leave an embedding open at the end of a value. They
+    are invisible, and the page sets the direction of each value itself.
+
+    *text* is returned unchanged when it is None or empty.
+    """
+    if not text:
+        return text
+    return _DIRECTION_MARK_RE.sub("", text)
 
 
 def has_hebrew(text: str | None) -> bool:
@@ -596,6 +612,12 @@ def _linked_880(
     return None
 
 
+def _title_text(field: mrrc.Field, codes: list[str]) -> str:
+    """The values of *codes* in a field of the title statement, read as
+    a heading is, without the marks that steer text direction."""
+    return " ".join(filter(None, map(_clean, _subfield_values(field, codes))))
+
+
 def _title(field: mrrc.Field) -> str:
     """The title and subtitle in *field*, as "Title : subtitle".
 
@@ -603,12 +625,11 @@ def _title(field: mrrc.Field) -> str:
     be supplied, as the Deutsche Nationalbibliothek and K10plus do, the
     two would run together, so it is put in.
     """
-    title = " ".join(_subfield_values(field, ["a"]))
-    rest = " ".join(_subfield_values(field, ["b"]))
+    title = _title_text(field, ["a"])
+    rest = _title_text(field, ["b"])
     if not (title and rest):
         return title or rest
-    both = _DIRECTION_MARK_RE.sub("", f"{title}\n{rest}")
-    set_off = _TITLE_SET_OFF_RE.search(both)
+    set_off = _TITLE_SET_OFF_RE.search(f"{title}\n{rest}")
     return f"{title} {rest}" if set_off else f"{title} : {rest}"
 
 
@@ -671,8 +692,8 @@ def _subfield_text(field: mrrc.Field, leave_out=frozenset()) -> str:
 
 def _transcribed(subfield: mrrc.Subfield) -> str:
     """A subfield as the catalog wrote it, without invisible characters."""
-    value = strip_control_characters(subfield.value) or ""
-    return _DIRECTION_MARK_RE.sub("", value).strip()
+    value = strip_control_characters(subfield.value)
+    return (strip_direction_marks(value) or "").strip()
 
 
 def _isbd(
@@ -916,7 +937,7 @@ def _clean(value: str | None) -> str:
     accent the Deutsche Nationalbibliothek writes as a character of its
     own is joined to its letter.
     """
-    text = _DIRECTION_MARK_RE.sub("", strip_control_characters(value) or "")
+    text = strip_direction_marks(strip_control_characters(value)) or ""
     return unicodedata.normalize("NFC", " ".join(text.split()))
 
 
@@ -1211,7 +1232,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
 
     def title_part(*codes: str) -> str | None:
         for field in title_fields:
-            value = " ".join(_subfield_values(field, list(codes)))
+            value = _title_text(field, list(codes))
             if value:
                 return value
         return None

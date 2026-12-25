@@ -338,6 +338,34 @@ the index it had, and the log says "the search index was not rebuilt". Run it
 by hand after restoring a database, or when search returns nothing for queries
 that should match.
 
+### `clean_control_characters`
+
+Removes characters that display as nothing from text already stored. The
+parser leaves them out of what it reads, so this repairs records added before
+it did, or by another route.
+
+```bash
+uv run python manage.py clean_control_characters [--apply]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--apply` | off | Write the repairs. Without it the command lists each field it would change, with the value before and after, and writes nothing. |
+
+It removes:
+
+1. The C1 control characters (U+0080 to U+009F) from every text field of a
+   record, an author, a publisher and a subject. MARC brackets a leading
+   article that sorting skips between two of them, U+0098 and U+009C.
+2. The marks that steer text direction (U+061C, U+200E, U+200F, U+202A to
+   U+202E and U+2066 to U+2069) from a record's title statement and
+   description: the title, its romanization and subtitle, the part number and
+   title, the statement of responsibility, the place, the publication
+   statement, the edition and the extent. Notes, and what a person writes
+   about their own copy, keep any they have.
+
+With `--apply` it rebuilds the search index entry of every record it changed.
+
 ### `cleanup_staging`
 
 Deletes old discarded scan results and orphaned staging images. It
