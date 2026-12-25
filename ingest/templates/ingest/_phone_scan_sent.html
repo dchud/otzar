@@ -1,10 +1,14 @@
 {% comment %}What a phone signed in by the code shows once it has looked
-an ISBN up: that the book is in the queue, how much was found, and
-whether the catalog has it already. The records are chosen from the
-queue.{% endcomment %}
+an ISBN up: that the book is in the queue, or was already, how much was
+found, and whether the catalog has it already. The records are chosen
+from the queue.{% endcomment %}
 <div id="phone-scan-result" class="space-y-3">
-  <div class="notice notice-success" role="status">
+  <div class="notice {% if already_waiting %}notice-warning{% else %}notice-success{% endif %}" role="status">
+    {% if already_waiting %}
+    <p class="font-medium">ISBN {{ isbn }} is already waiting in the queue, so no second scan was made.</p>
+    {% else %}
     <p class="font-medium">Sent ISBN {{ isbn }} to the queue.</p>
+    {% endif %}
     <p>{% if count %}{{ count }} record{{ count|pluralize }}{% else %}No records{% endif %} found.</p>
   </div>
   {% include "ingest/_held.html" %}

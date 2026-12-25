@@ -279,7 +279,9 @@ A pending ingest workflow item. Tracks the scan type (ISBN or OCR), status
 (pending/confirmed/discarded), the ISBN or uploaded image, raw OCR output,
 candidate records from catalog search, the codes of the catalogs the last
 search could not reach (`unanswered`), which candidate was selected, and the
-final created Record. Linked to the scanning user.
+final created Record. Linked to the scanning user. A user has at most one
+pending ISBN scan for an ISBN, in either of its forms: the lookup view leads a
+second send to the one waiting.
 
 ### APIUsageLog (ingest app)
 
@@ -410,7 +412,10 @@ catalog asked, keyed by its code, so that one catalog failing does not lose
 what the others found.
 
 The view removes hyphens and spaces from the number, and rejects one with the
-wrong length or check digit, before it calls `isbn_lookup()`.
+wrong length or check digit, before it calls `isbn_lookup()`. It does not call
+it for an ISBN already waiting in the sender's queue: the answer is the scan
+waiting there. It looks again in the transaction that saves a new scan, in case
+the same ISBN was sent from another screen while the catalogs were asked.
 
 ### Catalogs that could not be searched
 

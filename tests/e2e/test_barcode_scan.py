@@ -86,6 +86,42 @@ class TestBarcodeScanPage:
         expect(page.get_by_text("No scans to review")).to_be_visible()
         expect(use).to_have_count(1)
 
+    @patch("ingest.views.isbn_lookup")
+    def test_an_isbn_sent_twice_shows_the_scan_already_waiting(
+        self, mock_lookup, page, live_server, staff_user
+    ):
+        mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
+        ensure_fts_table()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan/")
+        header = page.get_by_role("navigation", name="Main")
+        tabs = page.get_by_role("navigation", name="Ingest method")
+
+        page.get_by_label("ISBN").fill("0875847625")
+        page.get_by_role("button", name="Look up").click()
+        use = page.get_by_role("link", name="Use this record")
+        expect(use).to_be_visible()
+        expect(tabs.get_by_role("link", name="Queue 1")).to_be_visible()
+
+        page.get_by_role("button", name="Look up").click()
+
+        expect(
+            page.get_by_text(
+                "ISBN 0875847625 is already waiting in the queue, so no "
+                "second scan was made."
+            )
+        ).to_be_visible()
+        expect(use).to_have_count(1)
+        with page.expect_response("**/ingest/scan/poll/**"):
+            pass
+        expect(page.get_by_text("No scans to review")).to_be_visible()
+        expect(tabs.get_by_role("link", name="Queue 1")).to_be_visible()
+        expect(
+            header.get_by_role("link", name="Queue, 1 waiting")
+        ).to_be_visible()
+        assert ScanResult.objects.count() == 1
+        mock_lookup.assert_called_once()
+
 
 @pytest.mark.django_db(transaction=True)
 class TestPhoneScannerMode:

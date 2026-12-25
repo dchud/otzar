@@ -203,6 +203,21 @@ were found, and is ready for the next book. On the computer, books scanned
 with the phone are listed under **Scans to review**. Each is added at the top
 as it arrives, closed, so the one you have open stays open.
 
+A book waits in your queue once. If you send an ISBN that is already waiting
+there, typed or scanned, from the phone or the computer, the page says **ISBN
+… is already waiting in the queue, so no second scan was made**, and shows
+the records of the scan that is waiting. The catalogs are not searched again.
+The 10- and 13-digit forms of an ISBN count as the same ISBN. Once the scan
+has been added or discarded, the ISBN can be sent again, for a second copy.
+Scans by other people are their own: two people sending the same ISBN make two
+scans.
+
+After the camera has sent a barcode, it does not send it again while the
+barcode stays in front of it. On a phone, where the camera starts again by
+itself after each send, the line under the buttons then says the ISBN has been
+sent. Hold up the next book's barcode. To send the same one again, take the
+book away for a second and show it again.
+
 If a catalog did not answer, the page says which one could not be searched. The
 book may be there: use **Search again** in the review queue later.
 
@@ -320,7 +335,9 @@ If you rewrite a detail yourself, it is no longer credited to the catalog.
 
 Books that were scanned, by ISBN or by title page, wait in the **Queue** until
 somebody adds or discards them. One or more people can scan books on their
-phones while another reviews the matches on a computer.
+phones while another reviews the matches on a computer. An ISBN waits once for
+each person who sent it: sending it again leads to the scan already there, as
+[Scan or enter an ISBN](#scan-or-enter-an-isbn) says.
 
 The number beside **Queue** is how many scans are waiting, from everyone. The
 ISBN and title page screens keep it up to date while they stay open, so a scan
