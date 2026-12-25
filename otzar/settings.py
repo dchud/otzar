@@ -1,8 +1,10 @@
 import os
 import zoneinfo
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 from dotenv import load_dotenv
 
 from otzar import build_info
@@ -63,8 +65,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # Near the top so the header reaches every response, including the
-    # static files WhiteNoise answers and the site password gate page.
+    # Near the top so these headers reach every response, including the
+    # static files WhiteNoise answers and the site password gate page,
+    # which takes its style nonce from the CSP middleware.
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
+    "otzar.middleware.PermissionsPolicyMiddleware",
     "otzar.middleware.RobotsTagMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Below WhiteNoise and above everything that writes a response body.
@@ -279,6 +284,78 @@ if AWS_S3_MEDIA_BUCKET:
             "querystring_expire": 6 * 60 * 60,
         },
     }
+
+
+def media_sources(bucket, region, endpoint_url):
+    """Where the media bucket's presigned image links point, as CSP
+    sources: the addresses botocore writes for *bucket*.
+
+    Through another S3-compatible service, the bucket is a path on the
+    endpoint. On AWS, a bucket whose name has a dot is a path on the
+    region's endpoint, since its name would break the certificate as a
+    hostname; any other is a hostname of its own on the global
+    endpoint. tests/test_content_security_policy.py checks these
+    against the links django-storages hands out, so a botocore that
+    writes them another way fails there rather than on the site.
+    """
+    if not bucket:
+        return []
+    if endpoint_url:
+        parts = urlsplit(endpoint_url)
+        return [f"{parts.scheme}://{parts.netloc}/{bucket}/"]
+    if "." in bucket:
+        host = (
+            "s3.amazonaws.com"
+            if region == "us-east-1"
+            else f"s3.{region}.amazonaws.com"
+        )
+        return [f"https://{host}/{bucket}/"]
+    return [f"https://{bucket}.s3.amazonaws.com"]
+
+
+# The Content-Security-Policy every page is sent with, by Django's
+# ContentSecurityPolicyMiddleware. It names what the pages load and
+# nothing more, so that markup which reaches a page unescaped can load
+# or run nothing from elsewhere.
+#
+# Scripts come from this site's static files; no page carries an inline
+# script or an on* attribute, which the policy would refuse.
+# 'unsafe-eval' is there for Alpine: its standard build compiles each
+# of its attributes (x-data, x-init, @click and the rest) with the
+# Function constructor, and the templates write those attributes as
+# JavaScript -- object literals, arrow functions, calls with arguments
+# -- which Alpine's CSP build cannot read. The cost: an Alpine
+# attribute in markup that slipped past escaping would run.
+# 'wasm-unsafe-eval' is there for the barcode reader, ZXing compiled to
+# WebAssembly. 'unsafe-eval' allows that as well; it is named so that
+# the reader keeps working if 'unsafe-eval' goes.
+#
+# Styles come from the stylesheets. An inline <style> element needs the
+# response's nonce, which the site password gate page and Django's
+# CSRF failure page take; NONCE adds it to the header only on a
+# response that used it. A style="" attribute is refused, nonce or not,
+# so the templates carry none. htmx would add a <style> of its own for
+# .htmx-indicator; base.html turns that off.
+#
+# Images come from this site, which in development serves the media
+# directory too, and from the media bucket's presigned links.
+# 'none' for <object> and <base>, form posts only to this site, and no
+# framing by any page, as X-Frame-Options: DENY says to older browsers.
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.UNSAFE_EVAL, CSP.WASM_UNSAFE_EVAL],
+    "style-src": [CSP.SELF, CSP.NONCE],
+    "img-src": [
+        CSP.SELF,
+        *media_sources(
+            AWS_S3_MEDIA_BUCKET, AWS_S3_REGION, AWS_S3_ENDPOINT_URL
+        ),
+    ],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
 
 # Database backups, in a second bucket that the app never serves from.
 # Litestream, started by entrypoint.sh, replicates the database to

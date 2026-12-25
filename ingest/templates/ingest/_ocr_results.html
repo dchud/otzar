@@ -162,33 +162,3 @@
     </form>
   </div>
 </div>
-
-<script>
-// Elapsed seconds beside the search button. The count is measured, not
-// estimated -- a two-catalog search runs long enough that a spinner
-// alone leaves the user wondering whether anything is happening.
-// Listeners bind to the form, which htmx replaces on every swap of this
-// partial, so they go away with it rather than accumulating.
-(function () {
-  const controls = document.getElementById("search-controls");
-  if (!controls) return;
-  const out = controls.querySelector("[data-search-elapsed]");
-  const form = controls.closest("form");
-  if (!out || !form) return;
-
-  let timer = null;
-  form.addEventListener("htmx:beforeRequest", function () {
-    const started = Date.now();
-    out.textContent = " · 0s";
-    clearInterval(timer);
-    timer = setInterval(function () {
-      const secs = Math.round((Date.now() - started) / 1000);
-      out.textContent = " · " + secs + "s";
-    }, 1000);
-  });
-  form.addEventListener("htmx:afterRequest", function () {
-    clearInterval(timer);
-    timer = null;
-  });
-})();
-</script>

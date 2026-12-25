@@ -151,7 +151,8 @@ Key files:
 
 - `otzar/settings.py` -- Django settings, loaded from `.env` via python-dotenv
 - `otzar/urls.py` -- top-level URL configuration
-- `otzar/middleware.py` -- site password middleware
+- `otzar/middleware.py` -- site password middleware, and the
+  Permissions-Policy header
 - `otzar/staff.py` -- who may use the admin and delete records: staff, but not
   on a phone signed in with the QR code. Use `staff_session_required` for a
   view and `staff_session` in a template rather than `is_staff`
@@ -681,6 +682,15 @@ just test -k "test_marc"  # run only matching tests
 need it: a unit test asserts the stylesheet URL carries a cache-busting
 stamp, which reads the file from disk, and the browser suite renders
 real pages.
+
+Every page is sent a Content-Security-Policy (`SECURE_CSP` in
+`otzar/settings.py`), and the browser suite fails on anything the
+policy refuses. A page's scripts are files under `static/js/`, loaded
+with `<script src>`; an inline `<script>`, an `on*` attribute or a
+`style` attribute is refused, and `tests/test_content_security_policy.py`
+finds one in a template. htmx answers are swapped into a page whose
+policy is already set, so a partial carries no script of its own: the
+page's script listens for htmx's events instead.
 
 ### Fixtures and test data
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static_version %}
 
 {% block title %}Photograph a title page — otzar{% endblock %}
 
@@ -40,61 +41,5 @@
   {% endif %}
 </div>
 
-<script>
-  // When what was read from a photo opens above the list, it scrolls
-  // into view, so the person does not have to hunt for it after
-  // choosing a photo deep in the list.
-  // A poll swap while a photo is being read would replace its row,
-  // re-enabling its Read button under the spinner and inviting a second
-  // call to the reading service. Hold the poll until the reading
-  // settles.
-  // htmx drops 4xx bodies rather than swapping them, so a 409 -- the
-  // other device already reading the photo, or a photo discarded
-  // underneath this one -- or a 429 -- today's limit reached -- reached
-  // the user as nothing at all: the button re-enabled itself and the
-  // pane stayed empty. These responses carry a rendered explanation, so
-  // let them through.
-  document.body.addEventListener('htmx:beforeSwap', function (e) {
-    if (e.detail.xhr.status === 409 || e.detail.xhr.status === 429) {
-      e.detail.shouldSwap = true;
-      e.detail.isError = false;
-    }
-  });
-
-  let ocrInFlight = false;
-  document.body.addEventListener('htmx:beforeRequest', function (e) {
-    const path = (e.detail.requestConfig && e.detail.requestConfig.path) || '';
-    if (path.indexOf('/ocr/') !== -1) {
-      ocrInFlight = true;
-    } else if (ocrInFlight && e.detail.target.id === 'title-page-results') {
-      e.preventDefault();
-    }
-  });
-  // Whatever changes above the list -- a reading opened, read again or
-  // discarded -- the list is asked for again once the request is over,
-  // so the row it concerns does not offer to read the photo a second
-  // time while the next poll is seconds away.
-  document.body.addEventListener('htmx:afterRequest', function (e) {
-    const path = (e.detail.requestConfig && e.detail.requestConfig.path) || '';
-    if (path.indexOf('/ocr/') !== -1) ocrInFlight = false;
-    if (e.detail.target && e.detail.target.id === 'title-page-metadata') {
-      htmx.trigger('#title-page-results', 'refresh-list');
-    }
-  });
-
-  document.body.addEventListener('htmx:afterSwap', function (e) {
-    if (e.detail.target.id === 'title-page-metadata' && e.detail.target.children.length > 0) {
-      e.detail.target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
-
-  // The list marks the photo whose reading is open above it.
-  document.body.addEventListener('htmx:configRequest', function (e) {
-    if (e.detail.target.id !== 'title-page-results') return;
-    const open = document.querySelector(
-      '#title-page-metadata input[name="scan_id"]'
-    );
-    if (open) e.detail.parameters.open = open.value;
-  });
-</script>
+<script src="{% versioned_static 'js/title-page-scan.js' %}"></script>
 {% endblock %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% load static_version %}
 
 {% block title %}Scan or enter an ISBN — otzar{% endblock %}
 
@@ -29,8 +30,7 @@
 
   <!-- Camera viewfinder -->
   <div id="viewfinder"
-       class="hidden relative rounded-panel overflow-hidden bg-[#000]"
-       style="max-width: 640px; aspect-ratio: 4/3;">
+       class="hidden relative rounded-panel overflow-hidden bg-[#000] max-w-[640px] aspect-[4/3]">
     <video id="barcode-video" autoplay playsinline muted
            class="w-full h-full object-cover"></video>
     <div class="scan-guide" aria-hidden="true"></div>
@@ -65,21 +65,6 @@
 
 <script src="{% static 'vendor/zxing-reader-3.1.9.js' %}" defer></script>
 <script src="{% static 'js/barcode-scan.js' %}" data-zxing-wasm="{% static 'vendor/zxing-reader-3.1.9.wasm' %}" defer></script>
-<script>
-  // Auto-restart camera after a scan is sent in phone mode.
-  document.addEventListener('htmx:afterSwap', function(e) {
-    if (e.detail.target.id === 'results' && document.getElementById('phone-scan-result')) {
-      // Clear the ISBN input for the next scan.
-      var input = document.getElementById('isbn-input');
-      if (input) input.value = '';
-      // Re-start scanning after a brief pause.
-      setTimeout(function() {
-        var btn = document.getElementById('start-scan-btn');
-        if (btn && !btn.classList.contains('hidden')) btn.click();
-      }, 1500);
-    }
-  });
-</script>
 
 {% else %}
 {# Laptop mode: QR code + polling for incoming scans #}
@@ -112,8 +97,7 @@
     <p id="scan-status" class="text-sm text-muted empty:hidden" aria-live="polite"></p>
 
     <div id="viewfinder"
-         class="hidden relative rounded-panel overflow-hidden bg-[#000]"
-         style="max-width: 640px; aspect-ratio: 4/3;">
+         class="hidden relative rounded-panel overflow-hidden bg-[#000] max-w-[640px] aspect-[4/3]">
       <video id="barcode-video" autoplay playsinline muted
              class="w-full h-full object-cover"></video>
       <div class="scan-guide" aria-hidden="true"></div>
@@ -140,32 +124,6 @@
       <p id="no-scans" class="text-muted">No scans to review.</p>
       <div id="scans-note" hidden>{% include "ingest/_discard_note.html" %}</div>
     </section>
-    <script>
-      document.body.addEventListener('htmx:configRequest', function (e) {
-        if (e.detail.elt.id !== 'scan-poll') return;
-        const seen = Array.from(
-          document.querySelectorAll('#scan-poll > article[id^="scan-"]'),
-          (row) => row.id.slice('scan-'.length)
-        );
-        if (seen.length) e.detail.parameters.seen = seen.join(',');
-      });
-      document.body.addEventListener('htmx:afterRequest', function (e) {
-        if (e.detail.elt.id !== 'scan-poll') return;
-        const list = e.detail.elt;
-        const pending = e.detail.xhr.getResponseHeader('X-Scans-Pending');
-        if (pending !== null) {
-          const still = new Set(pending.split(',').filter(Boolean));
-          list.querySelectorAll(':scope > article[id^="scan-"]').forEach(
-            function (row) {
-              if (!still.has(row.id.slice('scan-'.length))) row.remove();
-            }
-          );
-        }
-        const any = list.querySelector('article') !== null;
-        document.getElementById('no-scans').hidden = any;
-        document.getElementById('scans-note').hidden = !any;
-      });
-    </script>
   </div>
 
   <!-- QR code sidebar for phone handoff (hidden on small/mobile screens) -->
@@ -175,14 +133,5 @@
 <script src="{% static 'vendor/zxing-reader-3.1.9.js' %}" defer></script>
 <script src="{% static 'js/barcode-scan.js' %}" data-zxing-wasm="{% static 'vendor/zxing-reader-3.1.9.wasm' %}" defer></script>
 {% endif %}
-<script>
-  // Name the ISBN being looked up in the message shown meanwhile.
-  document.body.addEventListener('htmx:beforeRequest', function (e) {
-    const input = document.getElementById('isbn-input');
-    if (!input || !input.value || !e.detail.elt.contains(input)) return;
-    document.querySelectorAll('.search-isbn-display').forEach(function (el) {
-      el.textContent = 'ISBN ' + input.value;
-    });
-  });
-</script>
+<script src="{% versioned_static 'js/isbn-scan.js' %}"></script>
 {% endblock %}

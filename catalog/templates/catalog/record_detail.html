@@ -45,7 +45,7 @@
             class="absolute end-0 top-full z-40 mt-1 block w-48 rounded-panel border border-line bg-surface py-1 shadow-overlay">
         <a href="{% url 'admin:catalog_record_change' record.pk %}" class="menu-item">Open in the admin</a>
         <form method="post" action="{% url 'catalog:delete_record' record_id=record.record_id %}"
-              onsubmit="return confirm('Delete this record? This cannot be undone.')">
+              @submit="confirm('Delete this record? This cannot be undone.') || $event.preventDefault()">
           {% csrf_token %}
           <button type="submit" class="menu-item text-danger">Delete record</button>
         </form>
