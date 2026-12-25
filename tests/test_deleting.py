@@ -3,10 +3,16 @@
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.db import connection
 
 from catalog import views
 from catalog.models import Record, RecordCover, TitlePageImage
-from catalog.search import ensure_fts_table, index_record, search_records
+from catalog.search import (
+    FTS_TABLE,
+    ensure_fts_table,
+    index_record,
+    search_records,
+)
 
 
 @pytest.fixture
@@ -71,6 +77,19 @@ class TestWhatGoes:
         assert staff.post(_delete_url(record)).url == "/"
         assert not Record.objects.exists()
         assert list(search_records("essays")) == []
+
+    def test_a_record_in_a_catalog_with_no_index_yet(self, staff):
+        """Nothing has searched, added a book or reindexed, so the
+        index has not been made."""
+        record = Record.objects.create(title="Essays")
+        Record.objects.create(title="Other essays")
+        with connection.cursor() as cursor:
+            cursor.execute(f"DROP TABLE IF EXISTS {FTS_TABLE}")
+        assert staff.post(_delete_url(record)).url == "/"
+        assert list(Record.objects.values_list("title", flat=True)) == [
+            "Other essays"
+        ]
+        assert [r.title for r in search_records("essays")] == ["Other essays"]
 
     def test_its_cover_and_photographs(self, staff, images):
         record, other = _illustrated(), _illustrated("Other essays")
