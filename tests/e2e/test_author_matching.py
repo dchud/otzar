@@ -54,7 +54,7 @@ def reach_confirm_page(page, live_server):
     page.click('button:text("Look up")')
     page.wait_for_selector("text=Likute amarim", timeout=10000)
     page.get_by_role("link", name="Use this record").click()
-    page.wait_for_url("**/ingest/confirm/**", timeout=5000)
+    page.wait_for_url("**/ingest/confirm/**")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -73,7 +73,7 @@ class TestAuthorMatchOnConfirm:
         expect(page.locator('input[name="author_choice"]')).to_have_count(0)
 
         page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         record = Record.objects.get(title__startswith="Likute")
         author = record.authors.get()
@@ -110,7 +110,7 @@ class TestAuthorMatchOnConfirm:
 
         offered.check()
         page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         record = Record.objects.get(title__startswith="Likute")
         assert list(record.authors.all()) == [existing]
@@ -129,7 +129,7 @@ class TestAuthorMatchOnConfirm:
 
         page.locator('input[name="author_choice"][value="new"]').check()
         page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         record = Record.objects.get(title__startswith="Likute")
         assert record.authors.first().name == HEBREW
@@ -151,7 +151,7 @@ class TestAuthorMatchOnConfirm:
         ).to_be_checked()
 
         page.click('button:text("Add to catalog")')
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         record = Record.objects.get(title__startswith="Likute")
         assert list(record.authors.all()) == [existing]

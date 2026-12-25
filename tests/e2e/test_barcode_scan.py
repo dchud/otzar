@@ -1,6 +1,5 @@
 """End-to-end tests for the barcode scanning page and QR handoff flow."""
 
-import time
 from unittest.mock import patch
 
 import pytest
@@ -9,12 +8,14 @@ from playwright.sync_api import expect
 from catalog.search import ensure_fts_table
 from ingest.models import PhoneLink, ScanResult
 from tests.candidates import answers
-from tests.e2e.conftest import login, open_account_menu
+from tests.e2e.conftest import login, open_account_menu, poll_answered
 from tests.e2e.test_ingest import (
     MOCK_GERMAN_ISBN_RESULT,
     MOCK_ISBN_RESULT,
 )
 from tests.phones import phone_path
+
+SCAN_POLL = "**/ingest/scan/poll/**"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -81,8 +82,7 @@ class TestBarcodeScanPage:
         page.get_by_role("button", name="Look up").click()
         use = page.get_by_role("link", name="Use this record")
         expect(use).to_be_visible()
-        with page.expect_response("**/ingest/scan/poll/**"):
-            pass
+        poll_answered(page, SCAN_POLL, "scan-poll")
         expect(page.get_by_text("No scans to review")).to_be_visible()
         expect(use).to_have_count(1)
 
@@ -112,8 +112,7 @@ class TestBarcodeScanPage:
             )
         ).to_be_visible()
         expect(use).to_have_count(1)
-        with page.expect_response("**/ingest/scan/poll/**"):
-            pass
+        poll_answered(page, SCAN_POLL, "scan-poll")
         expect(page.get_by_text("No scans to review")).to_be_visible()
         expect(tabs.get_by_role("link", name="Queue 1")).to_be_visible()
         expect(
@@ -132,7 +131,7 @@ class TestPhoneScannerMode:
     ):
         """Phone auth sets phone_scanner flag, scan page shows phone UI."""
         page.goto(live_server.url + phone_path(staff_user))
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
         # No QR code on phone
@@ -142,23 +141,24 @@ class TestPhoneScannerMode:
 
     @patch("ingest.views.isbn_lookup")
     def test_the_phone_says_which_isbn_it_is_looking_up(
-        self, mock_lookup, page, live_server, staff_user
+        self, mock_lookup, page, live_server, staff_user, steps
     ):
         def slow_lookup(*args, **kwargs):
-            time.sleep(1.5)
+            steps.hold()
             return answers(MOCK_ISBN_RESULT)
 
         mock_lookup.side_effect = slow_lookup
         ensure_fts_table()
 
         page.goto(live_server.url + phone_path(staff_user))
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
         page.get_by_label("ISBN").fill("0875847625")
         page.get_by_role("button", name="Look up").click()
 
         expect(
             page.get_by_text("Searching for ISBN 0875847625")
-        ).to_be_visible(timeout=1500)
+        ).to_be_visible()
+        steps.release()
         expect(
             page.get_by_text("Sent ISBN 0875847625 to the queue.")
         ).to_be_visible(timeout=10000)
@@ -172,7 +172,7 @@ class TestPhoneScannerMode:
         ensure_fts_table()
 
         page.goto(live_server.url + phone_path(staff_user))
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         page.fill("#isbn-input", "0875847625")
         page.click('button:text("Look up")')
@@ -212,16 +212,12 @@ class TestPhoneScannerMode:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan/")
 
-        # Poll should show the pending scan
-        page.wait_for_selector("#scan-poll", timeout=5000)
-        # Wait for the poll to fetch and render
-        # Wait for the poll to render the scan with its title
-        page.wait_for_selector(
-            "text=The social life of information", timeout=10000
-        )
+        # The poll shows the pending scan with its title.
         expect(
-            page.locator("text=The social life of information").first
-        ).to_be_visible()
+            page.get_by_role(
+                "article", name="The social life of information"
+            ).first
+        ).to_be_visible(timeout=10000)
 
     def test_a_scan_sent_later_joins_the_list_and_the_open_one_stays_open(
         self, page, live_server, staff_user
@@ -266,7 +262,7 @@ class TestPhoneScannerMode:
         expect(use).to_be_visible()
 
         # A poll after that leaves the list as it is: nothing listed twice.
-        page.wait_for_timeout(3500)
+        poll_answered(page, SCAN_POLL, "scan-poll")
         expect(later).to_have_count(1)
         expect(use).to_be_visible()
 
@@ -344,7 +340,7 @@ class TestQRCodeHandoff:
     ):
         """Phone auth endpoint validates token, logs user in, redirects to scan."""
         page.goto(live_server.url + phone_path(staff_user))
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
         expect(page.locator("h1")).to_contain_text("Scan or enter an ISBN")
 
     def test_a_code_signs_in_one_phone(
