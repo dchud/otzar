@@ -333,6 +333,54 @@ catalog, so it does not change.
 
 `in_use()` is the one place that says which catalogs are asked.
 
+`OPEN_LIBRARY`, in the same file, is a `Source`: the part of an entry that is
+not about SRU, which is its code (`OPENLIB`), its name and its short label.
+`Catalog` adds the rest. `SOURCES` is the catalogs and Open Library, and gives
+the choices for `Record.source_catalog` and the numbers kept as a source's
+own. `named()` gives a source as a sentence names it: "the Library of
+Congress", "Open Library". The credit line, the list of catalogs that could
+not be searched, and the cards read it.
+
+### Open Library
+
+`sources/openlibrary.py` asks Open Library for an ISBN. `look_up()` makes two
+requests. The books API
+(`/api/books?bibkeys=ISBN:<isbn>&format=json&jscmd=data`) answers `{}` for an
+ISBN it does not have; for one it has, it gives the edition's key and its
+authors' names. The edition's own record (`/books/<key>.json`) gives the rest,
+the languages and the series included, which the books API leaves out. Its
+authors are only keys there, each a request of its own to name.
+
+`read_edition()` turns the two into the dict `parse_record()` makes of a MARC
+record, with the same keys. It reads the title and subtitle, `by_statement`,
+`edition_name`, the authors' names, `publishers`, `publish_places`,
+`publish_date`, `pagination` or else `number_of_pages`, the first of
+`languages` (a key ending in the MARC language code), the first of `series`,
+`isbn_13`, `isbn_10`, and the first of `lccn`, `oclc_numbers`,
+`lc_classifications` and `dewey_decimal_class`. Everything else is left out,
+its subjects included: they are free text, not headings from a list of
+subjects. The record has no `source_marc`.
+Three keys carry what a catalog's record keeps in its MARC: `control_number`,
+the edition's key (`OL22378020M`), kept as the record's Open Library number
+as 001 is kept; and `year` and `year_precision`, which `publication_year()`
+reads from `publish_date` as 008 Date 1 is read. A date is free text, so a
+year is its one four-digit number. A date with two years in it gives none; a
+decade or a century written as a catalog writes one, "199-" or "19--", gives
+that, with the precision to match.
+
+A card for an edition from Open Library says "not a library catalog's record"
+after the name, and has no MARC to open (`Card.from_a_catalog`). The record
+added from it says "Record from Open Library". It can fill what a catalog's
+record leaves out, and the reverse, as any other record for the book can; the
+`OtherSource` kept for it has no MARC.
+
+Each request sends a User-Agent naming the application, with
+`OPEN_LIBRARY_CONTACT` in parentheses when it is set, as Open Library asks.
+Requests are a second apart within a worker process (`REQUEST_DELAY`), and
+wait as long as the SRU client's to connect and to be answered. An answer is
+cached as an SRU answer is: an edition for 30 days, and `{}` for one day. A
+failed request, and an answer that is not a JSON object, are not kept.
+
 ### SRU client
 
 `sources/sru.py` provides `SRUClient`, a dataclass-based HTTP client for SRU
@@ -417,18 +465,22 @@ is found there by its romanized title.
 
 ### Response caching
 
-`sources/cache.py` keeps SRU and VIAF responses in Django's file-based cache
-(configured in settings, stored at `DATA_DIR/cache`). A response with records
-is kept for 30 days, and one that reports zero records for one day. A failed
-request, a response that is not SRU, and one with a diagnostic are not kept.
+`sources/cache.py` keeps SRU, VIAF and Open Library responses in Django's
+file-based cache (configured in settings, stored at `DATA_DIR/cache`). A
+response with records is kept for 30 days, and one that reports zero records
+for one day. A failed request, a response that is not SRU, and one with a
+diagnostic are not kept.
 
 ### ISBN lookup
 
 `isbn_lookup()` in `sources/cascade.py` queries NLI, LC and DNB at the same
 time, each by the `isbn_index` in its entry. When none of them has the book, it
-queries the catalogs of last resort. It returns a `CascadeResult` for each
-catalog asked, keyed by its code, so that one catalog failing does not lose
-what the others found.
+queries the catalogs of last resort, and when none of those has it either, Open
+Library, through `_at_once()` as well. It returns a `CascadeResult` for each
+catalog asked, keyed by its code, Open Library's under `OPENLIB`, so that one
+catalog failing does not lose what the others found. A catalog that could not
+be searched does not count as having the book, so Open Library is asked then
+too.
 
 The view removes hyphens and spaces from the number, and rejects one with the
 wrong length or check digit, before it calls `isbn_lookup()`. It does not call
@@ -451,7 +503,9 @@ catalog whose result is `unreachable` in the default cache for
 `NOT_ASKED_FOR` seconds, so every worker process sees it, and logs "Not asking
 ... except to search again". A result is `unreachable` after a timeout, a
 failed connection, an HTTP error, a response that is not SRU, or an exception
-while asking; a query the catalog refused does not count. While the code is
+while asking; a query the catalog refused does not count. Open Library's is
+`unreachable` when either of its requests fails or its answer is not a JSON
+object, and the same rule then applies to it. While the code is
 kept, a search does not ask that catalog: its result is given at once, with
 `not_asked` and `unreachable` set and an `error`. The progress line says "not
 asked, because it did not answer in the last five minutes", the scan lists the
@@ -469,9 +523,9 @@ anything else removes it.
 `isbn_lookup()` and `title_search()` take a `progress` callable. It is called
 with each catalog as the search asks it, with no answer, and again with the
 catalog's `CascadeResult` when it answers. A catalog that is not asked is
-reported once, with its result. The catalogs of last resort are reported only
-when they are asked. An exception raised by `progress` is logged
-and does not stop the search.
+reported once, with its result. The catalogs of last resort, and Open
+Library, are reported only when they are asked. An exception raised by
+`progress` is logged and does not stop the search.
 
 The search stays inside the request that starts it. A form marked
 `data-search-progress` sends a token it makes up, and `ingest/progress.py`

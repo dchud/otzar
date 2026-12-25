@@ -3,9 +3,10 @@
 A card reads as the page of the record it would become: the same values,
 in the same order, from the same code (``ingest.candidates.as_record``
 and ``catalog.record_page``). It adds what a person choosing between
-several needs to know: which catalog it is from, whether the book is
-already here, what it does not give, and the facts on which it and the
-others for the same book disagree.
+several needs to know: which catalog it is from, or that it is from Open
+Library and not a library's catalog, whether the book is already here,
+what it does not give, and the facts on which it and the others for the
+same book disagree.
 """
 
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from ingest.candidates import (
     identifiers,
     isbn_entries,
 )
-from sources.catalogs import OWN_NUMBERS
+from sources.catalogs import OWN_NUMBERS, by_code, named
 from sources.score import AGREED, DISAGREED, PARTIAL
 
 
@@ -77,6 +78,19 @@ class Card:
     @property
     def source(self):
         return self.record.get_source_catalog_display()
+
+    @property
+    def source_named(self):
+        """Where it is from, as a sentence names it: "the Library of
+        Congress", "Open Library"."""
+        return named(self.record.source_catalog)
+
+    @property
+    def from_a_catalog(self):
+        """Whether it is a library catalog's record, which comes with
+        MARC. Open Library's edition is neither."""
+        source = by_code(self.record.source_catalog)
+        return source is None or source.library_catalog
 
     @property
     def printed(self):
@@ -220,9 +234,18 @@ class Card:
 
     @property
     def more(self):
-        """What the rest of the record is called, under the card."""
+        """What the rest of the record is called, under the card: its
+        notes, and a catalog's MARC. With neither, there is no more."""
         has_notes = self.record.summary or self.record.catalog_notes
-        return "Notes and MARC" if has_notes else "MARC"
+        parts = [
+            name
+            for name, there in (
+                ("Notes", has_notes),
+                ("MARC", self.from_a_catalog),
+            )
+            if there
+        ]
+        return " and ".join(parts)
 
     @property
     def marc_fields(self):
@@ -280,8 +303,8 @@ class Found:
     def sources(self):
         """The catalogs the records are from: "the National Library of
         Israel and the Library of Congress"."""
-        sources = dict.fromkeys(card.source for card in self.cards)
-        return words(f"the {source}" for source in sources if source)
+        sources = dict.fromkeys(card.source_named for card in self.cards)
+        return words(source for source in sources if source)
 
 
 def lay_out(candidates, matches=None, isbn=""):

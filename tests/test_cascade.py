@@ -20,6 +20,7 @@ from sources.cascade import (
     title_search,
 )
 from sources.normalize import normalize_publisher
+from sources.openlibrary import OpenLibraryResult
 from sources.sru import SRUClient, SRUResult
 
 # --- Helpers ---
@@ -403,11 +404,16 @@ class TestISBNLookup:
         }
         assert [c for c, a in found.items() if not a.records] == [down]
 
-    def test_an_unexpected_error_is_a_failure_too(self, clients):
+    def test_an_unexpected_error_is_a_failure_too(
+        self, clients, open_library_has_nothing
+    ):
         for client in clients.values():
             client.search.side_effect = RuntimeError("unexpected")
+        open_library_has_nothing.side_effect = RuntimeError("unexpected")
         found = isbn_lookup("9780123456786")
+        assert "OPENLIB" in found
         assert all(answer.error for answer in found.values())
+        assert all(answer.unreachable for answer in found.values())
 
     def test_nothing_found_is_not_an_error(self, clients):
         for client in clients.values():
@@ -705,3 +711,85 @@ class TestPublisherStepsUseNormalizedValue:
         assert result.step == "title"
         assert client.search.call_count == 1
         assert "publisher" not in result.query_used
+
+
+# --- Open Library ---
+
+LIVE_ALBOM = {"title": "Live Albom II", "source_marc": None}
+
+
+class TestOpenLibrary:
+    """It is asked for an ISBN only when no catalog has a record for it,
+    and otherwise as a catalog is."""
+
+    def test_not_when_a_catalog_has_the_isbn(
+        self, clients, open_library_has_nothing
+    ):
+        _have_nothing(clients, "NLI", "LC")
+        assert "OPENLIB" not in isbn_lookup(ISBN)
+        open_library_has_nothing.assert_not_called()
+
+    def test_not_when_a_catalog_of_last_resort_has_it(
+        self, clients, open_library_has_nothing
+    ):
+        _have_nothing(clients, "NLI", "LC", "DNB", "K10PLUS", "PENN")
+        found = isbn_lookup(ISBN)
+        assert found["UMN"].records
+        assert "OPENLIB" not in found
+        open_library_has_nothing.assert_not_called()
+
+    def test_when_no_catalog_has_it(self, clients, open_library_has_nothing):
+        _have_nothing(clients, *CATALOGS)
+        open_library_has_nothing.return_value = OpenLibraryResult(
+            success=True, records=[LIVE_ALBOM]
+        )
+        found = isbn_lookup(ISBN)
+        assert list(found) == [*CATALOGS, "OPENLIB"]
+        assert found["OPENLIB"].records == [LIVE_ALBOM]
+        assert found["OPENLIB"].error == ""
+        open_library_has_nothing.assert_called_once_with(ISBN)
+
+    def test_when_a_catalog_that_found_nothing_could_not_be_searched(
+        self, clients, open_library_has_nothing
+    ):
+        _have_nothing(clients, *CATALOGS)
+        clients["DNB"].search.return_value = TIMED_OUT
+        assert "OPENLIB" in isbn_lookup(ISBN)
+
+    def test_it_is_told_of_after_the_last_resort(self, clients):
+        _have_nothing(clients, *CATALOGS)
+        told = []
+        isbn_lookup(
+            ISBN,
+            progress=lambda source, answer: told.append(
+                (source.code, answer is not None)
+            ),
+        )
+        assert told[-2:] == [("OPENLIB", False), ("OPENLIB", True)]
+        assert told.index(("OPENLIB", False)) > told.index(("UMN", True))
+
+    def test_one_that_did_not_answer_is_not_asked_for_five_minutes(
+        self, clients, open_library_has_nothing
+    ):
+        _have_nothing(clients, *CATALOGS)
+        open_library_has_nothing.return_value = OpenLibraryResult(
+            success=False, error="Request timed out after 30s"
+        )
+        first = isbn_lookup(ISBN)["OPENLIB"]
+        assert first.unreachable
+        assert first.error == "Request timed out after 30s"
+
+        later = isbn_lookup(ISBN)["OPENLIB"]
+        assert later.not_asked
+        assert open_library_has_nothing.call_count == 1
+
+        isbn_lookup(ISBN, again=True)
+        assert open_library_has_nothing.call_count == 2
+
+    def test_an_answer_with_nothing_is_an_answer(
+        self, clients, open_library_has_nothing
+    ):
+        _have_nothing(clients, *CATALOGS)
+        isbn_lookup(ISBN)
+        assert not isbn_lookup(ISBN)["OPENLIB"].not_asked
+        assert open_library_has_nothing.call_count == 2

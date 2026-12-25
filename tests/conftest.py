@@ -1,7 +1,11 @@
+from unittest.mock import patch
+
 import pytest
 from django.conf import settings
 from django.core.cache import caches
 from django.test import override_settings
+
+from sources.openlibrary import OpenLibraryResult
 
 
 @pytest.fixture(autouse=True)
@@ -86,3 +90,23 @@ def site_password_off():
     """
     with override_settings(SITE_PASSWORD=""):
         yield
+
+
+@pytest.fixture(autouse=True)
+def open_library_has_nothing():
+    """Have Open Library answer that it has no edition, unless a test
+    says otherwise.
+
+    An ISBN lookup asks it whenever no catalog has a record, which is
+    what most tests of a lookup that finds nothing set up. They are
+    about the catalogs, and each would otherwise ask Open Library over
+    the blocked socket and list it among those that could not be
+    searched. A test of what Open Library gives says so to the mock this
+    yields, which stands in for ``sources.cascade.look_up``; the tests
+    of ``sources.openlibrary`` stand in for its requests instead.
+    """
+    with patch(
+        "sources.cascade.look_up",
+        return_value=OpenLibraryResult(success=True),
+    ) as look_up:
+        yield look_up

@@ -25,7 +25,9 @@ class TestRecordDescription:
         ScanResult.objects.create(
             scan_type="isbn",
             isbn="9780805200751",
-            candidate_records=[parse_record(marc_record(*FIELDS))],
+            candidate_records=[
+                {**parse_record(marc_record(*FIELDS)), "source_catalog": "NLI"}
+            ],
             scanned_by=staff_user,
         )
         login(page, live_server)

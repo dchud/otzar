@@ -82,6 +82,14 @@ endpoint and credentials of the media bucket above.
 | `SRU_VIAF_URL` | No | `https://viaf.org/viaf/search` | VIAF authority search endpoint. |
 | `SRU_REQUEST_DELAY` | No | `1` | Seconds from one request to a catalog to the next, within each worker process. VIAF waits 3 unless this is set. |
 
+### Open Library
+
+An ISBN that no catalog has is looked up in Open Library.
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `OPEN_LIBRARY_CONTACT` | No | (empty) | A contact, usually an email address, that requests to Open Library give in their User-Agent: `otzar (<contact>)`. Open Library asks an application to name itself and give a contact. Empty, the User-Agent is `otzar` alone. |
+
 ### Site settings
 
 | Variable | Required | Default | Description |
@@ -673,7 +681,8 @@ catalog's name, and the lookups do not wait for it.
 
 - Check the logs for lines that begin "No answer to". Each gives the query and
   the reason: a connection that failed or took more than 5 seconds, a timeout,
-  an HTTP status, or the catalog's own error message.
+  an HTTP status, or the catalog's own error message. For Open Library the line
+  begins "No answer to Open Library" and gives the ISBN.
 - Test the endpoint directly:
   `curl "https://nli.alma.exlibrisgroup.com/view/sru/972NNL_INST?version=1.2&operation=searchRetrieve&query=alma.isbn=0123456789"`
 - If an endpoint URL has changed, update the corresponding `SRU_*_URL`

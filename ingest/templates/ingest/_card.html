@@ -1,5 +1,6 @@
 {% comment %}One record a search found, set out as the page of the record
-it would become. Above it, which catalog it is from; under it, what it
+it would become. Above it, which catalog it is from, or that it is from
+Open Library and is not a library catalog's record; under it, what it
 does not give, and the rest of it, closed.
 
 Context:
@@ -10,12 +11,12 @@ Context:
              heading, and there is no button to choose it
 {% endcomment %}
 {% load bidi %}
-<article class="candidate{% if alone %} candidate-alone{% endif %}" aria-label="{{ card.record.title }}, from the {{ card.source }}">
+<article class="candidate{% if alone %} candidate-alone{% endif %}" aria-label="{{ card.record.title }}{% if card.source_named %}, from {{ card.source_named }}{% endif %}">
   {% if not alone %}
   <a href="{% url 'confirm_candidate' scan.pk card.key %}?from={{ came_from }}" class="btn btn-primary candidate-use">Use this record</a>
   {% endif %}
   <div class="candidate-body">
-    <p class="text-sm"><b class="font-semibold">{{ card.source }}</b>{% if card.match %} <span class="text-muted">· {{ card.match.percent }}% like the title page{% if card.agreement %}: {{ card.agreement }}{% endif %}</span>{% endif %}</p>
+    <p class="text-sm"><b class="font-semibold">{{ card.source }}</b>{% if not card.from_a_catalog %} · not a library catalog's record{% endif %}{% if card.match %} <span class="text-muted">· {{ card.match.percent }}% like the title page{% if card.agreement %}: {{ card.agreement }}{% endif %}</span>{% endif %}</p>
     {% include "ingest/_held.html" with held=card.held %}
     {% with record=card.record %}
     <header class="text-left rtl:text-right"{{ record.title|text_attrs:record.language }}>
@@ -57,6 +58,7 @@ Context:
     </dl>
     {% endwith %}
     {% if card.missing %}<p class="text-sm text-muted">Not given: {{ card.missing }}</p>{% endif %}
+    {% if card.more %}
     <details class="record-source"{% if not alone %} hx-get="{% url 'candidate_source' scan.pk card.key %}" hx-trigger="toggle once" hx-target="find .candidate-source"{% endif %}>
       <summary>
         <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
@@ -66,5 +68,6 @@ Context:
         {% if alone %}{% include "ingest/_candidate_source.html" %}{% else %}<p class="text-sm text-muted">Loading…</p>{% endif %}
       </div>
     </details>
+    {% endif %}
   </div>
 </article>
