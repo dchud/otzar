@@ -264,6 +264,15 @@ class TestLookingUp:
             error,
         )
 
+    def test_an_edition_with_no_title_is_left_out(self, requests):
+        edition = {**_edition(JAMES), "title": "", "subtitle": None}
+        requests.side_effect = [
+            _answer(_saved(f"books-{JAMES}.json")),
+            _answer(json.dumps(edition)),
+        ]
+        result = look_up(JAMES)
+        assert (result.success, result.records) == (True, [])
+
     def test_an_http_error(self, requests):
         requests.return_value = _answer("Too many requests", status=429)
         result = look_up(JAMES)

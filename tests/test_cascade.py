@@ -187,6 +187,68 @@ class TestCascadeStopsAtFirstHit:
         assert client.search.call_count == 1
 
 
+# A record from the same answer with no 245, so no title.
+_SRU_XML_ONE_WITHOUT_A_TITLE = _SRU_XML_ONE_RECORD.replace(
+    "<numberOfRecords>1</numberOfRecords>",
+    "<numberOfRecords>2</numberOfRecords>",
+).replace(
+    "    </record>\n  </records>",
+    """    </record>
+    <record>
+      <recordData>
+        <record xmlns="http://www.loc.gov/MARC21/slim">
+          <leader>00000nam a2200000 a 4500</leader>
+          <controlfield tag="001">test002</controlfield>
+          <datafield tag="100" ind1="1" ind2=" ">
+            <subfield code="a">Someone.</subfield>
+          </datafield>
+        </record>
+      </recordData>
+    </record>
+  </records>""",
+)
+
+
+class TestARecordWithNoTitle:
+    def test_is_left_out(self):
+        client = _make_client()
+        client.search = MagicMock(
+            return_value=SRUResult(
+                success=True, data=_SRU_XML_ONE_WITHOUT_A_TITLE
+            )
+        )
+
+        result = run_cascade(client, [("step", "{title}")], {"title": "T"})
+
+        assert [r["title"] for r in result.records] == ["Test Title"]
+
+    def test_alone_is_no_record_found(self):
+        """The next step is tried, as for an answer with no records."""
+        without = _SRU_XML_ONE_WITHOUT_A_TITLE.replace(
+            "<numberOfRecords>2</numberOfRecords>",
+            "<numberOfRecords>1</numberOfRecords>",
+        )
+        start = without.index("    <record>\n      <recordData>")
+        second = without.index("    <record>\n      <recordData>", start + 1)
+        without = without[:start] + without[second:]
+        client = _make_client()
+        client.search = MagicMock(
+            side_effect=[
+                SRUResult(success=True, data=without),
+                SRUResult(success=True, data=_SRU_XML_ONE_RECORD),
+            ]
+        )
+
+        result = run_cascade(
+            client,
+            [("first", "{title}"), ("second", "{title}")],
+            {"title": "T"},
+        )
+
+        assert result.step == "second"
+        assert [r["title"] for r in result.records] == ["Test Title"]
+
+
 # --- Cascade returns empty when nothing matches ---
 
 
