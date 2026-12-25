@@ -353,11 +353,13 @@ authors are only keys there, each a request of its own to name.
 
 `read_edition()` turns the two into the dict `parse_record()` makes of a MARC
 record, with the same keys. It reads the title and subtitle, `by_statement`,
-the authors' names, `publishers`, `publish_places`, `publish_date`,
-`pagination` or else `number_of_pages`, the first of `languages` (a key ending
-in the MARC language code), the first of `series`, `isbn_13`, `isbn_10` and
-`lccn`. Everything else is left out, its subjects included: they are free
-text, not headings from a list of subjects. The record has no `source_marc`.
+`edition_name`, the authors' names, `publishers`, `publish_places`,
+`publish_date`, `pagination` or else `number_of_pages`, the first of
+`languages` (a key ending in the MARC language code), the first of `series`,
+`isbn_13`, `isbn_10`, and the first of `lccn`, `oclc_numbers`,
+`lc_classifications` and `dewey_decimal_class`. Everything else is left out,
+its subjects included: they are free text, not headings from a list of
+subjects. The record has no `source_marc`.
 Three keys carry what a catalog's record keeps in its MARC: `control_number`,
 the edition's key (`OL22378020M`), kept as the record's Open Library number
 as 001 is kept; and `year` and `year_precision`, which `publication_year()`

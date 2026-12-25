@@ -105,6 +105,19 @@ class TestWhatIsRead:
         assert record["language"] == "eng"
         assert record["isbns"] == [{"value": JAMES, "qualifier": ""}]
         assert record["control_number"] == "OL22378020M"
+        assert record["edition"] == ["[2003 ed.]"]
+        assert record["oclc"] == "52241796"
+        assert record["lc_classification"] == "GV863.A1 J36 2003"
+        assert record["dewey_classification"] is None
+
+    def test_an_edition_statement_keeps_its_abbreviation(self):
+        assert _read(JAMES, edition_name="2nd ed.")["edition"] == ["2nd ed."]
+
+    def test_the_dewey_number_where_there_is_one(self):
+        record = _read(ALBOM, dewey_decimal_class=["977.4"])
+        assert record["dewey_classification"] == "977.4"
+        assert record["edition"] == []
+        assert record["oclc"] is None
 
     def test_a_subtitle_follows_the_title(self):
         record = _read(JAMES, subtitle="the classic, completely revised")
@@ -367,7 +380,12 @@ class TestTheRecordItMakes:
             ExternalIdentifier.objects.filter(record=record).values_list(
                 "identifier_type", "value"
             )
-        ) == {("ISBN", JAMES), ("OPENLIB", "OL22378020M")}
+        ) == {
+            ("ISBN", JAMES),
+            ("OCLC", "52241796"),
+            ("LCC", "GV863.A1 J36 2003"),
+            ("OPENLIB", "OL22378020M"),
+        }
         assert record.subjects.count() == 0
 
 

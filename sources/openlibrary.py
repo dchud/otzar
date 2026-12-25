@@ -59,6 +59,10 @@ _LANGUAGE_CODE_RE = re.compile(r"[a-z]{3}")
 # in MARC: "x, 1012 p. :".
 _TRAILING_MARK_RE = re.compile(r"\s*[:;,/+=]\s*$")
 
+# The full stop that ends an edition statement in ISBD, after a bracket:
+# "[2003 ed.].". One after an abbreviation, "2nd ed.", is part of it.
+_EDITION_STOP_RE = re.compile(r"(?<=\])\.$")
+
 # A year in a date as Open Library gives it, which is free text:
 # "1999", "December 1, 1990". Not part of a longer number, nor a decade
 # such as "1990s".
@@ -263,8 +267,10 @@ def read_edition(book: dict, edition: dict) -> dict:
     *book* is the books API's answer for it, and *edition* the edition's
     own record. The authors' names are read from *book*, and everything
     else from *edition*: the title and subtitle, the statement of
-    responsibility, the publishers and places, the date, the pages, the
-    language, the series, the ISBNs and the LCCN. Nothing else is read.
+    responsibility, the edition statement, the publishers and places, the
+    date, the pages, the language, the series, the ISBNs, the LCCN, the
+    OCLC number, and the LC and Dewey classifications. Nothing else is
+    read.
     Its subjects are left out, since they are not headings from a list of
     subjects.
 
@@ -289,6 +295,9 @@ def read_edition(book: dict, edition: dict) -> dict:
         if (number := compact(value))
     )
     date = _text(edition.get("publish_date"))
+    edition_statement = _EDITION_STOP_RE.sub(
+        "", _text(edition.get("edition_name"))
+    )
     year, precision = publication_year(date)
     series_title, series_volume = _series(edition)
     key = _EDITION_KEY_RE.fullmatch(str(edition.get("key") or book["key"]))
@@ -319,7 +328,7 @@ def read_edition(book: dict, edition: dict) -> dict:
         "place": place or None,
         "date": date or None,
         "publication_statement": None,
-        "edition": [],
+        "edition": [edition_statement] if edition_statement else [],
         "physical_description": _extent(edition),
         "summary": [],
         "catalog_notes": [],
@@ -329,9 +338,13 @@ def read_edition(book: dict, edition: dict) -> dict:
         "isbn": isbns[0] if isbns else None,
         "subjects": [],
         "lccn": next(iter(_texts(edition.get("lccn"))), None),
-        "oclc": None,
-        "lc_classification": None,
-        "dewey_classification": None,
+        "oclc": next(iter(_texts(edition.get("oclc_numbers"))), None),
+        "lc_classification": next(
+            iter(_texts(edition.get("lc_classifications"))), None
+        ),
+        "dewey_classification": next(
+            iter(_texts(edition.get("dewey_decimal_class"))), None
+        ),
         "series_title": series_title,
         "series_volume": series_volume,
         "series_title_transcribed": series_title,

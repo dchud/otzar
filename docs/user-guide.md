@@ -310,10 +310,10 @@ under the name of the catalog it is from. **Notes and MARC** opens the rest of
 it.
 
 A card from Open Library says **Open Library · not a library catalog's
-record**. It gives the title, the statement of responsibility, the authors as
-Open Library names them, the publisher and place, the date, the number of
-pages, the language, the series, the ISBNs and the LCCN, where Open Library has
-them. It leaves out Open Library's subjects, which are not headings from a list
+record**. It gives the title, the statement of responsibility, the edition,
+the authors as Open Library names them, the publisher and place, the date, the
+number of pages, the language, the series, the ISBNs, and the LCCN, OCLC
+number and call numbers, where Open Library has them. It leaves out Open Library's subjects, which are not headings from a list
 of subjects, and it has no MARC to open. The year comes from the date Open
 Library gives, which is in no fixed form: a date with two years in it, such as
 a range, gives no year. The record added from it is credited to Open Library,
