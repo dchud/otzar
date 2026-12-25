@@ -609,18 +609,21 @@ does not count as the name typed, so that one can still be added.
 ### FTS5 setup
 
 `catalog/search.py` manages a SQLite FTS5 virtual table (`catalog_fts`). Its
-columns, listed in `FTS_COLUMNS`, are of five kinds:
+columns, listed in `FTS_COLUMNS`, are of six kinds:
 
 - `record_id`, not indexed, which is the key
 - text fields of the record, in `FTS_TEXT_COLUMNS`, such as `title`,
   `part_title`, `responsibility`, `place` and `notes`
 - text from related objects: `authors` (with every variant name), `subjects`,
   `publishers`, `series` and `identifiers`
-- `other_forms`, the other ways the words of those columns are found: Hebrew
-  words without their prefix letters, tied words closed up, and what follows an
-  apostrophe ("Israël" in "d'Israël"). A record found only through this
-  column ranks below one with the word in the columns above. Among records
-  of one kind of match, bm25 counts a hit here for half.
+- `same_words`, the words of those columns written another way: tied words
+  closed up ("halevi" for "ha-Leṿi"), and what follows an apostrophe
+  ("Israël" in "d'Israël"). A match here ranks as a match on the word
+  itself.
+- `stems`, the Hebrew words of those columns without their prefix letters.
+  These are guesses, and some are wrong: "מספר" gives "ספר". A record found
+  only through this column ranks below one with the word in the columns
+  above. Among records of one kind of match, bm25 counts a hit here for half.
 - `sounds`, the key of each word of those columns, in their order, and
   `written`, the same words as the record writes them, place for place.
   `written` is not indexed. It is how a page names the spellings it found.
@@ -643,11 +646,12 @@ whose columns are out of date. It does not notice a change to either rule: run
 
 `read_query()` turns what was typed into a `Query` of FTS5 expressions:
 `typed`, for records with every word as typed, and `every`, which also takes
-another spelling of any of them. `find()` runs both and returns `(record_id, rank)`
-tuples in two groups, the records with the words as typed and the rest.
-`search()` gives the two as one list, and `search_records()` gives it as
-`Record` instances. `filter_matching()` narrows a `Record` queryset to both
-groups. `other_spellings()` names the spellings that found the second group.
+another spelling of any of them. `find()` runs both and returns
+`(record_id, rank)` tuples in two groups, the records with the words as typed
+and the rest. `search()` gives the two as one list, and `search_records()`
+gives it as `Record` instances. `filter_matching()` narrows a `Record` queryset
+to both groups. `other_spellings()` names the spellings that found the second
+group.
 
 `catalog/results.py` keeps the two groups apart in every sort order and across
 pages. The **Previous** and **Next** links of a record follow the same order.
@@ -662,15 +666,15 @@ other length. Those forms match whole words only. A query is cut to
 `MAX_QUERY_WORDS` words.
 
 `find()` orders the first group by the kind of match, and by bm25 within a
-kind. `Query.kinds` holds an expression for each of the two better kinds:
-every word as typed, whole, in the record's own text, which is every column
-but `other_forms` and `sounds`; and every word there as typed or as the start
-of a longer word. The rest of the group have a word found only through
-another form of it: in `other_forms`, or in one of the forms the query tries
-for the word typed. A record is of the kind of its weakest word. The second
-group is all of one kind, since each of its records has a word found only by
-another spelling, and bm25 alone orders it. The rank `find()` gives with a
-record id is the pair of kind and bm25 score, lower better in each.
+kind. `Query.kinds` holds an expression for each of the two better kinds: every
+word, as typed or as the same word written another way (closed up, or an ISBN
+in its other length), whole, in any column but `stems` and `sounds`; and the
+same with each word as the start of a longer one. The rest of the group have a
+word found only without a Hebrew prefix letter: in `stems`, or by the query
+trying the word typed without one. A record is of the kind of its weakest word.
+The second group is all of one kind, since each of its records has a word found
+only by another spelling, and bm25 alone orders it. The rank `find()` gives
+with a record id is the pair of kind and bm25 score, lower better in each.
 `FTS_COLUMN_WEIGHTS` holds the bm25 weights by column.
 
 ## Testing

@@ -51,12 +51,13 @@ _INDEXED_RELATIONS = (
 )
 
 # Columns derived from the other columns rather than from the record.
-# The first is what their words are also found by. The second has, for
-# each word of the text and of those other forms, what stands for how it
-# sounds (see catalog.sounds), in the order of the text. The third has
-# the same words as the record writes them, place for place with the
-# second, so that a page can name the spellings a search found.
-FTS_DERIVED_COLUMNS = ("other_forms", "sounds", "written")
+# The first two are what their words are also found by: the same words
+# written another way, and the guesses (see `_other_forms`). The third
+# has, for each word of the text and of those other forms, what stands
+# for how it sounds (see catalog.sounds), in the order of the text. The
+# fourth has the same words as the record writes them, place for place
+# with the third, so that a page can name the spellings a search found.
+FTS_DERIVED_COLUMNS = ("same_words", "stems", "sounds", "written")
 
 # Columns that are kept and not searched.
 FTS_UNINDEXED_COLUMNS = ("record_id", "written")
@@ -74,21 +75,14 @@ FTS_COLUMNS = (
 
 # bm25 weights by column; a column not listed weighs 1. bm25 orders the
 # records that matched in the same way (see `Query`), and among those a
-# hit on another form, which is a guess at the word, counts for half a
-# hit on the text as written.
-FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "other_forms": 0.5, "written": 0.0}
+# hit on a stem, which is a guess at the word, counts for half a hit on
+# the word itself.
+FTS_COLUMN_WEIGHTS = {"record_id": 0.0, "stems": 0.5, "written": 0.0}
 
-# The record's own text, as an FTS5 column filter: every column but the
-# ones derived from the others.
-_IN_TEXT = (
-    "- {"
-    + " ".join(
-        column
-        for column in FTS_DERIVED_COLUMNS
-        if column not in FTS_UNINDEXED_COLUMNS
-    )
-    + "}"
-)
+# The columns that hold a record's words as it writes them or as the
+# same words written another way, as an FTS5 column filter: all but the
+# guesses and the sounds.
+_SAME_WORD_COLUMNS = "- {stems sounds}"
 
 # The words taken from one query. Each is looked up several ways, so a
 # query of thousands would hold up everyone else's.
@@ -138,28 +132,39 @@ def hebrew_stems(word):
 
 
 def _other_forms(values):
-    """What the words of *values* are also found by, each with how it is
-    written.
+    """What the words of *values* are also found by, in the order found:
+    for each, how it is written and whether it is the same word.
 
-    Hebrew words without their particles, tied words closed up, and what
-    follows an apostrophe. Each form appears once, whichever fields it
-    came from. Numbers are not closed up: 1939-1945 is not a number.
+    The same words are written another way: tied words closed up, and
+    what follows an apostrophe. Numbers are not closed up: 1939-1945 is
+    not a number. The rest are guesses: Hebrew words without their
+    particles, which may be wrong (see `hebrew_stems`). Each form
+    appears once, whichever fields it came from, and one found both ways
+    is the same word.
     """
-    forms = {}
+    forms, same = {}, set()
     for value in values:
         words = letters.words(value)
-        found = [(stem, stem) for word in words for stem in hebrew_stems(word)]
+        found = [
+            (stem, stem, False)
+            for word in words
+            for stem in hebrew_stems(word)
+        ]
         found += [
-            (word, run)
+            (word, run, True)
             for word, (run, _) in zip(
                 letters.closed_up(value), letters.as_written(value)
             )
             if word not in words and not word.isdecimal()
         ]
-        found += [(word, word) for word in letters.after_apostrophes(value)]
-        for word, written in found:
+        found += [
+            (word, word, True) for word in letters.after_apostrophes(value)
+        ]
+        for word, written, is_same in found:
             forms.setdefault(word, written)
-    return forms
+            if is_same:
+                same.add(word)
+    return {word: (written, word in same) for word, written in forms.items()}
 
 
 def _sounds(values):
@@ -170,7 +175,7 @@ def _sounds(values):
         places += sounds.places(value)
         for _, words in letters.as_written(value):
             written += words
-    for form in _other_forms(values).values():
+    for form, _ in _other_forms(values).values():
         places.append(sounds.place(form) or sounds.NO_KEY)
         written.append(form)
     return " ".join(places), " ".join(written)
@@ -320,7 +325,9 @@ def _row_values(record):
         for column, value in text.items()
     }
     row["record_id"] = record.record_id
-    row["other_forms"] = " ".join(_other_forms(text.values()))
+    forms = _other_forms(text.values()).items()
+    row["same_words"] = " ".join(word for word, (_, same) in forms if same)
+    row["stems"] = " ".join(word for word, (_, same) in forms if not same)
     row["sounds"], row["written"] = _sounds(
         [text[column] for column in text if column not in _WITHOUT_SOUNDS]
     )
@@ -355,6 +362,22 @@ def _phrase(words):
     return f'"{" ".join(words)}"'
 
 
+def _same_word(piece):
+    """The ways one run of tied words is the same word, as FTS5 phrases:
+    as typed, closed up, which is also how a number typed with hyphens
+    is stored, and an ISBN in its other length."""
+    closed = "".join(piece)
+    return list(
+        dict.fromkeys(
+            [
+                _phrase(piece),
+                _phrase([closed]),
+                *(_phrase([form]) for form in both_forms(closed)),
+            ]
+        )
+    )
+
+
 def _match_group(piece):
     """Return the alternatives one run of tied words may match, as FTS5
     syntax. Most runs are a single word.
@@ -365,24 +388,32 @@ def _match_group(piece):
     it scores on two phrases, which counts among the records that
     `Query` puts in one kind of match.
 
-    Then the other ways it may be written, whole only: closed up, which
-    is also how a number typed with hyphens is stored; an ISBN in its
-    other length; and without a Hebrew particle. A prefix would turn
-    these into broad searches: U.S. would match "using", and במדבר, the
-    book of Numbers, which strips to דבר, would match דברים,
-    Deuteronomy.
+    Then the other ways it may be written, whole only: the same word
+    written another way (see `_same_word`), and without a Hebrew
+    particle. A prefix would turn these into broad searches: U.S. would
+    match "using", and במדבר, the book of Numbers, which strips to דבר,
+    would match דברים, Deuteronomy.
     """
-    closed = "".join(piece)
     first, *rest = piece
     written = _phrase(piece)
     alternatives = [
         written,
         written + "*",
-        _phrase([closed]),
-        *(_phrase([form]) for form in both_forms(closed)),
+        *_same_word(piece),
         *(_phrase([stem, *rest]) for stem in hebrew_stems(first)),
     ]
     return "(" + " OR ".join(dict.fromkeys(alternatives)) + ")"
+
+
+def _kind_terms(piece):
+    """What one run of tied words matches in each of the better kinds of
+    match (see `Query`), as FTS5 syntax: the same word, whole, and the
+    same word as the start of a longer one."""
+    same = _same_word(piece)
+    return (
+        f"{_SAME_WORD_COLUMNS} : ({' OR '.join(same)})",
+        f"{_SAME_WORD_COLUMNS} : ({' OR '.join(f'{p}*' for p in same)})",
+    )
 
 
 @dataclass(frozen=True)
@@ -395,12 +426,14 @@ class Query:
     the same when no word has one.
 
     ``kinds`` narrows ``typed`` to the better kinds of match, best
-    first: the records that have every word as typed, whole, in their
-    own text, and those that have every word there as typed or as the
-    start of a longer word. The rest of ``typed`` have a word only in
-    another form: without a Hebrew particle, closed up, after an
-    apostrophe, or an ISBN in its other length. So a record is of the
-    kind of its weakest word.
+    first: the records that have every word as typed, whole, and those
+    that have every word as typed or as the start of a longer word.
+    Here the word typed takes in the same word written another way (see
+    `_same_word`), and a record's words take in its ``same_words``, so a
+    record that writes the word with a hyphen or an apostrophe inside
+    it, or closed up, has it as typed. The rest of ``typed`` have a word
+    found only by taking a Hebrew particle off it, in the record or in
+    the query. So a record is of the kind of its weakest word.
     """
 
     typed: str
@@ -461,12 +494,12 @@ def read_query(query):
 
     listed = spellings.listed()
     typed, every, places, words = {}, {}, set(), set()
-    whole, start = {}, {}
+    kinds = ({}, {})
     for piece, heard in pieces:
         as_typed = f"- sounds : {_match_group(piece)}"
         typed[as_typed] = None
-        whole[f"{_IN_TEXT} : {_phrase(piece)}"] = None
-        start[f"{_IN_TEXT} : {_phrase(piece)}*"] = None
+        for kind, term in zip(kinds, _kind_terms(piece)):
+            kind[term] = None
         phrases = _other_phrases(heard, listed)
         if phrases:
             others = " OR ".join(map(_phrase, phrases))
@@ -477,14 +510,19 @@ def read_query(query):
         words.update(piece, ["".join(piece)], hebrew_stems(piece[0]))
 
     typed, every = " AND ".join(typed), " AND ".join(every)
+    kinds = [" AND ".join(kind) for kind in kinds]
     isbn = compact(query)
     if len(pieces) > 1 and isbn and has_check_digit(isbn):
         as_isbn = f"- sounds : {_match_group([isbn])}"
         typed, every = f"({typed}) OR {as_isbn}", f"({every}) OR {as_isbn}"
+        kinds = [
+            f"({kind}) OR {term}"
+            for kind, term in zip(kinds, _kind_terms([isbn]))
+        ]
     return Query(
         typed,
         every,
-        kinds=(" AND ".join(whole), " AND ".join(start)),
+        kinds=tuple(kinds),
         places=frozenset(places),
         words=frozenset(words),
     )

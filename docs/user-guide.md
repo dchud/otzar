@@ -66,12 +66,13 @@ author, subject, or other terms to search across all records.
   finds records matching both words, wherever each one is. Quotation marks do
   not make a phrase. A search uses the first 32 words typed.
 - **Results sorted by relevance are in order of how each word matched.**
-  Records with the word as you typed it, whole, come first; then records
-  with a longer word that begins with it; then records found only through
-  another form of it, such as the word with Hebrew prefix letters removed,
-  or closed up, as "halevi" finds "ha-Leṿi". With several words, a record
-  ranks by its weakest word: it is among the first only if it has every
-  word whole, as you typed it.
+  Records with the word as you typed it come first, whether the record writes
+  it whole, with a hyphen or apostrophe inside it, or closed up; then those
+  with a longer word that starts with it; then those found only by taking a
+  Hebrew prefix letter off. So "halevi" lists "Halevi" and "ha-Leṿi" before
+  "Halevitz", and "israel" lists "d'Israël" before "Israelites". With several
+  words, a record ranks by its weakest word: it is among the first only if it
+  has every word as you typed it.
 
 ### Other spellings
 

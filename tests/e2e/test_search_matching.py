@@ -36,19 +36,27 @@ def matching_records(db):
 WRITTEN = "ספר זכרון לקהילת יאנובה ולעיירות הסביבה עם תמונות ומפות"
 LONGER = "ספרות וספרים"
 STRIPPED = "מספר"
+HYPHENED = (
+    "Sefer ha-Kuzari : the book of proof and argument, by Yehudah "
+    "ha-Leṿi, translated with an introduction and notes"
+)
+LONGER_NAME = "Halevitz"
 
 
 @pytest.fixture
 def kinds_of_match(db):
     """Records that have ספר as written, a longer word that begins with
-    it, and only מספר, which is ספר with a letter taken for a prefix.
-    The first has the long title, which bm25 marks down, so its place
-    comes from the kind of match."""
+    it, and only מספר, which is ספר with a letter taken for a prefix;
+    and one that writes Halevi with a hyphen, and Halevitz. The record
+    with the better match has the long title, which bm25 marks down, so
+    its place comes from the kind of match."""
     ensure_fts_table()
     for title in (
         STRIPPED,
         LONGER,
         WRITTEN,
+        LONGER_NAME,
+        HYPHENED,
         *(f"Unrelated filler {i}" for i in range(30)),
     ):
         index_record(Record.objects.create(title=title))
@@ -93,3 +101,11 @@ class TestSearchMatching:
         expect(
             search_results(page).get_by_role("heading", level=2)
         ).to_have_text([WRITTEN, LONGER, STRIPPED])
+
+    def test_a_word_written_with_a_hyphen_comes_before_a_longer_word(
+        self, page, live_server, kinds_of_match
+    ):
+        page.goto(search_url(live_server, "halevi"))
+        expect(
+            search_results(page).get_by_role("heading", level=2)
+        ).to_have_text([HYPHENED, LONGER_NAME])
