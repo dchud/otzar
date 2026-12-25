@@ -148,3 +148,86 @@ def test_a_barcode_taken_away_and_shown_again_is_read_again(
     assert sent[:2] == [ISBN, ISBN]
     assert ScanResult.objects.count() == 1
     mock_lookup.assert_called_once()
+
+
+# Holds each call for the camera until the test answers it, as a person
+# answers the browser's question whether this site may use the camera.
+# The streams the browser hands over are kept, to see whether the page
+# stops them.
+ASK_BEFORE_THE_CAMERA = """
+(() => {
+  const open = navigator.mediaDevices.getUserMedia.bind(
+    navigator.mediaDevices
+  );
+  const waiting = [];
+  window.cameraAsked = 0;
+  window.cameraStreams = [];
+  window.answerTheCamera = () => waiting.shift()();
+  navigator.mediaDevices.getUserMedia = (constraints) => {
+    window.cameraAsked += 1;
+    return new Promise((answer) => waiting.push(answer))
+      .then(() => open(constraints))
+      .then((stream) => {
+        window.cameraStreams.push(stream);
+        return stream;
+      });
+  };
+})();
+"""
+
+STREAM_STOPPED = """
+(n) => window.cameraStreams.length > n
+  && window.cameraStreams[n].getTracks().every(
+    (track) => track.readyState === "ended"
+  )
+"""
+
+
+def test_stopping_while_the_browser_asks_for_the_camera_turns_it_off(
+    camera_page, live_server, staff_user
+):
+    """Pressed before the camera is allowed, "Stop scanning" still
+    turns off the camera the browser hands over once it is allowed."""
+    page = camera_page
+    page.add_init_script(script=ASK_BEFORE_THE_CAMERA)
+    login(page, live_server)
+    page.goto(f"{live_server.url}/ingest/scan/")
+
+    page.get_by_role("button", name="Scan with the camera").click()
+    page.wait_for_function("window.cameraAsked === 1")
+    page.get_by_role("button", name="Stop scanning").click()
+    page.evaluate("window.answerTheCamera()")
+
+    page.wait_for_function(STREAM_STOPPED, arg=0)
+    expect(
+        page.get_by_role("button", name="Scan with the camera")
+    ).to_be_visible()
+    expect(page.get_by_role("button", name="Stop scanning")).to_be_hidden()
+
+
+@patch("ingest.views.isbn_lookup")
+def test_starting_again_while_the_browser_asks_uses_one_camera(
+    mock_lookup, camera_page, live_server, staff_user
+):
+    """Stopped and started again before the first start is allowed: the
+    barcode is read, and neither camera the browser hands over is left
+    on."""
+    mock_lookup.return_value = answers(MOCK_ISBN_RESULT)
+    ensure_fts_table()
+    page = camera_page
+    page.add_init_script(script=ASK_BEFORE_THE_CAMERA)
+    login(page, live_server)
+    page.goto(f"{live_server.url}/ingest/scan/")
+
+    page.get_by_role("button", name="Scan with the camera").click()
+    page.wait_for_function("window.cameraAsked === 1")
+    page.get_by_role("button", name="Stop scanning").click()
+    page.get_by_role("button", name="Scan with the camera").click()
+    page.wait_for_function("window.cameraAsked === 2")
+    page.evaluate("window.answerTheCamera()")
+    page.evaluate("window.answerTheCamera()")
+
+    expect(page.get_by_label("ISBN")).to_have_value(ISBN, timeout=15000)
+    page.wait_for_function(STREAM_STOPPED, arg=0)
+    page.wait_for_function(STREAM_STOPPED, arg=1)
+    assert mock_lookup.call_args.args == (ISBN,)
