@@ -261,8 +261,8 @@ def _searching_again(request):
     """Whether *request* is a search again, from a scan's row. The row's
     Search again button sends the list the row is in, as ``from``.
 
-    A search again asks every catalog, even one that did not answer a
-    moment before, and what it finds is shown in the row.
+    A search again asks every catalog, even one that did not answer in
+    the last five minutes, and what it finds is shown in the row.
     """
     return "from" in request.POST
 

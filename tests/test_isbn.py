@@ -211,7 +211,7 @@ class TestIsbnLookup:
         assert (
             "Could not search the National Library of Israel or the "
             "Deutsche Nationalbibliothek (not asked, because it did not "
-            "answer a moment ago)."
+            "answer in the last five minutes)."
         ) in " ".join(response.content.decode().split())
         scan = ScanResult.objects.get()
         assert scan.unanswered == ["NLI", "DNB"]

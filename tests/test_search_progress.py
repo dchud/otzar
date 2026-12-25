@@ -211,7 +211,7 @@ class TestThePagesQuestion:
         text = " ".join(strip_tags(self._ask(client).content.decode()).split())
         assert (
             "Deutsche Nationalbibliothek: not asked, because it did not "
-            "answer a moment ago"
+            "answer in the last five minutes"
         ) in text
         assert "National Library of Israel: found 1 record" in text
         assert clients["DNB"].search.call_count == 1

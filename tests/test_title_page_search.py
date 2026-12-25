@@ -338,14 +338,15 @@ class TestWhenTheCatalogDidNotAnswer:
         assert library.queries == []
         assert (
             "Could not search the National Library of Israel (not asked, "
-            "because it did not answer a moment ago)."
+            "because it did not answer in the last five minutes)."
         ) in page
-        assert "NLI: not asked, because it did not answer a moment ago" in (
-            page
+        assert (
+            "NLI: not asked, because it did not answer in the last five minutes"
+            in (page)
         )
         assert (
             "National Library of Israel: not asked, because it did not "
-            "answer a moment ago"
+            "answer in the last five minutes"
         ) in progress
         assert (scan.unanswered, scan.not_asked) == (["NLI"], ["NLI"])
 

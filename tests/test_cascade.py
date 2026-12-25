@@ -535,6 +535,24 @@ class TestACatalogThatCouldNotBeReached:
         assert found["K10PLUS"].records
         assert clients["K10PLUS"].search.call_count == 2
 
+    def test_one_that_found_the_book_was_reached(self, clients):
+        """The catalog found the volume of the Talmud and gave no answer
+        when asked for its set: it was reached, and is asked next time."""
+        found_it = SRUResult(success=True, data=_SRU_XML_ONE_RECORD)
+        clients["NLI"].search.side_effect = lambda query, **_: (
+            TIMED_OUT if 'alma.title="תלמוד בבלי"' in query else found_it
+        )
+        volume = {
+            "title": "מסכת בבא מציעא מן תלמוד בבלי",
+            "publisher": "ח. וגשל",
+        }
+        first = title_search(volume)["NLI"]
+        assert first.records and first.unreachable
+        asked = clients["NLI"].search.call_count
+
+        assert not title_search(volume)["NLI"].not_asked
+        assert clients["NLI"].search.call_count > asked
+
     def test_a_title_search_and_an_isbn_lookup_go_by_the_same(self, clients):
         clients["LC"].search.return_value = TIMED_OUT
         title_search({"title": "Talmud"})

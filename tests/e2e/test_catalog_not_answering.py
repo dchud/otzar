@@ -37,7 +37,7 @@ FOUND = SRUResult(
     ).read_text(),
 )
 TIMED_OUT = SRUResult(success=False, error="Request timed out after 30s")
-NOT_ASKED = "not asked, because it did not answer a moment ago"
+NOT_ASKED = "not asked, because it did not answer in the last five minutes"
 # Longer than the test can need; a catalog still held after it fails
 # the search instead of hanging the run.
 RELEASE_TIMEOUT = 30

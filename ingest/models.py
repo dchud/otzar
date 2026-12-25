@@ -32,7 +32,7 @@ DEFAULT_DAILY_OCR_CALL_CAP = 500
 
 # What follows the name of a catalog that a search could not reach and
 # did not ask, as the search's progress words it too.
-NOT_ASKED = " (not asked, because it did not answer a moment ago)"
+NOT_ASKED = " (not asked, because it did not answer in the last five minutes)"
 
 
 def staging_image_path(instance, filename):
@@ -117,7 +117,7 @@ class ScanResult(models.Model):
         blank=True,
         help_text=(
             "Those of the unanswered catalogs that the last search did not "
-            "ask, because they did not answer a moment before, by code."
+            "ask, because they did not answer in the last five minutes, by code."
         ),
     )
     selected_candidate_index = models.IntegerField(null=True, blank=True)
@@ -166,7 +166,7 @@ class ScanResult(models.Model):
         """The catalogs the last search could not reach, for a sentence:
         "the National Library of Israel or the Library of Congress". One
         it did not ask says why: "the Library of Congress (not asked,
-        because it did not answer a moment ago)"."""
+        because it did not answer in the last five minutes)"."""
         names = dict(Record._meta.get_field("source_catalog").choices)
         return get_text_list(
             [

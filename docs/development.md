@@ -454,9 +454,9 @@ failed connection, an HTTP error, a response that is not SRU, or an exception
 while asking; a query the catalog refused does not count. While the code is
 kept, a search does not ask that catalog: its result is given at once, with
 `not_asked` and `unreachable` set and an `error`. The progress line says "not
-asked, because it did not answer a moment ago", the scan lists the code in
-`not_asked` as well as `unanswered`, and the results and the queue put the same
-words in parentheses after the catalog's name.
+asked, because it did not answer in the last five minutes", the scan lists the
+code in `not_asked` as well as `unanswered`, and the results and the queue put
+the same words in parentheses after the catalog's name.
 
 A row's **Search again** sends `from`, the list the row is in, and the view
 passes `again=True` to `isbn_lookup()` or `title_search()`. Every catalog is

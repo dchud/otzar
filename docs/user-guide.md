@@ -232,7 +232,7 @@ A catalog that did not answer is not asked again for five minutes, except by
 **Search again**. This holds for every search, by ISBN or by title page, from
 anyone. Until then a search does not wait for that catalog: the page lists it
 among those that could not be searched, with "not asked, because it did not
-answer a moment ago".
+answer in the last five minutes".
 
 #### Title page photograph
 
@@ -368,9 +368,9 @@ From the queue, you can:
 - **Use this record**: look over a match and add it to the catalog.
 - **Search again**: repeat the search with the same details. This is offered
   when nothing was found, and when a catalog could not be searched. It asks
-  every catalog, including one that did not answer a moment ago. While it
-  runs, the row lists each catalog it is asking and what that catalog has said
-  so far. If a catalog fails again, the records it gave before are kept.
+  every catalog, including one that did not answer in the last five minutes.
+  While it runs, the row lists each catalog it is asking and what that catalog
+  has said so far. If a catalog fails again, the records it gave before are kept.
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
   found.
 

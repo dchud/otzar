@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
             field=models.JSONField(
                 blank=True,
                 default=list,
-                help_text="Those of the unanswered catalogs that the last search did not ask, because they did not answer a moment before, by code.",
+                help_text="Those of the unanswered catalogs that the last search did not ask, because they did not answer in the last five minutes, by code.",
             ),
         ),
     ]

@@ -52,7 +52,7 @@ class CascadeResult:
     unreachable: True when a query found that the catalog could not be
         reached, which ended the search there.
     not_asked: True when the catalog was not asked, because it could not
-        be reached a moment before. It is then unreachable, and its error
+        be reached in the last five minutes. It is then unreachable, and its error
         says so.
     also: Further searches whose records are among these, in the order they
         were made.
@@ -233,13 +233,16 @@ def _lately_unreachable(catalog: Catalog) -> bool:
 def _remember(catalog: Catalog, answer: CascadeResult) -> None:
     """Remember whether *catalog* could be reached, as *answer* found.
 
-    An answer that is not unreachable forgets it: the catalog answered,
-    or no query was put to it. Forgetting it then costs at most one more
-    try.
+    It is remembered as unreachable only when it gave no records. One
+    that found the book and then gave no answer to a later query of the
+    same search, such as the one for the set a volume of the Talmud is
+    part of, was reached. Any other answer forgets it: the catalog
+    answered, or no query was put to it. Forgetting it then costs at
+    most one more try.
     """
     key = _unreachable_key(catalog)
     try:
-        if answer.unreachable:
+        if answer.unreachable and not answer.records:
             cache.set(key, True, NOT_ASKED_FOR)
             logger.warning(
                 "Not asking %s for %d seconds, except to search again",
@@ -254,9 +257,9 @@ def _remember(catalog: Catalog, answer: CascadeResult) -> None:
 
 def _not_asked() -> CascadeResult:
     """The answer for a catalog that is not asked, because it could not
-    be reached a moment before."""
+    be reached in the last five minutes."""
     return CascadeResult(
-        error="Not asked: it could not be reached a moment before",
+        error="Not asked: it could not be reached in the last five minutes",
         unreachable=True,
         not_asked=True,
     )
@@ -292,7 +295,7 @@ def _at_once(
     code, in the order given. *progress* hears of each as it is asked
     and as it answers.
 
-    A catalog that could not be reached a moment before is answered for
+    A catalog that could not be reached in the last five minutes is answered for
     at once, as not asked, unless this is a search *again*, which asks
     every catalog. Whether each one asked could be reached is remembered
     for the searches after it.
@@ -329,7 +332,7 @@ def title_search(
 ) -> dict[str, CascadeResult]:
     """Look for the book a title page names: what each catalog found, by
     its code. A search *again* asks even a catalog that could not be
-    reached a moment before."""
+    reached in the last five minutes."""
     return _at_once(
         searched_by_title(),
         lambda catalog: search_catalog(catalog, metadata),
@@ -387,7 +390,7 @@ def isbn_lookup(
     and only then does *progress* hear of them.
     One catalog failing does not lose what the others found; its result
     says what went wrong. A search *again* asks even a catalog that could
-    not be reached a moment before.
+    not be reached in the last five minutes.
     """
 
     def ask(catalog: Catalog) -> CascadeResult:

@@ -25,7 +25,7 @@ TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 KEPT = 10 * 60
 
 # What a catalog has said, in the order a person reads it. One that could
-# not be reached a moment before is not asked at all.
+# not be reached in the last five minutes is not asked at all.
 ASKING, FOUND, NOTHING, UNANSWERED = "asking", "found", "nothing", "unanswered"
 NOT_ASKED = "not asked"
 

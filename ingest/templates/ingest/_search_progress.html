@@ -9,6 +9,6 @@ Context:
 {% endcomment %}
 <ul class="space-y-0.5 text-sm">
   {% for line in lines %}
-  <li><span class="font-medium">{{ line.name }}</span>: <span class="text-muted">{% if line.state == "asking" %}asking…{% elif line.state == "found" %}found {{ line.found }} record{{ line.found|pluralize }}{% elif line.state == "nothing" %}nothing found{% elif line.state == "not asked" %}not asked, because it did not answer a moment ago{% else %}no answer{% endif %}</span></li>
+  <li><span class="font-medium">{{ line.name }}</span>: <span class="text-muted">{% if line.state == "asking" %}asking…{% elif line.state == "found" %}found {{ line.found }} record{{ line.found|pluralize }}{% elif line.state == "nothing" %}nothing found{% elif line.state == "not asked" %}not asked, because it did not answer in the last five minutes{% else %}no answer{% endif %}</span></li>
   {% endfor %}
 </ul>
