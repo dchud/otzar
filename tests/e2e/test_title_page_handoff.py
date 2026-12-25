@@ -2,7 +2,6 @@
 
 import os
 import threading
-import time
 from contextlib import contextmanager
 from typing import ClassVar
 from unittest.mock import patch
@@ -17,7 +16,16 @@ from ingest.models import APIUsageLog, ScanResult
 from ingest.ocr import OCR_FIELDS
 from sources import catalogs
 from sources.cascade import CascadeResult
-from tests.e2e.conftest import add_from_queue, login
+from tests.e2e.conftest import (
+    TITLE_PAGE_POLL,
+    Steps,
+    add_from_queue,
+    htmx_idle,
+    login,
+    pin_poll,
+    poll_answered,
+    unpin_poll,
+)
 from tests.phones import phone_path
 
 FIXTURE_IMAGE = os.path.join(
@@ -79,44 +87,33 @@ WIDE_CANDIDATES = [
 WIDE_CANDIDATES = WIDE_CANDIDATES * 4
 
 
-# Upper bound on how long a held-open vision call waits to be released.
-# Only a test that never gets to its release reaches it; it exists so
-# such a test fails instead of hanging the server thread forever.
-OCR_RELEASE_TIMEOUT = 30
+UPLOAD = "**/ingest/upload-title/"
+
+# Turns away the requests the list of photos makes on its timer, and
+# lets through the ones the page makes for a reason of its own: htmx
+# hands a request the event that set it off, and a timer's has none.
+TURN_AWAY_THE_LIST_TIMER = """() => {
+  document.body.addEventListener("htmx:beforeRequest", (event) => {
+    if (
+      event.detail.target.id === "title-page-results" &&
+      !event.detail.requestConfig.triggeringEvent
+    ) {
+      event.preventDefault();
+    }
+  });
+}"""
 
 
-def pin_poll(page):
-    """Stop the poll on this page from swapping the cards out.
+def send_photo(page, files=FIXTURE_IMAGE, label="Take or choose a photo"):
+    """Choose *files* as the photo, and wait until the server has
+    answered the upload.
 
-    The poll replaces the whole card list every few seconds, button and
-    all, and htmx drops a request whose element is no longer in the
-    document. A click that lands in the middle of a tick therefore does
-    nothing at all, silently -- which on a loaded runner is often
-    enough. Serving the poll a 204 leaves the DOM alone, so a button
-    the test needs to press stays the element it resolved.
-
-    Only pin the poll on a device whose view is not what the test is
-    checking. Call it once the cards the test needs are on screen; it
-    waits out a tick already in flight before it takes hold.
-
-    Waiting out the tick means waiting out its settle as well as its
-    request. htmx drops ``htmx-request`` as soon as the swap is in, but
-    attaches its handlers to the swapped-in buttons only when the
-    settle delay (20 ms) has passed. A click inside that window lands
-    on a button with no ``hx-post`` wired to it and sends nothing.
+    The photo is made smaller in the browser before it is sent, which
+    is slow on a busy machine, so the wait is for the answer rather
+    than for a time.
     """
-    page.route(
-        "**/scan-title/poll/",
-        lambda route: route.fulfill(status=204, body=""),
-    )
-    page.wait_for_function(
-        "() => {"
-        " const classes = document.getElementById('title-page-results')"
-        ".classList;"
-        " return !['htmx-request', 'htmx-swapping', 'htmx-settling']"
-        ".some(c => classes.contains(c));"
-        " }"
-    )
+    with page.expect_response(UPLOAD):
+        page.get_by_label(label).set_input_files(files)
 
 
 class OCRPosts:
@@ -174,19 +171,18 @@ def ocr_held_open(mock_ocr):
     action after the lease rather than hoping for it.
     """
     reached = threading.Event()
-    release = threading.Event()
+    held = Steps()
 
     def blocking_ocr(_image_bytes):
         reached.set()
-        if not release.wait(timeout=OCR_RELEASE_TIMEOUT):
-            raise AssertionError("the OCR mock was never released")
+        held.hold()
         return SAMPLE_OCR_RESPONSE, SAMPLE_USAGE
 
     mock_ocr.side_effect = blocking_ocr
     try:
         yield reached
     finally:
-        release.set()
+        held.release_all()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -196,7 +192,7 @@ class TestTitlePageHandoff:
     ):
         """Scanning a title-target QR drops the phone on the capture page."""
         page.goto(live_server.url + phone_path(staff_user, "title"))
-        page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        page.wait_for_url("**/ingest/scan-title/")
 
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "Photograph a title page"
@@ -253,16 +249,13 @@ class TestTitlePageHandoff:
         phone = browser.new_context()
         phone_page = phone.new_page()
         phone_page.goto(live_server.url + phone_path(staff_user, "title"))
-        phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        phone_page.wait_for_url("**/ingest/scan-title/")
 
         # Phone takes the photo, which is sent as soon as it is chosen.
-        phone_page.get_by_label("Take a photo").set_input_files(FIXTURE_IMAGE)
+        send_photo(phone_page, label="Take a photo")
 
-        # Phone view shows the card. The photo is made smaller in the
-        # browser before it is sent, which is slow on a busy machine.
-        expect(phone_page.locator("[id^='title-page-card-']")).to_be_visible(
-            timeout=10000
-        )
+        # Phone view shows the card.
+        expect(phone_page.locator("[id^='title-page-card-']")).to_be_visible()
 
         # Desktop poll picks it up within the next cycle.
         expect(desktop_page.locator("[id^='title-page-card-']")).to_be_visible(
@@ -271,7 +264,9 @@ class TestTitlePageHandoff:
         expect(
             desktop_page.get_by_role("button", name="Read this photograph")
         ).to_be_visible()
-        expect(desktop_page.locator('button:text("Discard")')).to_be_visible()
+        expect(
+            desktop_page.get_by_role("button", name="Discard this photograph")
+        ).to_be_visible()
 
         # The card must actually display the uploaded image, not a broken
         # img tag. Fetch the src and verify it 200s.
@@ -323,20 +318,25 @@ class TestTitlePageHandoff:
             timeout=10000
         )
 
-        # Read the photo; what was read appears above the list.
-        page.get_by_role("button", name="Read this photograph").click()
+        # Read the photo; what was read appears above the list. The poll
+        # is held off only until the click is sent, since what follows
+        # is about the poll.
+        pin_poll(page)
+        with page.expect_request("**/ocr/"):
+            page.get_by_role("button", name="Read this photograph").click()
+        unpin_poll(page)
         expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=10000
         )
-        expect(page.locator('input[name="title_romanized"]')).to_have_value(
+        expect(page.get_by_label("Title (romanized)")).to_have_value(
             "Mishneh Torah"
         )
 
-        # The metadata form must survive a poll cycle (>3s) without being
-        # wiped by the polling div.
-        page.wait_for_timeout(4000)
+        # The metadata form must survive the list being polled again
+        # without being wiped by the polling div.
+        poll_answered(page, TITLE_PAGE_POLL, "title-page-results")
         expect(page.get_by_text("Read from the photo")).to_be_visible()
-        expect(page.locator('input[name="title_romanized"]')).to_have_value(
+        expect(page.get_by_label("Title (romanized)")).to_have_value(
             "Mishneh Torah"
         )
 
@@ -376,14 +376,15 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
-        expect(page.locator('input[name="title_romanized"]')).to_have_value(
+        expect(page.get_by_label("Title (romanized)")).to_have_value(
             "First Title", timeout=10000
         )
 
         page.get_by_role("button", name="Read it again").click()
-        expect(page.locator('input[name="title_romanized"]')).to_have_value(
+        expect(page.get_by_label("Title (romanized)")).to_have_value(
             "Second Title", timeout=10000
         )
         assert mock_ocr.call_count == 2
@@ -418,6 +419,7 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
         expect(page.get_by_label("Title (romanized)")).to_have_value(
@@ -462,6 +464,7 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
         expect(page.get_by_text("Read from the photo")).to_be_visible(
@@ -469,16 +472,14 @@ class TestTitlePageHandoff:
         )
 
         page.on("dialog", lambda dialog: dialog.accept())
-        # Use the Discard button inside the metadata form (avoid card-level Discard).
-        page.locator('#title-page-metadata button:text("Discard")').click()
+        # The metadata form's Discard, not the one on the photo's row.
+        page.get_by_role("button", name="Discard", exact=True).click()
 
         expect(page.get_by_text("Read from the photo")).to_have_count(0)
         scan.refresh_from_db()
         assert scan.status == "discarded"
         assert not scan.image
-        import os as _os
-
-        assert not _os.path.exists(image_path)
+        assert not os.path.exists(image_path)
 
     def test_discard_removes_card_and_image(
         self, page, live_server, staff_user
@@ -502,10 +503,11 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         # hx-confirm pops a JS confirm; auto-accept it.
         page.on("dialog", lambda dialog: dialog.accept())
-        page.click('button:text("Discard")')
+        page.get_by_role("button", name="Discard this photograph").click()
 
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_have_count(0)
         scan.refresh_from_db()
@@ -518,13 +520,6 @@ class TestTitlePageHandoff:
         self, mock_ocr, page, live_server, staff_user
     ):
         """The button that starts OCR reports its own progress."""
-
-        def slow_ocr(_image_bytes):
-            time.sleep(1.5)
-            return SAMPLE_OCR_RESPONSE, SAMPLE_USAGE
-
-        mock_ocr.side_effect = slow_ocr
-
         with open(FIXTURE_IMAGE, "rb") as fh:
             from django.core.files.base import ContentFile
 
@@ -537,18 +532,23 @@ class TestTitlePageHandoff:
 
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
-            timeout=10000
-        )
-
         card = page.locator(f"#title-page-card-{scan.pk}")
-        card.get_by_role("button", name="Read this photograph").click()
+        expect(card).to_be_visible(timeout=10000)
 
-        # The button that started the work reports it: its label becomes
-        # "Reading…" and it stops taking clicks.
-        busy = card.get_by_role("button", name="Reading…")
-        expect(busy).to_be_visible(timeout=2000)
-        expect(busy).to_be_disabled()
+        # From here the list's timer asks for nothing, so the click
+        # cannot land on a list being swapped, and the row can change
+        # only when the page asks for the list again itself.
+        page.evaluate(TURN_AWAY_THE_LIST_TIMER)
+        htmx_idle(page, "title-page-results")
+
+        with ocr_held_open(mock_ocr):
+            card.get_by_role("button", name="Read this photograph").click()
+
+            # The button that started the work reports it: its label
+            # becomes "Reading…" and it stops taking clicks.
+            busy = card.get_by_role("button", name="Reading…")
+            expect(busy).to_be_visible()
+            expect(busy).to_be_disabled()
 
         expect(page.get_by_text("Read from the photo")).to_be_visible(
             timeout=15000
@@ -556,8 +556,9 @@ class TestTitlePageHandoff:
         expect(page.get_by_role("button", name="Reading…")).to_have_count(0)
 
         # The row says its reading is open above at once, rather than
-        # offer to read the photo again until the next poll.
-        expect(card.get_by_text("Open above")).to_be_visible(timeout=1000)
+        # offer to read the photo again until the next poll. The timer
+        # is turned away, so no poll of its own can have said so.
+        expect(card.get_by_text("Open above")).to_be_visible()
         expect(
             card.get_by_role("button", name="Read this photograph")
         ).to_have_count(0)
@@ -584,6 +585,7 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
         expect(
@@ -609,7 +611,10 @@ class TestTitlePageHandoff:
 
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role("button", name="Read this photograph").click()
+        read = page.get_by_role("button", name="Read this photograph")
+        expect(read).to_be_visible(timeout=10000)
+        pin_poll(page)
+        read.click()
 
         expect(page.get_by_text("Title pages cannot be read")).to_be_visible(
             timeout=10000
@@ -644,6 +649,7 @@ class TestTitlePageHandoff:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
         expect(
@@ -668,13 +674,14 @@ class TestTitlePageHandoff:
         """
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
+        expect(page.get_by_text("No photos to review")).to_be_visible()
+        # The uploads put the list in place themselves.
+        pin_poll(page)
 
         def upload():
-            page.get_by_label("Take or choose a photo").set_input_files(
-                FIXTURE_IMAGE
-            )
+            send_photo(page)
             card = page.locator("[id^='title-page-card-']").first
-            expect(card).to_be_visible(timeout=5000)
+            expect(card).to_be_visible()
             return card.get_by_role(
                 "img", name="The photograph, full size (opens in a new tab)"
             ).get_attribute("src")
@@ -682,7 +689,7 @@ class TestTitlePageHandoff:
         first_src = upload()
 
         page.on("dialog", lambda dialog: dialog.accept())
-        page.locator("[id^='title-page-card-'] button:text('Discard')").click()
+        page.get_by_role("button", name="Discard this photograph").click()
         expect(page.locator("[id^='title-page-card-']")).to_have_count(0)
 
         second_src = upload()
@@ -704,15 +711,21 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        page.get_by_label("Take or choose a photo").set_input_files(
-            FIXTURE_IMAGE
-        )
+        # The notice is cleared once the photo is in, so the upload is
+        # held at the network until the notice has been seen.
+        held = []
+        page.route(UPLOAD, lambda route: held.append(route))
+        with page.expect_request(UPLOAD):
+            page.get_by_label("Take or choose a photo").set_input_files(
+                FIXTURE_IMAGE
+            )
         expect(page.get_by_role("alert")).to_contain_text(
             "could not read the image"
         )
-        expect(page.locator("[id^='title-page-card-']")).to_be_visible(
-            timeout=5000
-        )
+        (upload,) = held
+        with page.expect_response(UPLOAD):
+            upload.continue_()
+        expect(page.locator("[id^='title-page-card-']")).to_be_visible()
 
         scan = ScanResult.objects.get(scan_type="ocr")
         assert scan.image.name.endswith(".jpg"), scan.image.name
@@ -725,7 +738,8 @@ class TestTitlePageHandoff:
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
 
-        page.get_by_label("Take or choose a photo").set_input_files(
+        send_photo(
+            page,
             files=[
                 {
                     "name": "title-page.jpg",
@@ -763,7 +777,6 @@ class TestTitlePageHandoff:
         )
 
         error = page.get_by_role("alert")
-        expect(error).to_be_visible(timeout=5000)
         expect(error).to_contain_text("choose a JPEG")
         assert ScanResult.objects.count() == 0
 
@@ -797,6 +810,7 @@ class TestTitlePageHandoff:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
+            pin_poll(page)
             page.get_by_role(
                 "button", name="Open what was read from this photograph"
             ).click()
@@ -847,6 +861,7 @@ class TestTitlePageHandoff:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
+            pin_poll(page)
             page.get_by_role(
                 "button", name="Open what was read from this photograph"
             ).click()
@@ -883,9 +898,12 @@ class TestTheDetailsRead:
         )
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role(
+        open_it = page.get_by_role(
             "button", name="Open what was read from this photograph"
-        ).click()
+        )
+        expect(open_it).to_be_visible(timeout=10000)
+        pin_poll(page)
+        open_it.click()
         return page
 
     def test_a_hebrew_year_is_shown_in_gregorian_years(self, form):
@@ -954,7 +972,7 @@ class TestSharedOCRProgress:
         phone = browser.new_context()
         phone_page = phone.new_page()
         phone_page.goto(live_server.url + phone_path(staff_user, "title"))
-        phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        phone_page.wait_for_url("**/ingest/scan-title/")
         expect(
             phone_page.locator(f"#title-page-card-{scan.pk}")
         ).to_be_visible(timeout=10000)
@@ -979,8 +997,8 @@ class TestSharedOCRProgress:
             # open until this passes, so the wait is bounded by the poll
             # alone and cannot lose a race against the run finishing.
             reading = desktop_page.locator(
-                f"#title-page-card-{scan.pk} button:text('Reading…')"
-            )
+                f"#title-page-card-{scan.pk}"
+            ).get_by_role("button", name="Reading…")
             expect(reading).to_be_visible(timeout=15000)
             expect(reading).to_be_disabled()
 
@@ -998,7 +1016,7 @@ class TestSharedOCRProgress:
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_search_button_shows_its_own_progress(
-        self, mock_ocr, page, live_server, staff_user
+        self, mock_ocr, page, live_server, staff_user, steps
     ):
         """The catalog search runs 7-12s; the button says so itself."""
         mock_ocr.return_value = (SAMPLE_OCR_RESPONSE, SAMPLE_USAGE)
@@ -1014,9 +1032,9 @@ class TestSharedOCRProgress:
         def slow_search(_metadata, progress=None, again=False):
             progress(nli, None)
             progress(lc, None)
-            time.sleep(2)
+            steps.hold()
             progress(nli, CascadeResult(records=WIDE_CANDIDATES[:2]))
-            time.sleep(2)
+            steps.hold()
             return {"NLI": CascadeResult(records=WIDE_CANDIDATES[:2])}
 
         with patch("ingest.views.title_search", side_effect=slow_search):
@@ -1024,6 +1042,7 @@ class TestSharedOCRProgress:
             expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
                 timeout=10000
             )
+            pin_poll(page)
             page.get_by_role(
                 "button", name="Open what was read from this photograph"
             ).click()
@@ -1037,7 +1056,7 @@ class TestSharedOCRProgress:
 
             # The button itself carries the state and stops taking clicks.
             busy = page.get_by_role("button", name="Searching…")
-            expect(busy).to_be_visible(timeout=3000)
+            expect(busy).to_be_visible()
             expect(busy).to_be_disabled()
             # Beside it, each catalog being asked, and then what it said.
             expect(
@@ -1046,9 +1065,11 @@ class TestSharedOCRProgress:
             expect(
                 page.get_by_text("Library of Congress: asking…")
             ).to_be_visible()
+            steps.release()
             expect(
                 page.get_by_text("National Library of Israel: found 2 records")
-            ).to_be_visible(timeout=4000)
+            ).to_be_visible()
+            steps.release()
 
             expect(
                 page.get_by_role("link", name="Use this record").first
@@ -1080,7 +1101,7 @@ class TestConcurrentDeviceFeedback:
         phone = browser.new_context()
         phone_page = phone.new_page()
         phone_page.goto(live_server.url + phone_path(staff_user, "title"))
-        phone_page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        phone_page.wait_for_url("**/ingest/scan-title/")
         expect(
             phone_page.locator(f"#title-page-card-{scan.pk}")
         ).to_be_visible(timeout=10000)
@@ -1148,6 +1169,7 @@ class TestConcurrentDeviceFeedback:
         expect(page.locator(f"#title-page-card-{scan.pk}")).to_be_visible(
             timeout=10000
         )
+        pin_poll(page)
 
         page.get_by_role("button", name="Read this photograph").click()
         expect(page.get_by_text("Today's limit")).to_be_visible(timeout=10000)

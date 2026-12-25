@@ -156,7 +156,7 @@ class TestSecondVolumeJoinsTheSet:
         )
 
         sibling.click()
-        page.wait_for_url(f"**/{first.record_id}/**", timeout=10000)
+        page.wait_for_url(f"**/{first.record_id}/**")
         expect(page.locator("article header")).to_contain_text(
             "Volume 2 : Sefer Mishpatim"
         )

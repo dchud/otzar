@@ -16,6 +16,23 @@ from tests.phones import phone_path
 
 ISBN = "9780140449136"
 
+# How long the barcode sent last has to be out of sight before it can be
+# taken again, in static/js/barcode-scan.js.
+GONE_AFTER_MS = 1000
+
+# Keeps the page's time of each frame the barcode reader reads, so that
+# a test can wait for the camera to have looked for a while rather than
+# for a time that a loaded machine fills with fewer frames.
+COUNT_FRAMES_READ = """() => {
+  window.framesRead = [];
+  const read = ZXingWASM.readBarcodes;
+  ZXingWASM.readBarcodes = async (...args) => {
+    const results = await read(...args);
+    window.framesRead.push(performance.now());
+    return results;
+  };
+}"""
+
 
 @pytest.fixture
 def camera(playwright, tmp_path):
@@ -107,6 +124,7 @@ def test_a_barcode_held_in_front_of_the_phone_is_sent_once(
     page = camera_page
     sent = lookups_sent(page)
     page.goto(live_server.url + phone_path(staff_user))
+    page.evaluate(COUNT_FRAMES_READ)
 
     page.get_by_role("button", name="Scan with the camera").click()
 
@@ -118,7 +136,13 @@ def test_a_barcode_held_in_front_of_the_phone_is_sent_once(
             f"ISBN {ISBN} has been sent. Hold up the next barcode."
         )
     ).to_be_visible(timeout=10000)
-    page.wait_for_timeout(3000)
+    # The camera goes on reading the barcode for longer than one out of
+    # sight takes to be forgotten. The frame before the last one counted
+    # has been dealt with, sending and all, by the time the last is read.
+    page.wait_for_function(
+        "(after) => window.framesRead.filter((at) => at > after).length > 1",
+        arg=page.evaluate("performance.now()") + GONE_AFTER_MS,
+    )
     assert sent == [ISBN]
     assert ScanResult.objects.count() == 1
 
@@ -148,3 +172,62 @@ def test_a_barcode_taken_away_and_shown_again_is_read_again(
     assert sent[:2] == [ISBN, ISBN]
     assert ScanResult.objects.count() == 1
     mock_lookup.assert_called_once()
+
+
+# Chromium's fake camera has no light: its track lists no torch among
+# its capabilities and refuses a constraint that asks for one. This
+# makes every track say it has one and take the setting, as a phone's
+# back camera does, so what can be checked is what the page does with
+# a camera that has a light, not that the light comes on.
+A_CAMERA_WITH_A_LIGHT = """
+const capabilities = MediaStreamTrack.prototype.getCapabilities;
+MediaStreamTrack.prototype.getCapabilities = function () {
+  return { ...capabilities.call(this), torch: true };
+};
+const apply = MediaStreamTrack.prototype.applyConstraints;
+MediaStreamTrack.prototype.applyConstraints = function (constraints) {
+  const sets = (constraints && constraints.advanced) || [];
+  if (sets.some((set) => "torch" in set)) return Promise.resolve();
+  return apply.call(this, constraints);
+};
+"""
+
+
+def test_a_camera_with_a_light_offers_to_turn_it_on_and_off(
+    camera, live_server, staff_user
+):
+    page = camera(frames=0, blank=2)
+    page.add_init_script(A_CAMERA_WITH_A_LIGHT)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    light = page.get_by_role("button", name="Light")
+    expect(light).to_be_visible(timeout=15000)
+    expect(
+        page.get_by_role("button", name="Light", pressed=False)
+    ).to_be_visible()
+    light.click()
+    expect(
+        page.get_by_role("button", name="Light", pressed=True)
+    ).to_be_visible()
+    light.click()
+    expect(
+        page.get_by_role("button", name="Light", pressed=False)
+    ).to_be_visible()
+
+    page.get_by_role("button", name="Stop scanning").click()
+    expect(light).to_be_hidden()
+
+
+def test_a_camera_without_a_light_offers_none(camera, live_server, staff_user):
+    page = camera(frames=0, blank=2)
+    page.goto(live_server.url + phone_path(staff_user))
+
+    page.get_by_role("button", name="Scan with the camera").click()
+
+    # Said once the camera is running and has been asked about a light.
+    expect(page.get_by_text("Hold the barcode inside the box")).to_be_visible(
+        timeout=15000
+    )
+    expect(page.get_by_role("button", name="Light")).to_be_hidden()

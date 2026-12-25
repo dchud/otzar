@@ -117,7 +117,7 @@ class TestCandidateRanking:
         first.get_by_role("link", name="Use this record").click()
         expect(page.get_by_role("article")).to_contain_text("Halakhic man")
         page.get_by_role("button", name="Add to catalog").click()
-        page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        page.wait_for_url("**/ingest/scan-title/")
         expect(page.get_by_role("status")).to_contain_text("Added ")
 
         record = Record.objects.get(title_romanized__contains="Halakhic man")

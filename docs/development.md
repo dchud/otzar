@@ -685,8 +685,11 @@ real pages.
 ### Fixtures and test data
 
 Tests use cached XML responses from external catalogs (stored in the experiment
-cache) to avoid hitting live APIs. The `conftest.py` at the project root is
-minimal; fixtures are defined closer to their tests.
+cache) to avoid hitting live APIs. `tests/conftest.py` holds what every test
+runs with: empty caches of its own, media on the filesystem in a temporary
+directory of its own, the site password off, no cover looked up when a book is
+added, and Open Library with no edition unless the test says otherwise. Other
+fixtures are defined closer to their tests.
 
 ### Mocking external APIs
 

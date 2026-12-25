@@ -22,7 +22,7 @@ class TestYearKnownToTheDecade:
         page.get_by_label("Known to the").select_option(label="Decade")
         page.get_by_label("Date as printed").fill("[195-?]")
         page.get_by_role("button", name="Save changes").click()
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        page.wait_for_url("**/catalog/**")
 
         expect(page.get_by_text("[195-?]")).to_be_visible()
 
