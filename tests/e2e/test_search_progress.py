@@ -21,7 +21,7 @@ def told_in_turn(found):
     first catalogs asked, one answering, the others with nothing, then
     the last resort asked, a second apart, and *found* in the end."""
 
-    def lookup(isbn, progress=None):
+    def lookup(isbn, progress=None, again=False):
         for code in ("NLI", "LC", "DNB"):
             progress(CATALOGS[code], None)
         time.sleep(1.5)

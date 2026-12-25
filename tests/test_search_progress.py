@@ -114,6 +114,10 @@ class TestLines:
         assert line(nli, CascadeResult(error="timed out"))["state"] == (
             "unanswered"
         )
+        not_asked = CascadeResult(
+            error="not asked", unreachable=True, not_asked=True
+        )
+        assert line(nli, not_asked)["state"] == "not asked"
 
     def test_a_catalog_that_found_records_and_failed_once_found_them(self):
         answer = CascadeResult(records=[{}], error="timed out")
@@ -195,6 +199,22 @@ class TestThePagesQuestion:
         assert "Deutsche Nationalbibliothek: no answer" in text
         assert "K10plus" not in text
         assert "no-cache" in response["Cache-Control"]
+
+    def test_a_catalog_not_asked_says_why(self, client, clients):
+        clients["DNB"].search.return_value = SRUResult(
+            success=False, error="timed out"
+        )
+        for isbn in ("9780123456786", "9780827609426"):
+            client.post(
+                reverse("isbn_lookup"), {"isbn": isbn, "progress": TOKEN}
+            )
+        text = " ".join(strip_tags(self._ask(client).content.decode()).split())
+        assert (
+            "Deutsche Nationalbibliothek: not asked, because it did not "
+            "answer a moment ago"
+        ) in text
+        assert "National Library of Israel: found 1 record" in text
+        assert clients["DNB"].search.call_count == 1
 
     def test_a_title_page_search_is_recorded_too(self, client, clients):
         from ingest.models import ScanResult

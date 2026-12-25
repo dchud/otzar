@@ -663,6 +663,11 @@ their URLs. The results and the review queue then say "Could not search", with
 the name of the catalog. A failed lookup is not cached, so "Search again" in
 the review queue asks the catalog again.
 
+A catalog that could not be reached is not asked again for five minutes, except
+by "Search again". The log says so, in a line that begins "Not asking" and
+gives the catalog's code. Meanwhile the results say "not asked" after the
+catalog's name, and the lookups do not wait for it.
+
 - Check the logs for lines that begin "No answer to". Each gives the query and
   the reason: a connection that failed or took more than 5 seconds, a timeout,
   an HTTP status, or the catalog's own error message.

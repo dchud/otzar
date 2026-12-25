@@ -288,3 +288,71 @@ def test_a_catalog_that_fails_is_said_to_have_failed(library):
     result = search_nli(BAVA_METSIA)
     assert result.error == "HTTP 503"
     assert result.records == []
+
+
+@pytest.mark.django_db
+class TestWhenTheCatalogDidNotAnswer:
+    """The title page was searched for a moment ago, and the National
+    Library of Israel did not answer. Searching from the form does not
+    ask it again; a row's Search again does."""
+
+    @pytest.fixture
+    def search(self, library, client, django_user_model):
+        """Search for the volume from its title page, with whatever more
+        is *sent*: the text of the results, the scan they are stored on,
+        and the text of the progress lines."""
+        client.force_login(django_user_model.objects.create_user("cataloger"))
+        scan = ScanResult.objects.create(
+            scan_type="ocr", status="pending", ocr_output=BAVA_METSIA
+        )
+        token = "0123456789abcdef0123456789abcdef"
+
+        def search(**sent):
+            page = client.post(
+                reverse("title_page_upload"),
+                {
+                    "action": "search",
+                    "scan_id": scan.pk,
+                    "progress": token,
+                    **BAVA_METSIA,
+                    **sent,
+                },
+            )
+            progress = client.get(
+                reverse("search_progress"), {"progress": token}
+            )
+            scan.refresh_from_db()
+            return _text(page), scan, _text(progress)
+
+        library.failures[TRACTATE] = TIMED_OUT
+        search()
+        library.failures.clear()
+        library.queries.clear()
+        library.answers = {
+            ("בבא מציעא", "ירושלים"): "bava_metsia_jerusalem_nli.xml"
+        }
+        return search
+
+    def test_searching_from_the_form_does_not_ask_it(self, library, search):
+        page, scan, progress = search()
+        assert library.queries == []
+        assert (
+            "Could not search the National Library of Israel (not asked, "
+            "because it did not answer a moment ago)."
+        ) in page
+        assert "NLI: not asked, because it did not answer a moment ago" in (
+            page
+        )
+        assert (
+            "National Library of Israel: not asked, because it did not "
+            "answer a moment ago"
+        ) in progress
+        assert (scan.unanswered, scan.not_asked) == (["NLI"], ["NLI"])
+
+    def test_search_again_from_its_row_asks_it(self, library, search):
+        page, scan, progress = search(**{"from": "queue"})
+        assert library.queries
+        assert "Could not search" not in page
+        assert "Search again" not in page
+        assert (scan.unanswered, scan.not_asked) == ([], [])
+        assert "National Library of Israel: found 2 records" in progress

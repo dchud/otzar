@@ -55,7 +55,8 @@ Context:
       {% for info in cascade_info %}
       <li>
         <b class="font-semibold">{{ info.source }}</b>:
-        {% if info.failed %}could not be searched
+        {% if info.not_asked %}not asked, because it did not answer a moment ago
+        {% elif info.failed %}could not be searched
         {% elif info.step %}matched on {{ info.step }}, with <code class="break-all">{{ info.query_used|bdi }}</code>{% if info.total > info.given %}. It has {{ info.total }}, and gave {{ info.given }} to compare{% endif %}
         {% else %}nothing matched{% endif %}
       </li>

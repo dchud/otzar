@@ -257,19 +257,32 @@ def _scan_for_repeat_search(scan_id):
     return ScanResult.objects.filter(pk=scan_id, status="pending").first()
 
 
+def _searching_again(request):
+    """Whether *request* is a search again, from a scan's row. The row's
+    Search again button sends the list the row is in, as ``from``.
+
+    A search again asks every catalog, even one that did not answer a
+    moment before, and what it finds is shown in the row.
+    """
+    return "from" in request.POST
+
+
 def _found(scan, answers):
     """What a search of the catalogs found for *scan*: the candidates,
-    each marked with the catalog it is from, and the codes of the
-    catalogs that could not be searched.
+    each marked with the catalog it is from, the codes of the catalogs
+    that could not be searched, and the codes of those among them that
+    were not asked.
 
     A catalog's records are kept whenever it gave any. One that gave
     none and could not be searched keeps what it gave this scan before.
     """
-    candidates, unanswered = [], []
+    candidates, unanswered, not_asked = [], [], []
     for code, answer in answers.items():
         records = answer.records
         if not records and answer.error:
             unanswered.append(code)
+            if answer.not_asked:
+                not_asked.append(code)
             records = [
                 candidate
                 for candidate in scan.candidate_records
@@ -278,7 +291,7 @@ def _found(scan, answers):
         candidates += [
             {**record, "source_catalog": code} for record in records
         ]
-    return candidates, unanswered
+    return candidates, unanswered, not_asked
 
 
 def _lay_out(scan):
@@ -674,7 +687,11 @@ def isbn_lookup_view(request):
     if repeat is None and (waiting := _waiting_scan(request.user, isbn)):
         return _isbn_sent(request, isbn, waiting, already_waiting=True)
 
-    answers = isbn_lookup(isbn, progress=SearchProgress.for_request(request))
+    answers = isbn_lookup(
+        isbn,
+        progress=SearchProgress.for_request(request),
+        again=_searching_again(request),
+    )
     with transaction.atomic():
         # The same ISBN, sent from another screen while the catalogs
         # were asked, can have made a scan meanwhile.
@@ -685,9 +702,18 @@ def isbn_lookup_view(request):
             or ScanResult(scan_type="isbn", isbn=isbn, scanned_by=request.user)
         )
         if not waiting:
-            scan.candidate_records, scan.unanswered = _found(scan, answers)
+            (
+                scan.candidate_records,
+                scan.unanswered,
+                scan.not_asked,
+            ) = _found(scan, answers)
             scan.save(
-                update_fields=["candidate_records", "unanswered", "updated_at"]
+                update_fields=[
+                    "candidate_records",
+                    "unanswered",
+                    "not_asked",
+                    "updated_at",
+                ]
                 if scan.pk
                 else None
             )
@@ -789,7 +815,7 @@ def title_page_scan(request):
 def _results(request, scan, came_from, **context):
     """What a search has just found for *scan*: under the search box, or
     in the scan's own row when it was searched again from there."""
-    if "from" in request.POST:
+    if _searching_again(request):
         (row,) = _for_queue([scan], opened=scan.pk)
         return render(
             request,
@@ -854,9 +880,11 @@ def title_page_upload(request):
             field: request.POST.get(field, "").strip() for field in OCR_FIELDS
         }
         answers = title_search(
-            metadata, progress=SearchProgress.for_request(request)
+            metadata,
+            progress=SearchProgress.for_request(request),
+            again=_searching_again(request),
         )
-        candidates, scan.unanswered = _found(scan, answers)
+        candidates, scan.unanswered, scan.not_asked = _found(scan, answers)
         # cascade_info carries which step matched (or didn't) for each
         # catalog, so the template can tell a precise match from a
         # broad title-only fallback -- the two look identical in the
@@ -867,6 +895,7 @@ def title_page_upload(request):
                 "step": search.step,
                 "query_used": search.query_used,
                 "failed": bool(search.error),
+                "not_asked": search.not_asked,
                 "given": len(search.records),
                 "total": search.total_hits,
             }
@@ -894,6 +923,7 @@ def title_page_upload(request):
         ).update(
             candidate_records=scan.candidate_records,
             unanswered=scan.unanswered,
+            not_asked=scan.not_asked,
             ocr_output=scan.ocr_output,
             updated_at=timezone.now(),
         )

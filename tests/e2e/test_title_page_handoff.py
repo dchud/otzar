@@ -1011,7 +1011,7 @@ class TestSharedOCRProgress:
 
         nli, lc = catalogs.CATALOGS[:2]
 
-        def slow_search(_metadata, progress=None):
+        def slow_search(_metadata, progress=None, again=False):
             progress(nli, None)
             progress(lc, None)
             time.sleep(2)

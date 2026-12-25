@@ -24,8 +24,10 @@ TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 # How long a record is kept: longer than any search runs.
 KEPT = 10 * 60
 
-# What a catalog has said, in the order a person reads it.
+# What a catalog has said, in the order a person reads it. One that could
+# not be reached a moment before is not asked at all.
 ASKING, FOUND, NOTHING, UNANSWERED = "asking", "found", "nothing", "unanswered"
+NOT_ASKED = "not asked"
 
 
 def _key(user, token):
@@ -39,6 +41,8 @@ def line(catalog, answer):
         state = ASKING
     elif answer.records:
         state = FOUND
+    elif answer.not_asked:
+        state = NOT_ASKED
     elif answer.error:
         state = UNANSWERED
     else:

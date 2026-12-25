@@ -199,10 +199,11 @@ with a wrong ISBN. Search for those by title page instead.
 A search usually takes a few seconds, and can take up to a minute when a
 catalog is slow to answer. While it runs, the page lists each catalog it is
 asking and what that catalog has said so far: asking, how many records it
-found, nothing found, or no answer. The three tried last are listed only when
-they are asked. When the search is done, what the catalogs have appears under
-the box; see [Choosing a record](#choosing-a-record). If no catalog has the
-book, you can photograph the title page or enter the record manually.
+found, nothing found, no answer, or not asked. The three tried last are listed
+only when they are asked. When the search is done, what the catalogs have
+appears under the box; see [Choosing a record](#choosing-a-record). If no
+catalog has the book, you can photograph the title page or enter the record
+manually.
 
 On a phone, the page says the ISBN was sent to the queue and how many records
 were found, and is ready for the next book. On the computer, books scanned
@@ -226,6 +227,12 @@ book away for a second and show it again.
 
 If a catalog did not answer, the page says which one could not be searched. The
 book may be there: use **Search again** in the review queue later.
+
+A catalog that did not answer is not asked again for five minutes, except by
+**Search again**. This holds for every search, by ISBN or by title page, from
+anyone. Until then a search does not wait for that catalog: the page lists it
+among those that could not be searched, with "not asked, because it did not
+answer a moment ago".
 
 #### Title page photograph
 
@@ -360,7 +367,8 @@ From the queue, you can:
 
 - **Use this record**: look over a match and add it to the catalog.
 - **Search again**: repeat the search with the same details. This is offered
-  when nothing was found, and when a catalog could not be searched. While it
+  when nothing was found, and when a catalog could not be searched. It asks
+  every catalog, including one that did not answer a moment ago. While it
   runs, the row lists each catalog it is asking and what that catalog has said
   so far. If a catalog fails again, the records it gave before are kept.
 - **Discard** a scan: reject it if it was a mistake or if no usable match was
