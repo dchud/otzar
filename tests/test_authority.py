@@ -10,6 +10,8 @@ from ingest.authority import (
     single_strong_match,
 )
 from ingest.series_workflow import (
+    MOST_VOLUMES_ADDED,
+    VolumeSpecRefused,
     create_series_volumes,
     detect_series_from_marc,
     find_matching_series,
@@ -204,6 +206,52 @@ class TestCreateSeriesVolumes:
         # Only 4 and 5 should be new
         assert len(created2) == 2
         assert SeriesVolume.objects.filter(series=series).count() == 5
+
+    def test_numbers_and_ranges_together(self):
+        series = self.work_set()
+        created = create_series_volumes(series, "1-3, 7, 9 - 10")
+        assert [sv.volume_number for sv in created] == [
+            "1",
+            "2",
+            "3",
+            "7",
+            "9",
+            "10",
+        ]
+
+    def test_a_number_is_kept_as_it_is_read(self):
+        series = self.work_set()
+        created = create_series_volumes(series, "007")
+        assert [sv.volume_number for sv in created] == ["7"]
+
+    @pytest.mark.parametrize(
+        "spec",
+        ["abc", 'ח"א', "-3", "0", "1, abc", "5-1", "0-3", "all 0", "1.5"],
+    )
+    def test_anything_but_a_positive_number_is_refused(self, spec):
+        series = self.work_set()
+        with pytest.raises(VolumeSpecRefused):
+            create_series_volumes(series, spec)
+        assert not SeriesVolume.objects.filter(series=series).exists()
+
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            "1-20000",
+            "all 20000",
+            f"1-{MOST_VOLUMES_ADDED}, {MOST_VOLUMES_ADDED + 1}",
+        ],
+    )
+    def test_more_than_a_set_has_is_refused(self, spec):
+        series = self.work_set()
+        with pytest.raises(VolumeSpecRefused):
+            create_series_volumes(series, spec)
+        assert not SeriesVolume.objects.filter(series=series).exists()
+
+    def test_the_most_at_once_are_added(self):
+        series = self.work_set()
+        created = create_series_volumes(series, f"all {MOST_VOLUMES_ADDED}")
+        assert len(created) == MOST_VOLUMES_ADDED
 
     def test_a_publishers_series_gets_no_volumes(self):
         """Nobody is missing volume 3 of ArtScroll."""

@@ -65,6 +65,8 @@ from ingest.ocr import (
 from ingest.photographs import PhotographRefused, checked
 from ingest.progress import SearchProgress, heard
 from ingest.series_workflow import (
+    MOST_VOLUMES_ADDED,
+    VolumeSpecRefused,
     create_series_volumes,
     detect_series_from_marc,
     link_record_to_series,
@@ -968,12 +970,14 @@ def title_page_upload(request):
 def run_ocr(request, scan_id):
     """Run (or re-run) OCR on a previously-uploaded title-page image.
 
-    Accepts both ``awaiting_ocr`` (first run) and ``pending`` (re-run
-    after the user found the previous extraction unusable). The image
-    must still be present — the gate is image presence, not status.
-    Returns 409 if the image has been discarded, or if another device
-    already has a run in flight on this scan. Returns 429 if today's
-    OCR call cap has already been reached.
+    Reads the photo of an open scan (``ScanResult.OPEN``): one
+    ``awaiting_ocr`` (first run), or ``pending`` (re-run after the user
+    found the previous extraction unusable). Returns 409 for a scan
+    whose book has been added -- which keeps its photo when the photo
+    could not be moved to the record -- or that has been discarded, or
+    that has no photo, or if another device already has a run in flight
+    on this scan. Returns 429 if today's OCR call cap has already been
+    reached.
 
     The lease is taken before the vision call and released in a
     ``finally``, so the poll pane on every device showing this scan
@@ -987,7 +991,11 @@ def run_ocr(request, scan_id):
     same budget as everyone else's cataloging that day.
     """
     scan = get_object_or_404(ScanResult, pk=scan_id)
-    if not scan.image or scan.status == "discarded":
+    if scan.status == "confirmed":
+        return _notice(
+            request, "This book has been added to the catalog.", status=409
+        )
+    if scan.status not in ScanResult.OPEN or not scan.image:
         return _notice(request, "This photo has been discarded.", status=409)
 
     if not _take_ocr_lease(scan):
@@ -1022,11 +1030,16 @@ def run_ocr(request, scan_id):
         ScanResult.objects.filter(pk=scan.pk).update(ocr_started_at=None)
 
     # The row was read before a call that runs 5-9 seconds. A discard
-    # from the other device lands in that gap, and writing the result
-    # back resurrected the scan as a card with no image whose only
-    # button always 409s.
+    # or an add from the other device lands in that gap, and writing the
+    # result back would put the scan in the queue again.
     scan.refresh_from_db()
-    if scan.status == "discarded" or not scan.image:
+    if scan.status == "confirmed":
+        return _notice(
+            request,
+            "This book was added to the catalog while its photo was "
+            "being read.",
+        )
+    if scan.status not in ScanResult.OPEN or not scan.image:
         return _notice(
             request, "This photo was discarded while it was being read."
         )
@@ -1168,7 +1181,8 @@ def series_manage(request, series_id):
     wrongly is fixed where it is noticed.
     """
     series = get_object_or_404(Series, pk=series_id)
-    message = ""
+    message = refused = ""
+    volume_spec = ""
 
     if request.method == "POST":
         kind = request.POST.get("kind", "")
@@ -1176,12 +1190,17 @@ def series_manage(request, series_id):
         if kind in dict(Series.KIND_CHOICES):
             message = _set_series_kind(series, kind)
         elif volume_spec:
-            created = create_series_volumes(series, volume_spec)
-            message = (
-                f"Added {len(created)} volume(s)."
-                if created
-                else "No new volumes added (already exist)."
-            )
+            try:
+                created = create_series_volumes(series, volume_spec)
+            except VolumeSpecRefused as error:
+                refused = f"Nothing was added. {error}"
+            else:
+                volume_spec = ""
+                message = (
+                    f"Added {len(created)} volume(s)."
+                    if created
+                    else "No new volumes added (already exist)."
+                )
 
     return render(
         request,
@@ -1193,7 +1212,11 @@ def series_manage(request, series_id):
             "record_count": series.records.count(),
             "kind_choices": Series.KIND_CHOICES,
             "message": message,
+            "refused": refused,
+            "volume_spec": volume_spec,
+            "most_volumes_added": MOST_VOLUMES_ADDED,
         },
+        status=422 if refused else 200,
     )
 
 

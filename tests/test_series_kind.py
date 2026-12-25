@@ -379,6 +379,20 @@ class TestCorrectingAClassificationOnTheSeriesPage:
 
         assert imprint.volumes.count() == 0
 
+    def test_a_volume_spec_that_is_not_numbers_is_refused(
+        self, client_logged_in, imprint
+    ):
+        imprint.kind = Series.KIND_WORK
+        imprint.save()
+
+        response = client_logged_in.post(
+            f"/ingest/series/{imprint.pk}/", {"volume_spec": "abc, -3"}
+        )
+
+        assert response.status_code == 422
+        assert "Nothing was added" in response.content.decode()
+        assert imprint.volumes.count() == 0
+
     def test_an_unknown_kind_is_ignored(self, client_logged_in, imprint):
         client_logged_in.post(
             f"/ingest/series/{imprint.pk}/", {"kind": "something else"}

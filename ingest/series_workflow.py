@@ -322,35 +322,67 @@ def normalize_volume_number(raw: str | None) -> str:
     return ""
 
 
-def _parse_volume_spec(volume_specs: str | list) -> list[str]:
-    """Parse a volume specification into a sorted list of volume number strings.
+# The most volume positions one volume spec adds. More than any set a
+# collection holds, and few enough that a slip of the keyboard does not
+# make thousands of rows.
+MOST_VOLUMES_ADDED = 500
 
-    Accepts:
-    - A list of volume numbers (ints or strings): ``[1, 2, 5]``
-    - A range string: ``"1-13"``
-    - An "all N" string: ``"all 8"`` (creates volumes 1..8)
+# One part of a volume spec: a number, or a range of numbers.
+_SPEC_PART_RE = re.compile(r"(\d+)(?:\s*-\s*(\d+))?")
+_ALL_RE = re.compile(r"all\s+(\d+)", re.IGNORECASE)
+
+
+class VolumeSpecRefused(ValueError):
+    """A volume spec that is not numbers, or would add too many. Its
+    message says why, as a page shows it."""
+
+
+def _parse_volume_spec(volume_specs: str | list) -> list[str]:
+    """The volume numbers a volume spec names, in the order it names
+    them, each a positive integer in Arabic digits.
+
+    Accepts a list of numbers (``[1, 2, 5]``), "all N" for volumes 1 to
+    N, or numbers and ranges separated by commas: "1-13", "1, 3, 5",
+    "1-5, 8". Raises :class:`VolumeSpecRefused` for anything else, for
+    a range that runs down, and for more than
+    :data:`MOST_VOLUMES_ADDED` volumes.
     """
     if isinstance(volume_specs, list):
-        return [str(v) for v in volume_specs]
+        parts = [str(volume) for volume in volume_specs]
+    elif every := _ALL_RE.fullmatch(str(volume_specs).strip()):
+        parts = [f"1-{every[1]}"]
+    else:
+        parts = [part.strip() for part in str(volume_specs).split(",")]
 
-    spec = str(volume_specs).strip()
+    ranges = []
+    for part in parts:
+        numbers = _SPEC_PART_RE.fullmatch(part)
+        if not numbers:
+            raise VolumeSpecRefused(
+                f"“{part}” is not a volume number. Write each as a number "
+                "or a range of numbers, such as 1-13, all 8 or 1, 3, 5."
+            )
+        first = int(numbers[1])
+        last = int(numbers[2] or first)
+        if not 0 < first <= last:
+            raise VolumeSpecRefused(
+                f"“{part}” names no volume. Volumes are numbered from 1, "
+                "and a range runs from the lower number to the higher."
+            )
+        ranges.append((first, last))
 
-    # "all N" pattern
-    all_match = re.match(r"^all\s+(\d+)$", spec, re.IGNORECASE)
-    if all_match:
-        total = int(all_match.group(1))
-        return [str(i) for i in range(1, total + 1)]
-
-    # "N-M" range pattern
-    range_match = re.match(r"^(\d+)\s*-\s*(\d+)$", spec)
-    if range_match:
-        start = int(range_match.group(1))
-        end = int(range_match.group(2))
-        return [str(i) for i in range(start, end + 1)]
-
-    # Single number or comma-separated
-    parts = [p.strip() for p in spec.split(",") if p.strip()]
-    return parts
+    if sum(last - first + 1 for first, last in ranges) > MOST_VOLUMES_ADDED:
+        raise VolumeSpecRefused(
+            f"That is more than {MOST_VOLUMES_ADDED} volumes. Add at most "
+            f"{MOST_VOLUMES_ADDED} at a time."
+        )
+    return list(
+        dict.fromkeys(
+            str(number)
+            for first, last in ranges
+            for number in range(first, last + 1)
+        )
+    )
 
 
 def create_series_volumes(
@@ -361,7 +393,10 @@ def create_series_volumes(
     """Create SeriesVolume entries for *series*.
 
     *volume_specs* is parsed by ``_parse_volume_spec`` (accepts a list,
-    range string like ``"1-13"``, or ``"all 8"``).
+    numbers and ranges such as ``"1-13"`` or ``"1, 3, 5"``, or
+    ``"all 8"``), which raises :class:`VolumeSpecRefused` before
+    anything is made for one that names anything but volume numbers, or
+    more than :data:`MOST_VOLUMES_ADDED` of them.
 
     *records* is an optional mapping of volume number string to Record.
     Volumes with a matching record are created with ``held=True``; volumes

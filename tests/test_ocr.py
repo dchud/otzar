@@ -336,6 +336,9 @@ class TestTitlePageScanView:
         assert response.status_code == 200
         assert b"Take or choose a photo" in response.content
         assert b'accept="image/*"' in response.content
+        # A file input with capture opens the camera alone on a phone,
+        # and one signed in with a password is to choose a photo too.
+        assert b"capture=" not in response.content
         # Desktop view shows the QR handoff sidebar.
         assert b"Use your phone" in response.content
         assert b"target=title" in response.content
@@ -355,6 +358,7 @@ class TestTitlePageScanView:
         response = client_logged_in.get("/ingest/scan-title/")
         assert response.status_code == 200
         assert b"<span>Take a photo</span>" in response.content
+        assert b'capture="environment"' in response.content
         # No QR sidebar in phone mode.
         assert b"Use your phone" not in response.content
         # Capture form and poll pane are present.
@@ -1333,6 +1337,59 @@ class TestOCRLeaseRaces:
         # The call still happened and still cost tokens before the
         # discard landed, so it is still logged.
         assert APIUsageLog.objects.count() == 1
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_a_photo_whose_book_was_added_is_not_read_again(
+        self, mock_ocr, client_logged_in, tmp_path, settings
+    ):
+        """Adding a book moves its photo to the record. Where the storage
+        failed, the scan kept the photo, and reading it again put the
+        added scan back in the queue."""
+        from catalog.models import Record
+        from ingest.models import ScanResult
+
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        record = Record.objects.create(title="Mishneh Torah")
+        ScanResult.objects.filter(pk=scan.pk).update(
+            status="confirmed",
+            created_record=record,
+            ocr_output=SAMPLE_OCR_RESPONSE,
+        )
+
+        response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        assert response.status_code == 409
+        assert b"has been added to the catalog" in response.content
+        mock_ocr.assert_not_called()
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        assert not ScanResult.objects.filter(status="pending").exists()
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_a_book_added_during_the_run_is_not_put_back(
+        self, mock_ocr, client_logged_in, tmp_path, settings
+    ):
+        """The other device adds the book while the photo is being read,
+        and the photo could not be moved to the record."""
+        from catalog.models import Record
+        from ingest.models import ScanResult
+
+        scan = self._upload_scan(client_logged_in, tmp_path, settings)
+        record = Record.objects.create(title="Mishneh Torah")
+
+        def added_midway(_image_bytes):
+            ScanResult.objects.filter(pk=scan.pk).update(
+                status="confirmed", created_record=record
+            )
+            return SAMPLE_OCR_RESPONSE, SAMPLE_USAGE
+
+        mock_ocr.side_effect = added_midway
+        response = client_logged_in.post(f"/ingest/scan-title/{scan.pk}/ocr/")
+
+        assert b"was added to the catalog while" in response.content
+        scan.refresh_from_db()
+        assert scan.status == "confirmed"
+        assert not scan.ocr_output
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_busy_response_is_renderable(

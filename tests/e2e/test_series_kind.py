@@ -145,6 +145,35 @@ class TestConfirmingAWorkInParts:
         expect(page.get_by_text("Missing: 1–2, 4")).to_be_visible()
         expect(page.get_by_role("link", name="3 Pesahim")).to_be_visible()
 
+    @pytest.mark.parametrize(
+        "spec, why",
+        [
+            ("1-20000", "That is more than 500 volumes."),
+            ('abc, ח"א', "“abc” is not a volume number."),
+            ("-3", "“-3” is not a volume number."),
+        ],
+    )
+    def test_a_spec_that_names_no_volumes_adds_none(
+        self, page, live_server, talmud_scan, spec, why
+    ):
+        login(page, live_server)
+        add_from_queue(page, live_server)
+
+        series = Series.objects.get(title="Talmud Bavli")
+        page.goto(f"{live_server.url}/ingest/series/{series.pk}/")
+        page.get_by_label("Volume specification").fill(spec)
+        page.get_by_role("button", name="Add volumes").click()
+
+        expect(page.get_by_role("alert")).to_contain_text(
+            f"Nothing was added. {why}"
+        )
+        expect(page.get_by_label("Volume specification")).to_have_value(spec)
+        assert list(
+            SeriesVolume.objects.filter(series=series).values_list(
+                "volume_number", flat=True
+            )
+        ) == ["3"]
+
     def test_every_volume_without_a_number_is_on_the_series_page(
         self, page, live_server, talmud_scan, staff_user
     ):
