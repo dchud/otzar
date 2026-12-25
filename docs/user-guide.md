@@ -140,7 +140,9 @@ the call numbers, ISBN and other numbers. People and subjects are links to the
 catalog's other records under them. A series is a link to its records too, or,
 when it is a set, to the page that lists its volumes. A book in a set shows the
 set's volumes, with the ones not held marked. The last line says which
-library's catalog the record came from and opens the MARC record it sent.
+library's catalog the record came from and opens the MARC record it sent. A
+record from Open Library says **Record from Open Library**, and has no MARC
+record to open.
 
 **This copy**: the shelf, the photograph of the title page, your notes, and
 marks of ownership such as a bookplate or a dedication.
@@ -184,7 +186,11 @@ camera feed and looks for the book in the National Library of Israel, the
 Library of Congress and the Deutsche Nationalbibliothek. If none of them has
 it, the app tries three more: K10plus, the union catalog of many German
 libraries, and the libraries of the University of Pennsylvania and the
-University of Minnesota.
+University of Minnesota. If no catalog has it, the app asks Open Library. Open
+Library is not a library's catalog: its records are made from libraries'
+records or from booksellers' data, and anyone with an account there can edit
+them. Its record is offered like a catalog's; see
+[Choosing a record](#choosing-a-record).
 
 To scan, choose **Scan with the camera** and hold the barcode inside the box on
 the screen, about 20 cm from the camera: a phone's camera does not focus much
@@ -199,11 +205,11 @@ with a wrong ISBN. Search for those by title page instead.
 A search usually takes a few seconds, and can take up to a minute when a
 catalog is slow to answer. While it runs, the page lists each catalog it is
 asking and what that catalog has said so far: asking, how many records it
-found, nothing found, no answer, or not asked. The three tried last are listed
-only when they are asked. When the search is done, what the catalogs have
-appears under the box; see [Choosing a record](#choosing-a-record). If no
-catalog has the book, you can photograph the title page or enter the record
-manually.
+found, nothing found, no answer, or not asked. The three catalogs tried last,
+and Open Library, are listed only when they are asked. When the search is
+done, what the catalogs have appears under the box; see
+[Choosing a record](#choosing-a-record). If no catalog has the book, you can
+photograph the title page or enter the record manually.
 
 On a phone, the page says the ISBN was sent to the queue and how many records
 were found, and is ready for the next book. On the computer, books scanned
@@ -230,9 +236,9 @@ book may be there: use **Search again** in the review queue later.
 
 A catalog that did not answer is not asked again for five minutes, except by
 **Search again**. This holds for every search, by ISBN or by title page, from
-anyone. Until then a search does not wait for that catalog: the page lists it
-among those that could not be searched, with "not asked, because it did not
-answer in the last five minutes".
+anyone, and for Open Library as well. Until then a search does not wait for
+that catalog: the page lists it among those that could not be searched, with
+"not asked, because it did not answer in the last five minutes".
 
 #### Title page photograph
 
@@ -302,6 +308,16 @@ The same cards show what was found after a barcode, after a title page and in
 the review queue. Each is set out like the page of a record in the catalog,
 under the name of the catalog it is from. **Notes and MARC** opens the rest of
 it.
+
+A card from Open Library says **Open Library · not a library catalog's
+record**. It gives the title, the statement of responsibility, the authors as
+Open Library names them, the publisher and place, the date, the number of
+pages, the language, the series, the ISBNs and the LCCN, where Open Library has
+them. It leaves out Open Library's subjects, which are not headings from a list
+of subjects, and it has no MARC to open. The year comes from the date Open
+Library gives, which is in no fixed form: a date with two years in it, such as
+a range, gives no year. The record added from it is credited to Open Library,
+and keeps its number there, such as OL22378020M.
 
 Several records can be for one book, from different catalogs or from one. Those
 are grouped, and a line above them says what they differ in, such as year,
