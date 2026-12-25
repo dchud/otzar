@@ -253,6 +253,7 @@ class TestCascadeEmptyResult:
         client.search = MagicMock(side_effect=failure)
         result = run_cascade(client, self.STEPS, {"title": "Talmud"})
         assert result.error
+        assert result.unreachable
         assert result.records == []
         assert client.search.call_count == 1
 
