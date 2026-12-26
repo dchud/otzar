@@ -21,10 +21,10 @@
 #               none of which this repository holds. Shown as typed: the
 #               hostname (ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS),
 #               AWS_S3_REGION, the two buckets and TIME_ZONE, UTC when
-#               left empty. Then, with the answers hidden: SITE_PASSWORD,
-#               generated when left empty, and ANTHROPIC_API_KEY,
-#               BACKUP_PING_URL and STAGING_SWEEP_PING_URL, left empty
-#               when not given.
+#               left empty. Then, with the answers hidden and each asked
+#               for twice: SITE_PASSWORD, generated when left empty, and
+#               ANTHROPIC_API_KEY, BACKUP_PING_URL and
+#               STAGING_SWEEP_PING_URL, left empty when not given.
 #   rehearsal   with --local, values for this machine in place of the
 #               answers: otzar.localhost, moto's buckets, endpoint and
 #               stand-in access key, UTC, a generated site password, and
@@ -65,14 +65,12 @@ ask_shown() {
     printf -v "$name" '%s' "$answer"
 }
 
-# Ask for a value without showing it, refusing one .env cannot hold.
+# Ask for a value without showing it, twice, as read_hidden does,
+# refusing one .env cannot hold.
 ask() {
     local name=$1 prompt=$2 answer
-    read -rsp "$prompt: " answer || {
-        echo
+    read_hidden answer "$prompt" configure ||
         die "no answer; nothing was written"
-    }
-    echo
     case $answer in
         *\'*) die "a value cannot hold a single quote" ;;
     esac

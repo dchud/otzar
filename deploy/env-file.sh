@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Reading and writing settings in the instance's .env, for the host
-# scripts. Sourced, not run; env_value and set_env_value act on .env in
-# the current directory.
+# Reading and writing settings in the instance's .env, and asking for
+# one, for the host scripts. Sourced, not run; env_value and
+# set_env_value act on .env in the current directory.
 
 # The last assignment of KEY in .env, without surrounding quotes.
 env_value() {
@@ -44,4 +44,29 @@ set_env_value() {
         ' .env > .env.update
     )
     mv .env.update .env
+}
+
+# Ask for a value without showing it, into the variable NAME. It is asked
+# for twice, and again until the two answers match, since a mistyped
+# value that is not shown would otherwise be stored unseen. WHO names the
+# script in the message. Returns 1 when there is no answer to read.
+read_hidden() {
+    local name=$1 prompt=$2 who=$3 first second
+    while :; do
+        read -rsp "$prompt: " first || {
+            echo
+            return 1
+        }
+        echo
+        read -rsp "Again, to check: " second || {
+            echo
+            return 1
+        }
+        echo
+        if [[ $first == "$second" ]]; then
+            break
+        fi
+        echo "$who: the two did not match; type it again" >&2
+    done
+    printf -v "$name" '%s' "$first"
 }

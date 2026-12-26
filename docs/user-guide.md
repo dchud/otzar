@@ -158,7 +158,9 @@ reference; the slug is cosmetic.
 ## For catalogers
 
 Adding and editing records takes a login. Once you are logged in, **Add books**
-and **Queue** are at the top of every page, or at the bottom on a phone.
+and **Queue** are in the header of every page. In a window narrower than 768
+pixels, such as a phone's, they are in a bar at the bottom of the window, where
+**Add books** is **Add**.
 
 ### Adding records
 

@@ -16,7 +16,9 @@ to the catalog, with one of the following methods of data input:
 
 ## Documentation style
 
-All documentation should be factual, concise, and plainly written. Describe what things do and how they work. Avoid promotional language, superlatives, or hype.
+All documentation should be factual, concise, and plainly written. Describe
+what things do and how they work. Avoid promotional language, superlatives, or
+hype.
 
 ## Your role and experience
 
