@@ -34,8 +34,15 @@ from catalog.search import reindex_records
 from catalog.templatetags.bidi import bdi
 
 
+@admin.action(
+    description="Delete selected items with no linked records",
+    permissions=["delete"],
+)
 def delete_orphans(modeladmin, request, queryset):
     """Delete selected items that have no linked records.
+
+    It deletes, so it is offered only to an account that may delete
+    them, as Django's own "Delete selected" is.
 
     Nothing here touches the search index: an orphan is an object no
     record links to, so no record's indexed text changes.
@@ -46,11 +53,6 @@ def delete_orphans(modeladmin, request, queryset):
             obj.delete()
             deleted += 1
     modeladmin.message_user(request, f"Deleted {deleted} orphaned item(s).")
-
-
-delete_orphans.short_description = (
-    "Delete selected items with no linked records"
-)
 
 
 class OrphanFilter(admin.SimpleListFilter):
@@ -326,10 +328,15 @@ class SeriesAdmin(IndexedAdmin):
         "total_volumes",
         "publisher",
     ]
-    list_filter: ClassVar[list[str]] = ["kind", "kind_source"]
+    list_filter: ClassVar[list[str | type[admin.SimpleListFilter]]] = [
+        "kind",
+        "kind_source",
+        OrphanFilter,
+    ]
     search_fields: ClassVar[list[str]] = ["title", "title_romanized"]
     readonly_fields: ClassVar[list[str]] = ["kind_source"]
     inlines: ClassVar[list[type[admin.TabularInline]]] = [SeriesVolumeInline]
+    actions: ClassVar[list[Callable[..., None]]] = [delete_orphans]
 
     def save_model(self, request, obj, form, change):
         if "kind" in form.changed_data:

@@ -4,6 +4,7 @@ import pytest
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.models import LogEntry
 from django.contrib.messages import get_messages
+from django.utils.html import strip_tags
 
 from catalog.models import Location, Record
 
@@ -59,7 +60,7 @@ class TestMergingShelves:
     def test_asks_first_and_offers_the_fullest(self, staff, shelves, books):
         response = _merge(staff, shelves[:3])
         form = response.context["form"]
-        labels = [str(radio.choice_label) for radio in form["keep"]]
+        labels = [strip_tags(radio.choice_label) for radio in form["keep"]]
         assert sorted(labels[:2]) == [
             "Basement right (2 records)",
             "Basement, right (2 records)",
@@ -112,6 +113,17 @@ class TestMergingShelves:
         response = _merge(staff, shelves[:3], keep=shelves[0].pk, name="Hall")
         assert "another shelf called “Hall”" in response.content.decode()
         assert len(_names()) == 4
+
+    def test_a_hebrew_name_is_set_apart_from_its_count(self, staff, books):
+        """In a line read left to right, the count stays after the name
+        and its brackets stay round it."""
+        cellar, upstairs = (
+            Location.objects.create(label=label) for label in ("מרתף", "Up")
+        )
+        for book in books[:3]:
+            book.locations.add(cellar)
+        html = _merge(staff, [cellar, upstairs]).content.decode()
+        assert '<bdi dir="rtl" lang="he">מרתף</bdi> (3 records)' in html
 
     def test_one_shelf_is_not_enough(self, staff, shelves):
         response = _merge(staff, shelves[:1])

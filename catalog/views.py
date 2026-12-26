@@ -5,7 +5,7 @@ from django.views.decorators.http import require_POST
 
 from catalog import record_page, results
 from catalog.models import Record
-from catalog.search import remove_from_index
+from catalog.search import ensure_fts_table, remove_from_index
 from otzar.staff import staff_session_required
 
 
@@ -57,9 +57,14 @@ def record_detail(request, record_id, slug=None):
 @staff_session_required
 @require_POST
 def delete_record(request, record_id):
-    """Delete a record and its entry in the search index, or neither."""
+    """Delete a record and its entry in the search index, or neither.
+
+    The index is made first where it has not been, as it is before any
+    other change to it.
+    """
     record = get_object_or_404(Record, record_id=record_id)
     with transaction.atomic():
+        ensure_fts_table()
         record.delete()
         remove_from_index(record_id)
     return redirect("home")

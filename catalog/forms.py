@@ -3,6 +3,8 @@ from typing import ClassVar
 
 from django import forms
 from django.db import transaction
+from django.template.defaultfilters import pluralize
+from django.utils.html import format_html
 
 from catalog import sounds
 from catalog.marc_languages import MARC_LANGUAGES
@@ -13,6 +15,7 @@ from catalog.relators import (
     parse_roles,
     role_names,
 )
+from catalog.templatetags.bidi import bdi
 
 
 def refuse_unlisted_language(code, already=""):
@@ -119,11 +122,17 @@ class SpellingGroupForm(forms.ModelForm):
 
 
 class ShelfChoiceField(forms.ModelChoiceField):
-    """Shelves to choose one of, each with how many records it has."""
+    """Shelves to choose one of, each with how many records it has.
+
+    The name is isolated from the count, so that a name in Hebrew does
+    not take the bracket and the number after it into its own direction.
+    """
 
     def label_from_instance(self, shelf):
         count = shelf.records.count()
-        return f"{shelf} ({count} record{'' if count == 1 else 's'})"
+        return format_html(
+            "{} ({} record{})", bdi(shelf.label), count, pluralize(count)
+        )
 
 
 class MergeShelvesForm(forms.Form):
