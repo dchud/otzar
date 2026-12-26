@@ -219,6 +219,10 @@ class TestNamesInALine:
         expect(
             page.get_by_role("radio", name="מרתף (3 records)")
         ).to_be_visible()
+        # The radio is on the page the form posted to, which can be laid
+        # out before its stylesheets arrive; positions are measured once
+        # they have.
+        page.wait_for_load_state()
         name = page.get_by_text("מרתף", exact=True)
         expect(name).to_have_css("direction", "rtl")
         assert _x_after(name) > name.bounding_box()["x"]
