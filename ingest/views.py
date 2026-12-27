@@ -1,13 +1,11 @@
 import io
 import logging
-import os
 from datetime import timedelta
 
 import qrcode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Max, Q
 from django.http import (
@@ -35,7 +33,6 @@ from catalog.models import (
     RecordCover,
     Series,
     Subject,
-    TitlePageImage,
 )
 from catalog.results import list_opened_from, record_url, series_url
 from catalog.search import ensure_fts_table, index_record
@@ -62,7 +59,7 @@ from ingest.ocr import (
     OCRUnavailable,
     extract_metadata_from_image,
 )
-from ingest.photographs import PhotographRefused, checked
+from ingest.photographs import PhotographRefused, checked, move_to_record
 from ingest.progress import SearchProgress, heard
 from ingest.series_workflow import (
     create_series_volumes,
@@ -77,46 +74,6 @@ from sources.normalize import in_gregorian
 from sources.score import rank_candidates, score_candidate
 
 logger = logging.getLogger(__name__)
-
-
-def _attach_title_page_image(scan, record):
-    """Promote a confirmed OCR scan's photo to a permanent TitlePageImage.
-
-    The photo is what identified this particular copy, so it moves with
-    the record it produced rather than staying behind as a staging
-    artifact. Moved through the storage API -- read the staged file,
-    save the bytes under the new field's own upload path, then delete
-    the staged one -- rather than through the filesystem, so this needs
-    no change when media moves to S3.
-
-    Only an OCR (title-page) scan carries a title-page photo; an ISBN
-    scan's image field, when set, is a barcode, not a title page, and is
-    left alone. A storage failure here is logged and swallowed rather
-    than raised: the record it would illustrate already exists, and
-    losing the photo must not cost the user the record too. If the read
-    of the staged file fails, nothing has been written yet and the
-    staged copy is untouched; if the write of the permanent copy fails,
-    the exception is caught before the staged file is deleted, so the
-    photo is not lost either way -- only the promotion is.
-
-    Returns whether the photo moved, which leaves ``scan.image`` to save.
-    """
-    if scan.scan_type != "ocr" or not scan.image:
-        return False
-    try:
-        basename = os.path.basename(scan.image.name)
-        with scan.image.open("rb") as fh:
-            data = fh.read()
-        title_page_image = TitlePageImage(record=record, staged=False)
-        title_page_image.image.save(basename, ContentFile(data), save=True)
-        scan.image.delete(save=False)
-        scan.image = None
-        return True
-    except Exception:
-        logger.exception(
-            "Title page image promotion failed for scan %s", scan.pk
-        )
-        return False
 
 
 def _store_cover(record):
@@ -141,7 +98,9 @@ def _add_from_scan(scan, index, candidate, user, **choices):
     still open.
 
     The photograph and the cover follow the save. They move files and
-    wait on another site, and losing one must not lose the record.
+    wait on another site, and losing one must not lose the record. A
+    photograph whose move fails stays with the scan, which the staging
+    sweep moves again.
     """
     ensure_fts_table()
     with transaction.atomic():
@@ -162,8 +121,15 @@ def _add_from_scan(scan, index, candidate, user, **choices):
             ]
         )
 
-    if _attach_title_page_image(scan, record):
-        scan.save(update_fields=["image", "updated_at"])
+    # An ISBN scan's image, when it has one, is a barcode.
+    if scan.scan_type == "ocr" and scan.image:
+        try:
+            move_to_record(scan, record)
+        except Exception:
+            logger.exception(
+                "Moving the photograph of scan %s to its record failed",
+                scan.pk,
+            )
     _store_cover(record)
     return record
 

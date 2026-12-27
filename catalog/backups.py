@@ -17,7 +17,7 @@ Layout in the backup bucket::
     snapshots/YYYY/MM/DD/db.sqlite3.gz   the copy taken that day
     snapshots/YYYY/MM/DD/manifest.json   what it holds
     snapshots/latest.json                the newest manifest
-    monthly/YYYY/MM/db.sqlite3.gz        the copy from the 1st
+    monthly/YYYY/MM/db.sqlite3.gz        the month's first copy
     monthly/YYYY/MM/manifest.json
 
 Dates in keys are UTC whatever ``TIME_ZONE`` says, so a key names the
@@ -112,6 +112,22 @@ def gzip_file(source: Path, destination: Path) -> None:
         shutil.copyfileobj(raw, packed)
 
 
+def object_exists(client, bucket: str, key: str) -> bool:
+    """Whether *key* is in *bucket*.
+
+    Only a missing object is False. Any other answer, such as a refusal,
+    is raised: read as missing, it would have the caller write the
+    object again on every run.
+    """
+    try:
+        client.head_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in ("NoSuchKey", "404"):
+            return False
+        raise
+    return True
+
+
 @dataclass(frozen=True)
 class Snapshot:
     key: str
@@ -154,8 +170,12 @@ def take_snapshot(client, bucket: str, now: datetime | None = None):
             Body=body,
             ContentType="application/json",
         )
-        if now.day == 1:
-            monthly = monthly_prefix(now.date())
+        # The month's first snapshot is also its monthly copy, whatever
+        # the day: the instance can be stopped on the 1st, or that run
+        # fail. The manifest is copied second, so a month that holds
+        # one holds both.
+        monthly = monthly_prefix(now.date())
+        if not object_exists(client, bucket, monthly + MANIFEST_NAME):
             for name in (SNAPSHOT_NAME, MANIFEST_NAME):
                 client.copy_object(
                     Bucket=bucket,
@@ -437,8 +457,8 @@ def parse_snapshot_date(value: str) -> str:
     """Map ``YYYY-MM-DD`` or ``YYYY-MM`` to the snapshot key it names.
 
     A day names the daily copy under ``snapshots/``; a month names the
-    copy under ``monthly/``, taken on the 1st. Returns the database
-    key. A date that fits neither form is a ValueError.
+    copy under ``monthly/``, the first taken that month. Returns the
+    database key. A date that fits neither form is a ValueError.
     """
     if DAY_PATTERN.fullmatch(value):
         return snapshot_prefix(date.fromisoformat(value)) + SNAPSHOT_NAME

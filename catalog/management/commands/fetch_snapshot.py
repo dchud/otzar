@@ -2,7 +2,7 @@
 
 Used by ``deploy/rebuild.sh --snapshot``. The date is ``YYYY-MM-DD``
 for a daily copy under ``snapshots/`` or ``YYYY-MM`` for the copy under
-``monthly/``, taken on the 1st of that month (UTC). The database is
+``monthly/``, the first taken that month (UTC). The database is
 written to the configured database path unless ``--output`` names
 another, and never over an existing file.
 """

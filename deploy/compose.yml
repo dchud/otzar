@@ -19,6 +19,12 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
+    # How long Docker waits after the stop signal before it kills the
+    # container. gunicorn lets the requests under way finish for up to
+    # its --graceful-timeout of 30 s (entrypoint.sh), and Litestream
+    # then syncs the last changes. Docker's default of 10 s would cut
+    # off a title page reading or a catalog search part-way.
+    stop_grace_period: 40s
     # Docker keeps container logs without limit by default. At this
     # size the logs, and the request details in them, last a few weeks
     # of light use.
