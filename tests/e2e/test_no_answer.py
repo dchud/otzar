@@ -5,7 +5,7 @@ from django.core.files.base import ContentFile
 from playwright.sync_api import expect
 
 from ingest.models import ScanResult
-from tests.e2e.conftest import login
+from tests.e2e.conftest import htmx_idle, login, pin_poll
 from tests.photographs import jpeg_bytes
 
 LOST = "No answer from the server. Check the connection and try again."
@@ -34,9 +34,12 @@ class TestNoAnswer:
         scan.image.save("page.jpg", ContentFile(jpeg_bytes()))
         login(page, live_server)
         page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.get_by_role(
+        open_it = page.get_by_role(
             "button", name="Open what was read from this photograph"
-        ).click()
+        )
+        expect(open_it).to_be_visible(timeout=10000)
+        pin_poll(page)
+        open_it.click()
         expect(page.get_by_label("Title", exact=True)).to_have_value("Gesher")
         return page
 
@@ -74,12 +77,14 @@ class TestNoAnswer:
         self, page, live_server, staff_user
     ):
         login(page, live_server)
-        page.route("**/ingest/scan-title/poll/", _lose)
+        page.route("**/ingest/scan-title/poll/**", _lose)
         with page.expect_event(
             "requestfailed", lambda request: "poll" in request.url
         ):
             page.goto(f"{live_server.url}/ingest/scan-title/")
-        page.wait_for_timeout(300)
+        # htmx lets go of the list only once it has told the page the
+        # request failed, which is when the notice would be shown.
+        htmx_idle(page, "title-page-results")
         expect(page.get_by_role("alert")).to_have_count(0)
 
     def test_on_a_phone_it_is_above_the_navigation_bar(self, details):

@@ -248,9 +248,26 @@ jobs:
         if: steps.relevant.outputs.run == 'true'
         run: uv run playwright install chromium --with-deps
 
+      # A browser test that fails leaves a trace of what the browser did
+      # and a screenshot of the page in test-results/, which is kept as
+      # an artifact of the run. `uv run playwright show-trace` opens a
+      # trace. Only the pages of the `page` fixture are recorded: a
+      # context or a browser a test opens itself, as the tests of a
+      # phone beside a computer and of the camera do, is not.
       - name: Run e2e tests
         if: steps.relevant.outputs.run == 'true'
-        run: uv run pytest tests/e2e/
+        run: >-
+          uv run pytest tests/e2e/ --tracing retain-on-failure
+          --screenshot only-on-failure --output test-results
+
+      - name: Keep what the failed browser tests left
+        if: failure() && steps.relevant.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The image the instance runs: built from a commit on main once every
   # required check has passed on it, never for a pull request. A test

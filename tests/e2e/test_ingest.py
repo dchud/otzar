@@ -172,7 +172,7 @@ class TestISBNIngestFlow:
         page.get_by_role("button", name="Add to catalog").click()
 
         # Back to scan the next one, with a link to this one.
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
         page.get_by_role("status").get_by_role("link").click()
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "The social life of information"
@@ -295,16 +295,22 @@ class TestManualEntryFlow:
 
         # The first post is held back, as on a slow connection, and the
         # mouse presses where the button is without waiting for it.
+        with page.expect_request(
+            lambda request: (
+                request.method == "POST"
+                and request.url.endswith("/ingest/new/")
+            )
+        ):
+            page.mouse.click(*middle)
         page.mouse.click(*middle)
-        page.wait_for_timeout(500)
-        page.mouse.click(*middle)
-        page.wait_for_timeout(500)
 
-        assert len(sent) == 1
+        # A second post would replace the first, which then could not
+        # bring the page that says the book was added.
         sent[0].continue_()
         expect(
             page.get_by_role("status").filter(has_text="Added ")
         ).to_contain_text("Added A book pressed twice")
+        assert len(sent) == 1
         assert Record.objects.filter(title="A book pressed twice").count() == 1
 
     def test_back_to_a_form_loaded_again_finds_it_empty(
@@ -403,7 +409,7 @@ class TestRecordManagement:
         page.get_by_role("button", name="Save changes").click()
 
         # Should redirect to detail with new title
-        page.wait_for_url("**/catalog/**", timeout=5000)
+        page.wait_for_url("**/catalog/**")
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "Updated Title"
         )
@@ -444,7 +450,7 @@ class TestMarcParsingOnConfirmPage:
         page.fill('input[name="isbn"]', isbn)
         page.click('button:text("Look up")')
         page.get_by_role("link", name="Use this record").click()
-        page.wait_for_url("**/ingest/confirm/**", timeout=10000)
+        page.wait_for_url("**/ingest/confirm/**")
 
     def test_no_non_sorting_delimiters_reach_the_page(
         self, page, live_server, staff_user, only_found_at

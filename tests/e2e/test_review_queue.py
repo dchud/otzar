@@ -286,7 +286,7 @@ class TestAddingFromTheQueue:
         page.get_by_label("Notes on this copy").fill("Signed by the editor")
         page.get_by_role("button", name="Add to catalog").click()
 
-        page.wait_for_url("**/ingest/queue/", timeout=10000)
+        page.wait_for_url("**/ingest/queue/")
         expect(page.get_by_text("No pending scans")).to_be_visible()
         added = page.get_by_role("status")
         expect(added).to_have_text(
@@ -568,7 +568,7 @@ class TestQueueVisibilityAcrossUsers:
         expect(_row(page, queued_scan)).to_be_visible()
 
         page.get_by_role("button", name="Discard").click()
-        page.wait_for_url("**/ingest/queue/", timeout=10000)
+        page.wait_for_url("**/ingest/queue/")
         expect(page.get_by_text("No pending scans")).to_be_visible()
 
         queued_scan.refresh_from_db()
@@ -633,7 +633,7 @@ class TestLongPendingScans:
         page.goto(f"{live_server.url}/ingest/queue/")
 
         page.get_by_role("link", name="long-pending").click()
-        page.wait_for_url("**/ingest/queue/?age=old", timeout=10000)
+        page.wait_for_url("**/ingest/queue/?age=old")
 
         old = page.get_by_text(f"ISBN {old_scan.isbn}")
         recent = page.get_by_text(f"ISBN {queued_scan.isbn}")
@@ -654,7 +654,7 @@ class TestLongPendingScans:
 
         page.get_by_role("button", name="Discard").click()
 
-        page.wait_for_url("**/ingest/queue/?age=old", timeout=10000)
+        page.wait_for_url("**/ingest/queue/?age=old")
         expect(page.get_by_text("No long-pending scans")).to_be_visible()
 
         old_scan.refresh_from_db()

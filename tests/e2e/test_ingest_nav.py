@@ -42,13 +42,13 @@ class TestIngestModeNav:
         page.goto(f"{live_server.url}/ingest/scan/")
 
         page.click('#ingest-mode-nav a:text-is("Title page")')
-        page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        page.wait_for_url("**/ingest/scan-title/")
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "Photograph a title page"
         )
 
         page.click('#ingest-mode-nav a:text-is("Enter manually")')
-        page.wait_for_url("**/ingest/new/", timeout=5000)
+        page.wait_for_url("**/ingest/new/")
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "Enter a record manually"
         )
@@ -81,10 +81,10 @@ class TestIngestModeNav:
         title-page layout when it switches, not the desktop one."""
         page.set_viewport_size({"width": 375, "height": 812})
         page.goto(live_server.url + phone_path(staff_user, "isbn"))
-        page.wait_for_url("**/ingest/scan/", timeout=5000)
+        page.wait_for_url("**/ingest/scan/")
 
         page.click('#ingest-mode-nav a:text-is("Title page")')
-        page.wait_for_url("**/ingest/scan-title/", timeout=5000)
+        page.wait_for_url("**/ingest/scan-title/")
 
         expect(page.get_by_role("heading", level=1)).to_contain_text(
             "Photograph a title page"

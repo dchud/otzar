@@ -748,7 +748,7 @@ and `tests/phones.py` make candidates, scans, JPEG photographs and phone links
 for tests. Fixtures the browser tests share, such as `staff_user` and
 `sample_record`, are in `tests/e2e/conftest.py`.
 
-`tests/conftest.py` has four fixtures that every test uses, the browser tests
+`tests/conftest.py` has six fixtures that every test uses, the browser tests
 included:
 
 - `isolated_response_cache` puts empty in-memory caches in place of the
@@ -756,7 +756,13 @@ included:
   so that nothing one test stores reaches another and the suite writes
   nothing to the developer's cache.
 - `filesystem_media_storage` keeps media on the filesystem, even when `.env`
-  names a bucket.
+  names a bucket, in a temporary directory of the test's own that is removed
+  when the test ends.
+- `collected_static_files` gives WhiteNoise an empty `STATIC_ROOT`, so that it
+  doesn't warn on every request that the directory is missing.
+- `no_cover_lookup` keeps adding a book from asking Open Library for its
+  cover. A test of what adding a book does with a cover sets the answer on the
+  mock it yields.
 - `site_password_off` turns the site password gate off, whatever `.env` sets.
 - `open_library_has_nothing` has Open Library answer that it has no edition.
   A test of what Open Library gives sets the answer on the mock it yields.
@@ -771,10 +777,9 @@ the `httpx` call it makes, and one that needs an answer as a service gave it
 reads it from `tests/fixtures/`.
 
 `tests/e2e/conftest.py` allows the loopback addresses, where the live server
-the browser tests run against listens, and patches out the cover lookup that
-adding a record makes. The block covers only the Python side: the browser is
-a process of its own, and `tests/e2e/test_asset_delivery.py` checks that a
-page asks nothing of another site.
+the browser tests run against listens. The block covers only the Python side:
+the browser is a process of its own, and `tests/e2e/test_asset_delivery.py`
+checks that a page asks nothing of another site.
 
 ### No live services
 

@@ -236,6 +236,8 @@ db.sqlite3-wal
 db.sqlite3-shm
 .django_tailwind_cli/
 .playwright-mcp/
+# Traces and screenshots of failed browser tests (--tracing, --screenshot).
+test-results/
 
 # Tailwind compiles this from assets/input.css by scanning the
 # templates, so it is a product of the tree rather than a part of it.

@@ -101,7 +101,7 @@ class TestConfirmingAPublishersSeries:
         expect(page.get_by_role("heading", name="Add volumes")).to_have_count(
             0
         )
-        expect(page.get_by_text("Missing volumes")).to_have_count(0)
+        expect(page.get_by_text("Missing:")).to_have_count(0)
 
     def test_browsing_series_counts_it_by_record(
         self, page, live_server, artscroll_scan

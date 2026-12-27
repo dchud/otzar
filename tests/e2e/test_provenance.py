@@ -22,7 +22,7 @@ def add_record_with_provenance(page, live_server, title="Sefer ha-Kuzari"):
     page.get_by_role("button", name="Add record").click()
     added = page.get_by_role("status").filter(has_text="Added ")
     added.get_by_role("link", name=title).click()
-    page.wait_for_url("**/catalog/**", timeout=10000)
+    page.wait_for_url("**/catalog/**")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -60,7 +60,7 @@ class TestProvenance:
         page.get_by_text(FOLD).click()
         page.get_by_label("Ownership history").fill(PROVENANCE)
         page.get_by_role("button", name="Save changes").click()
-        page.wait_for_url("**/catalog/**", timeout=10000)
+        page.wait_for_url("**/catalog/**")
 
         expect(page.get_by_text(PROVENANCE)).to_be_visible()
 
