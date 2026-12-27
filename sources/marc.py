@@ -224,7 +224,6 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
         if marc_elem is None:
             continue
 
-        _fill_leader(marc_elem)
         marc_xml_str = ET.tostring(marc_elem, encoding="unicode")
         try:
             parsed = mrrc.xml_to_record(marc_xml_str)
@@ -238,24 +237,6 @@ def extract_marc_records(xml_text: str) -> tuple[int, list[mrrc.Record]]:
             continue
 
     return record_count(root) or 0, records
-
-
-def _fill_leader(record: ET.Element) -> None:
-    """Put zeros where the leader of *record* leaves its two lengths
-    blank, as K10plus does.
-
-    They count the bytes of a record in its binary form and mean nothing
-    in XML, where the format allows them to be blank. ``mrrc`` refuses
-    the whole record.
-    """
-    leader = record.find(f"{{{MARC_NS}}}leader")
-    if leader is None or not leader.text:
-        return
-    text = leader.text
-    for start, end in ((0, 5), (12, 17)):
-        if not text[start:end].strip():
-            text = text[:start] + "0" * (end - start) + text[end:]
-    leader.text = text
 
 
 def strip_control_characters(text: str | None) -> str | None:
@@ -1391,8 +1372,7 @@ def parse_record(marc_record: mrrc.Record) -> dict:
 
 def record_from_marcjson(source_marc: dict) -> mrrc.Record:
     """The record ``record_to_marcjson`` was given, from what it made."""
-    entries = [{"leader": source_marc["leader"]}, *source_marc["fields"]]
-    return mrrc.marcjson_to_record(json.dumps(entries, ensure_ascii=False))
+    return mrrc.json_to_record(json.dumps(source_marc, ensure_ascii=False))
 
 
 def record_to_marcjson(marc_record: mrrc.Record) -> dict:
@@ -1411,11 +1391,4 @@ def record_to_marcjson(marc_record: mrrc.Record) -> dict:
     what the catalog sent, and the cleaning that display needs happens
     on the extraction path instead.
     """
-    leader = ""
-    fields: list[dict] = []
-    for entry in json.loads(marc_record.to_marcjson()):
-        if "leader" in entry:
-            leader = entry["leader"]
-        else:
-            fields.append(entry)
-    return {"leader": leader, "fields": fields}
+    return marc_record.as_dict()

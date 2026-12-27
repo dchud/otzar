@@ -214,6 +214,58 @@ DNB_SRU_XML = """\
 # when only the first $a survives: headings that differ solely in their
 # subdivisions, and one heading carried in two vocabularies at once
 # (LCSH with terminal punctuation, FAST without).
+# Subjects and notes under different tags, interleaved: the order of
+# the record is the order the cataloger gave them, tag by tag.
+LC_INTERLEAVED_SRU_XML = """\
+<?xml version="1.0"?>
+<zs:searchRetrieveResponse xmlns:zs="http://www.loc.gov/zing/srw/">
+<zs:version>1.1</zs:version>
+<zs:numberOfRecords>1</zs:numberOfRecords>
+<zs:records>
+<zs:record>
+<zs:recordSchema>marcxml</zs:recordSchema>
+<zs:recordPacking>xml</zs:recordPacking>
+<zs:recordData>
+<record xmlns="http://www.loc.gov/MARC21/slim">
+  <leader>01100cam a2200289 i 4500</leader>
+  <controlfield tag="001">2020012345</controlfield>
+  <controlfield tag="008">200101s2020    nyu           000 0 eng  </controlfield>
+  <datafield tag="245" ind1="1" ind2="0">
+    <subfield code="a">The guide and its readers.</subfield>
+  </datafield>
+  <datafield tag="500" ind1=" " ind2=" ">
+    <subfield code="a">Translated from the Arabic.</subfield>
+  </datafield>
+  <datafield tag="650" ind1=" " ind2="0">
+    <subfield code="a">Jewish philosophy</subfield>
+    <subfield code="x">History.</subfield>
+  </datafield>
+  <datafield tag="600" ind1="0" ind2="0">
+    <subfield code="a">Maimonides, Moses,</subfield>
+    <subfield code="d">1135-1204.</subfield>
+  </datafield>
+  <datafield tag="504" ind1=" " ind2=" ">
+    <subfield code="a">Includes bibliographical references.</subfield>
+  </datafield>
+  <datafield tag="651" ind1=" " ind2="0">
+    <subfield code="a">Egypt</subfield>
+    <subfield code="x">Intellectual life.</subfield>
+  </datafield>
+  <datafield tag="650" ind1=" " ind2="0">
+    <subfield code="a">Judaism.</subfield>
+  </datafield>
+  <datafield tag="500" ind1=" " ind2=" ">
+    <subfield code="a">Index of names.</subfield>
+  </datafield>
+</record>
+</zs:recordData>
+<zs:recordPosition>1</zs:recordPosition>
+</zs:record>
+</zs:records>
+</zs:searchRetrieveResponse>
+"""
+
+
 LC_SUBJECTS_SRU_XML = """\
 <?xml version="1.0"?>
 <zs:searchRetrieveResponse xmlns:zs="http://www.loc.gov/zing/srw/">
@@ -518,10 +570,8 @@ class TestParseRecordSourceMarc:
         )
 
     def test_reads_back_as_a_marc_record(self, parsed):
-        source = parsed["source_marc"]
-        entries = [{"leader": source["leader"]}, *source["fields"]]
-        record = mrrc.marcjson_to_record(
-            json.dumps(entries, ensure_ascii=False)
+        record = mrrc.json_to_record(
+            json.dumps(parsed["source_marc"], ensure_ascii=False)
         )
         assert "Halakhic man" in str(record.get_field("245"))
 
@@ -564,6 +614,41 @@ class TestRecordToMarcjson:
 
         json_str = json.dumps(marcjson, ensure_ascii=False)
         assert has_hebrew(json_str)
+
+    def test_fields_keep_the_order_of_the_record(self):
+        _, records = extract_marc_records(LC_INTERLEAVED_SRU_XML)
+        marcjson = record_to_marcjson(records[0])
+
+        tags = [next(iter(entry)) for entry in marcjson["fields"]]
+        assert tags == [
+            "001", "008", "245", "500", "650", "600", "504", "651", "650",
+            "500",
+        ]  # fmt: skip
+
+
+class TestCatalogersOrder:
+    """Subjects and notes come in the order the record gives them,
+    across tags: what the cataloger put first comes first."""
+
+    @pytest.fixture()
+    def parsed(self):
+        _, records = extract_marc_records(LC_INTERLEAVED_SRU_XML)
+        return parse_record(records[0])
+
+    def test_subjects(self, parsed):
+        assert parsed["subjects"] == [
+            "Jewish philosophy -- History",
+            "Maimonides, Moses, 1135-1204",
+            "Egypt -- Intellectual life",
+            "Judaism",
+        ]
+
+    def test_notes(self, parsed):
+        assert parsed["catalog_notes"] == [
+            "Translated from the Arabic.",
+            "Includes bibliographical references.",
+            "Index of names.",
+        ]
 
 
 # ---------------------------------------------------------------------------

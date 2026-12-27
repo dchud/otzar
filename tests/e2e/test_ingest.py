@@ -13,7 +13,11 @@ from ingest.models import ScanResult
 from sources.sru import SRUResult
 from tests.candidates import answers, named, published_by
 from tests.e2e.conftest import add_new, login
-from tests.test_marc import DNB_SRU_XML, LC_SUBJECTS_SRU_XML
+from tests.test_marc import (
+    DNB_SRU_XML,
+    LC_INTERLEAVED_SRU_XML,
+    LC_SUBJECTS_SRU_XML,
+)
 
 K10PLUS_ANSWER = (
     Path(__file__).parents[1] / "fixtures" / "sru" / "new_ideas_k10plus.xml"
@@ -484,6 +488,34 @@ class TestMarcParsingOnConfirmPage:
             "K10plus union catalog"
         )
         assert Record.objects.get().source_catalog == "K10PLUS"
+
+    def test_subjects_and_notes_come_in_the_catalogers_order(
+        self, page, live_server, staff_user, only_found_at
+    ):
+        only_found_at("LC", LC_INTERLEAVED_SRU_XML)
+        ensure_fts_table()
+
+        self._look_up(page, live_server, "9780123456786")
+
+        expect(page.get_by_role("article")).to_contain_text(
+            re.compile(
+                r"1\.\s+Jewish philosophy -- History\s+"
+                r"2\.\s+Maimonides, Moses, 1135-1204\s+"
+                r"3\.\s+Egypt -- Intellectual life\s+"
+                r"4\.\s+Judaism"
+            )
+        )
+
+        page.get_by_role("button", name="Add to catalog").click()
+        page.get_by_role("status").get_by_role("link").click()
+
+        expect(page.get_by_role("main")).to_contain_text(
+            re.compile(
+                r"Translated from the Arabic\.\s+"
+                r"Includes bibliographical references\.\s+"
+                r"Index of names\."
+            )
+        )
 
     def test_each_subject_listed_once_with_its_subdivisions(
         self, page, live_server, staff_user, only_found_at
