@@ -131,6 +131,9 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # The response's CSP nonce, as csp_nonce. It is made, and
+                # named in the header, only if a template renders it.
+                "django.template.context_processors.csp",
                 "otzar.context_processors.site_chrome",
             ],
         },
