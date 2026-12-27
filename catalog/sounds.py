@@ -126,12 +126,6 @@ def _place(word):
     return key(word) or NO_KEY + word
 
 
-def places(text):
-    """What stands for each word of *text*, in order: its key, or the
-    word itself, marked as having none."""
-    return [_place(word) for word in letters.words(het_as_kh(text))]
-
-
 def place(word):
     """What stands for *word*, as somebody writes it. Tied words count
     as one, as in be-Av, and ``""`` is for text that is not one word."""

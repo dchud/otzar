@@ -710,6 +710,10 @@ class TestOneWordWrittenTwoWays:
         assert result_ids("Israel universite") == [record.record_id]
         assert result_ids("d'Israël") == [record.record_id]
 
+    def test_tied_words_after_an_ellipsis_are_found_closed_up(self):
+        (record,) = index_titles("Ḳovets…shel ha-Leṿi")
+        assert result_ids("halevi") == [record.record_id]
+
     def test_tied_words_typed_tied_have_to_be_next_to_each_other(self):
         tied, _apart = index_titles("Bet-Midrash", "Midrash in the bet din")
         assert result_ids("bet-midrash") == [tied.record_id]

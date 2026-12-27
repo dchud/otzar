@@ -144,19 +144,17 @@ def _other_forms(values):
     """
     forms, same = {}, set()
     for value in values:
-        words = letters.words(value)
+        runs = letters.runs(value)
+        words = [word for _, run in runs for word, _ in run]
         found = [
             (stem, stem, False)
             for word in words
             for stem in hebrew_stems(word)
         ]
-        found += [
-            (word, run, True)
-            for word, (run, _) in zip(
-                letters.closed_up(value), letters.as_written(value)
-            )
-            if word not in words and not word.isdecimal()
-        ]
+        for written, run in runs:
+            word = "".join(word for word, _ in run)
+            if word not in words and not word.isdecimal():
+                found.append((word, written, True))
         found += [
             (word, word, True) for word in letters.after_apostrophes(value)
         ]
@@ -169,15 +167,16 @@ def _other_forms(values):
 
 def _sounds(values):
     """What stands for each word of *values* and of their other forms by
-    how it sounds, and those words as written, place for place."""
-    places, written = [], []
-    for value in values:
-        places += sounds.places(value)
-        for _, words in letters.as_written(value):
-            written += words
-    for form, _ in _other_forms(values).values():
-        places.append(sounds.place(form) or sounds.NO_KEY)
-        written.append(form)
+    how it sounds, and those words as written, place for place. Each
+    stands as `sounds.place` reads it as written."""
+    written = [
+        word
+        for value in values
+        for _, words in letters.as_written(value)
+        for word in words
+    ]
+    written += [form for form, _ in _other_forms(values).values()]
+    places = [sounds.place(word) or sounds.NO_KEY for word in written]
     return " ".join(places), " ".join(written)
 
 
