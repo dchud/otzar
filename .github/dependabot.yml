@@ -20,11 +20,16 @@ updates:
     # fall outside the group and arrive on their own, because a major is
     # a thing to read rather than a thing to merge, and burying one
     # inside a group of eleven patches is how it gets merged unread.
+    #
+    # mrrc arrives on its own at every release. It is below 1.0, where
+    # a minor release can change the API the MARC parser is built on.
     groups:
       minor-and-patch:
         update-types:
           - patch
           - minor
+        exclude-patterns:
+          - mrrc
     open-pull-requests-limit: 5
     # Dependabot writes "Bump x from a to b" by default, which is not
     # the subject style the rest of the history uses.
