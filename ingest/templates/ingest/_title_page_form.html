@@ -9,12 +9,18 @@ a phone's browser does for a file input without capture.
 static/js/title-page-scan.js resizes the photo in the browser and sends
 it.
 
+The photo is sent in step with the list it is answered into. Sending it
+stops the page waiting for a list asked for before it, whose answer
+would not have the photo, and a list asked for while it is being sent is
+asked for again once it has been.
+
 Context:
   phone_mode  true on a phone signed in by the code
 {% endcomment %}
 <form id="title-page-form"
       hx-post="{% url 'title_page_upload' %}"
       hx-target="#title-page-results"
+      hx-sync="#title-page-results:replace"
       hx-encoding="multipart/form-data"
       hx-indicator="#upload-spinner"
       data-says-why
