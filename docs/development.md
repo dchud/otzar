@@ -93,7 +93,6 @@ The project has three Django apps plus the `otzar` project package.
 The core app. Holds all bibliographic models (`Record`, `Author`,
 `Contribution`, `Subject`, `Publisher`, `Series`, `SeriesVolume`, `Location`,
 `ExternalIdentifier`, `OtherSource`, `TitlePageImage`, `RecordCover`), the
-models of a claim on a run of volumes (`SeriesClaim`, `SeriesClaimRow`), the
 list of other spellings (`SpellingGroup`), the row `snapshot_db` writes to
 test replication (`ReplicationProbe`), full-text search (FTS5), browse views,
 and record detail/edit views.
@@ -265,14 +264,6 @@ volume count. `SeriesVolume` is a join model linking a Series to a Record with
 a volume number and a `held` flag (whether the volume is in the collection).
 `Series.kind` says whether a series is a set, which has a page of its own at
 `/browse/series/<id>/`, or a publisher's series, which opens as its records.
-
-### SeriesClaim and SeriesClaimRow
-
-One person's attempt to catalog a run of volumes of a series: the series, the
-volumes asked for (`volume_spec`) and a status, with a `SeriesClaimRow` for
-each volume holding what searching for it found and what the cataloger chose.
-They are kept apart from `Series` and `SeriesVolume`, which hold what the
-collection has. No view or admin page uses them.
 
 ### Location
 

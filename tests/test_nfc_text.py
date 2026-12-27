@@ -74,6 +74,21 @@ class TestStoredText:
 
 @pytest.mark.django_db
 class TestMigratingStoredText:
+    @pytest.fixture(autouse=True)
+    def models_that_remain(self, monkeypatch):
+        """The function is run here with the live registry, not the one
+        the migration had, so it skips the models removed since then."""
+        live = apps.get_app_config("catalog").models
+        monkeypatch.setattr(
+            migration,
+            "TEXT_FIELDS",
+            {
+                name: fields
+                for name, fields in migration.TEXT_FIELDS.items()
+                if name in live
+            },
+        )
+
     def run(self):
         migration.normalize_stored_text(apps, None)
 
