@@ -135,3 +135,38 @@ def test_what_follows_an_apostrophe(text, found):
 def test_words_as_they_are_written(text, written):
     assert as_written(text) == written
     assert len(as_written(text)) == len(pieces(text))
+
+
+@pytest.mark.parametrize(
+    "text, read, written",
+    [
+        (
+            "2½ Zemirot",
+            [["21"], ["2"], ["zemirot"]],
+            [("2½", ["2½"]), ("½", ["½"]), ("Zemirot", ["Zemirot"])],
+        ),
+        ("20℃", [["20"], ["c"]], [("20", ["20"]), ("℃", ["℃"])]),
+        (
+            "x㏂y",
+            [["xa", "m", "y"]],
+            [("x㏂y", ["x㏂", "㏂", "y"])],
+        ),
+    ],
+)
+def test_a_character_read_as_more_than_one_word_is_written_in_each(
+    text, read, written
+):
+    assert pieces(text) == read
+    assert as_written(text) == written
+
+
+@pytest.mark.parametrize(
+    "text", ["Ḳovets…shel ha-Leṿi", "Ḳovets...shel ha-Leṿi"]
+)
+def test_an_ellipsis_ties_nothing(text):
+    assert pieces(text) == [["kovets"], ["shel"], ["ha", "levi"]]
+    assert as_written(text) == [
+        ("Ḳovets", ["Ḳovets"]),
+        ("shel", ["shel"]),
+        ("ha-Leṿi", ["ha", "Leṿi"]),
+    ]

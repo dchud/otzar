@@ -14,6 +14,8 @@ offer what it already has as a person types.
 
 import re
 import unicodedata
+from bisect import bisect_right
+from itertools import accumulate
 
 # Letters that are not a plain letter with an accent.
 _PLAIN = {
@@ -68,30 +70,27 @@ class _Reading(dict):
 _READING = _Reading()
 
 
-class _Outline(dict):
-    """What part each character plays in a word, as one character: "x"
-    in it, "'" a mark that does not count, "-" a tie, " " between words.
-    """
+class _ByCharacter(dict):
+    """What each character is read as on its own, worked out when first
+    met. One can be read as more than one word: ½ is 1, a space and 2."""
 
     def __missing__(self, code):
         read = _read(chr(code))
-        if " " in read:
-            part = " "
-        elif "-" in read:
-            part = "-"
-        else:
-            part = "x" if read.strip("'") else "'"
-        self[code] = part
-        return part
+        self[code] = read
+        return read
 
 
-_OUTLINE = _Outline()
-_RUN_RE = re.compile("'*x['x]*(?:-'*x['x]*)*")
+_BY_CHARACTER = _ByCharacter()
+
+# In what a text is read as, a word begins with a letter and can have
+# marks that do not count in front of it and in it. A run is words with
+# a single tie between each and the next; a tie next to a space or
+# another tie, or at either end of the text, joins nothing.
+_WORD = "'*[^ '-][^ -]*"
+_RUN_RE = re.compile(f"{_WORD}(?:-{_WORD})*")
 # Around a word, these belong to the text it is in and not to the word.
 _AROUND_WORDS = "\"'“”‟‘’‛`´[]"
 
-# A tie next to a space or another tie joins nothing.
-_NO_TIE_RE = re.compile(r"[ -]{2,}|^-|-$")
 _AFTER_APOSTROPHE_RE = re.compile(r"[a-z]'([a-z]{2,})")
 
 
@@ -102,42 +101,84 @@ def _read(text):
     return folded.translate(_READING)
 
 
-def _tied(text):
-    return _NO_TIE_RE.sub(" ", _read(text).replace("'", ""))
+def _reading(text):
+    """*text* in NFC, and each run of tied words in what it is read as,
+    as a match of `_RUN_RE`.
 
-
-def words(text):
-    """The words of *text*, those that are tied taken separately."""
-    return _tied(text).replace("-", " ").split()
-
-
-def closed_up(text):
-    """The words of *text*, those that are tied taken as one."""
-    return _tied(text).replace("-", "").split()
+    `pieces` and `runs` both take their words from these, so that a
+    word one of them has, the other has in the same place.
+    """
+    text = unicodedata.normalize("NFC", text or "")
+    return text, list(_RUN_RE.finditer(text.translate(_BY_CHARACTER)))
 
 
 def pieces(text):
     """The words of *text*, in a list for each run of tied ones."""
-    return [piece.split("-") for piece in _tied(text).split()]
+    _, found = _reading(text)
+    return [run[0].replace("'", "").split("-") for run in found]
+
+
+def words(text):
+    """The words of *text*, those that are tied taken separately."""
+    return [word for piece in pieces(text) for word in piece]
+
+
+def closed_up(text):
+    """The words of *text*, those that are tied taken as one."""
+    return ["".join(piece) for piece in pieces(text)]
+
+
+def runs(text):
+    """The words of *text*, a run of tied words at a time: for each
+    run, the run as written, and each word in it as read and as written.
+
+    A word is written with the characters it is read from and the marks
+    on either side of them, less any quotation marks, apostrophes or
+    brackets at either end. A character read as two words, such as ½,
+    is in each.
+    """
+    text, found = _reading(text)
+    reads = list(map(_BY_CHARACTER.__getitem__, map(ord, text)))
+    # Where each character's reading begins in the reading of the whole.
+    starts = list(accumulate(map(len, reads), initial=0))
+
+    def written(start, end):
+        """The span in *text* of the characters read as what the whole
+        is read as from *start* to *end*, with the marks next to them."""
+        first = bisect_right(starts, start) - 1
+        last = bisect_right(starts, end - 1)
+        while first and not reads[first - 1].strip("'"):
+            first -= 1
+        while last < len(reads) and not reads[last].strip("'"):
+            last += 1
+        return first, last
+
+    written_runs = []
+    for run in found:
+        start, words_in_run = run.start(), []
+        for part in run[0].split("-"):
+            span = written(start, start + len(part))
+            words_in_run.append((part.replace("'", ""), span))
+            start += len(part) + 1
+        first, last = words_in_run[0][1][0], words_in_run[-1][1][1]
+        written_runs.append(
+            (
+                text[first:last].strip(_AROUND_WORDS),
+                [
+                    (word, text[slice(*span)].strip(_AROUND_WORDS))
+                    for word, span in words_in_run
+                ],
+            )
+        )
+    return written_runs
 
 
 def as_written(text):
     """The words of *text* with their capitals, accents and marks, as
     `pieces` gives them without: for each run, the run and its words."""
-    text = unicodedata.normalize("NFC", text or "")
-    runs = []
-    for run in _RUN_RE.finditer(text.translate(_OUTLINE)):
-        start, words_in_run = run.start(), []
-        for part in run[0].split("-"):
-            words_in_run.append(text[start : start + len(part)])
-            start += len(part) + 1
-        runs.append(
-            (
-                text[slice(*run.span())].strip(_AROUND_WORDS),
-                [word.strip(_AROUND_WORDS) for word in words_in_run],
-            )
-        )
-    return runs
+    return [
+        (run, [written for _, written in each]) for run, each in runs(text)
+    ]
 
 
 def spellings(text):
@@ -147,7 +188,11 @@ def spellings(text):
     Either can find a name, but only the first says two names are the
     same: Bar-On is not Baron.
     """
-    readings = (" ".join(words(text)), " ".join(closed_up(text)))
+    found = pieces(text)
+    readings = (
+        " ".join(word for piece in found for word in piece),
+        " ".join("".join(piece) for piece in found),
+    )
     return list(dict.fromkeys(filter(None, readings)))
 
 
