@@ -26,7 +26,8 @@ means false.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | For title page scanning | (none) | Anthropic API key. Required only if using title page photograph/OCR ingest. Not needed for ISBN scan or manual entry. |
-| `CLAUDE_MODEL` | No | `claude-sonnet-5-5` | Model used for OCR. Sonnet reads Hebrew decorative type more accurately than Haiku. |
+| `CLAUDE_MODEL` | No | `claude-sonnet-5-6` | Model that reads title pages. |
+| `OCR_EFFORT` | No | `medium` | How much the model thinks before it answers a title page: `low`, `medium`, `high`, `xhigh` or `max`, or `none` to send no effort, for a model that takes none. Higher is slower and costs more. Any other value stops the app at startup. |
 | `OCR_DAILY_CALL_CAP` | No | `500` | Title pages that can be read in a day, across all users. The day ends at midnight in `TIME_ZONE`. A whole number, 1 or more; anything else stops the app at startup. |
 
 ### Media storage on S3
@@ -857,6 +858,11 @@ photograph, the page says so:
   `CLAUDE_MODEL` is a valid model name.
 - **"The reading service did not answer..."**: the API was busy, could not be
   reached, or took more than 80 seconds. The app does not try again by itself.
+- **"The reading service refused this request..."** for every photograph: the
+  request itself was refused, which is also what a spend limit reached looks
+  like. Check the workspace's spend limit, and that the model in
+  `CLAUDE_MODEL` takes the effort in `OCR_EFFORT`; for one that takes none,
+  set `OCR_EFFORT=none`.
 
 The log has the API's own message, after "The Anthropic API gave no answer".
 

@@ -61,7 +61,7 @@ SAMPLE_OCR_RESPONSE = {
 # ingest.views.extract_metadata_from_image wholesale stand this in for
 # the real function's second return value.
 SAMPLE_USAGE = {
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "input_tokens": 1200,
     "output_tokens": 150,
 }
@@ -72,7 +72,7 @@ def _mock_vision_client(
     text,
     stop_reason="end_turn",
     blocks=None,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     input_tokens=1200,
     output_tokens=150,
 ):
@@ -117,7 +117,63 @@ class TestResponseSchema:
 
     @patch("ingest.ocr.anthropic.Anthropic")
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
-    def test_request_pins_the_response_format(self, mock_anthropic_cls):
+    def test_request_pins_the_response_format(
+        self, mock_anthropic_cls, settings
+    ):
+        settings.OCR_EFFORT = "medium"
+        mock_client = _mock_vision_client(
+            mock_anthropic_cls, json.dumps(SAMPLE_OCR_RESPONSE)
+        )
+
+        extract_metadata_from_image(b"fake image bytes")
+
+        kwargs = mock_client.messages.create.call_args.kwargs
+        assert kwargs["output_config"] == {
+            "format": {"type": "json_schema", "schema": OCR_RESPONSE_SCHEMA},
+            "effort": "medium",
+        }
+
+
+class TestModelAndEffort:
+    """What reads a title page: the model in ``CLAUDE_MODEL``, by default
+    Sonnet 5.6, at the effort in ``OCR_EFFORT``, by default medium."""
+
+    @patch("ingest.ocr.anthropic.Anthropic")
+    def test_sonnet_5_6_reads_when_no_model_is_named(
+        self, mock_anthropic_cls, monkeypatch
+    ):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        monkeypatch.delenv("CLAUDE_MODEL", raising=False)
+        mock_client = _mock_vision_client(
+            mock_anthropic_cls, json.dumps(SAMPLE_OCR_RESPONSE)
+        )
+
+        extract_metadata_from_image(b"fake image bytes")
+
+        kwargs = mock_client.messages.create.call_args.kwargs
+        assert kwargs["model"] == "claude-sonnet-5-6"
+
+    @pytest.mark.parametrize("effort", ["low", "high", "max"])
+    @patch("ingest.ocr.anthropic.Anthropic")
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    def test_the_effort_named_is_sent(
+        self, mock_anthropic_cls, effort, settings
+    ):
+        settings.OCR_EFFORT = effort
+        mock_client = _mock_vision_client(
+            mock_anthropic_cls, json.dumps(SAMPLE_OCR_RESPONSE)
+        )
+
+        extract_metadata_from_image(b"fake image bytes")
+
+        kwargs = mock_client.messages.create.call_args.kwargs
+        assert kwargs["output_config"]["effort"] == effort
+
+    @patch("ingest.ocr.anthropic.Anthropic")
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    def test_none_sends_no_effort(self, mock_anthropic_cls, settings):
+        """For a model that takes no effort setting."""
+        settings.OCR_EFFORT = "none"
         mock_client = _mock_vision_client(
             mock_anthropic_cls, json.dumps(SAMPLE_OCR_RESPONSE)
         )
@@ -128,6 +184,48 @@ class TestResponseSchema:
         assert kwargs["output_config"] == {
             "format": {"type": "json_schema", "schema": OCR_RESPONSE_SCHEMA}
         }
+
+    @pytest.mark.parametrize(
+        ("value", "effort"),
+        [(None, "medium"), ("", "medium"), (" High ", "high")],
+    )
+    def test_the_effort_is_read_from_the_environment(self, value, effort):
+        result = _read_effort(value)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == effort
+
+    def test_an_unknown_effort_refuses_to_start(self):
+        result = _read_effort("hard")
+        assert result.returncode != 0
+        assert "OCR_EFFORT is 'hard'" in result.stderr
+
+
+_READ_EFFORT = """
+import json
+import dotenv
+dotenv.load_dotenv = lambda *args, **kwargs: False
+import django
+from django.conf import settings
+django.setup()
+print(json.dumps(settings.OCR_EFFORT))
+"""
+
+
+def _read_effort(value):
+    """Start Django with *value* as ``OCR_EFFORT``, or with none set,
+    and print the setting it is read as."""
+    env = {**os.environ, "DJANGO_SETTINGS_MODULE": "otzar.settings"}
+    env.pop("OCR_EFFORT", None)
+    if value is not None:
+        env["OCR_EFFORT"] = value
+    return subprocess.run(
+        [sys.executable, "-c", _READ_EFFORT],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
 
 
 class TestExtractMetadataFromImage:
@@ -313,6 +411,43 @@ class TestExtractMetadataFromImage:
         assert metadata is None
         assert "refused" in caplog.text
         assert usage == SAMPLE_USAGE
+
+    @patch("ingest.ocr.anthropic.Anthropic")
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    def test_a_reply_that_broke_the_schema_returns_none(
+        self, mock_anthropic_cls, caplog
+    ):
+        """The model says when its answer could not hold to the schema;
+        whatever text it wrote is not a reading."""
+        _mock_vision_client(
+            mock_anthropic_cls,
+            json.dumps(SAMPLE_OCR_RESPONSE),
+            stop_reason="schema_enforcement_failed",
+        )
+
+        metadata, usage = extract_metadata_from_image(b"fake image bytes")
+
+        assert metadata is None
+        assert "stop_reason=schema_enforcement_failed" in caplog.text
+        assert usage == SAMPLE_USAGE
+
+    @patch("ingest.ocr.anthropic.Anthropic")
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    def test_the_answer_is_the_last_text_block(self, mock_anthropic_cls):
+        """Text the model writes on the way comes before its answer."""
+        _mock_vision_client(
+            mock_anthropic_cls,
+            None,
+            blocks=[
+                MagicMock(type="thinking", thinking="Reading the page..."),
+                MagicMock(type="text", text="The title is in large type."),
+                MagicMock(type="text", text=json.dumps(SAMPLE_OCR_RESPONSE)),
+            ],
+        )
+
+        metadata, _usage = extract_metadata_from_image(b"fake image bytes")
+
+        assert metadata == SAMPLE_OCR_RESPONSE
 
     @patch("ingest.ocr.anthropic.Anthropic")
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})

@@ -355,6 +355,18 @@ if OCR_DAILY_CALL_CAP < 1:
 # the schedule is working.
 STAGING_SWEEP_PING_URL = os.environ.get("STAGING_SWEEP_PING_URL", "").strip()
 
+# The effort the model reads a title page with: how much it thinks
+# before it answers. Medium by default, which read photographs of title
+# pages as well as high did, in less time. "none" sends no effort, for
+# a model in CLAUDE_MODEL that takes none.
+OCR_EFFORTS = ("low", "medium", "high", "xhigh", "max", "none")
+OCR_EFFORT = os.environ.get("OCR_EFFORT", "").strip().lower() or "medium"
+if OCR_EFFORT not in OCR_EFFORTS:
+    raise ImproperlyConfigured(
+        f"OCR_EFFORT is {OCR_EFFORT!r}; expected one of "
+        + ", ".join(OCR_EFFORTS)
+    )
+
 TAILWIND_CLI_SRC_CSS = "assets/input.css"
 TAILWIND_CLI_DIST_CSS = "css/tailwind.css"
 # Pinned so every build compiles the stylesheet with the same Tailwind
