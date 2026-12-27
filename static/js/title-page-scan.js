@@ -128,7 +128,9 @@
     const path = (e.detail.requestConfig && e.detail.requestConfig.path) || "";
     if (path.indexOf("/ocr/") !== -1) {
       ocrInFlight = true;
-    } else if (ocrInFlight && e.detail.target.id === "title-page-results") {
+    } else if (ocrInFlight && e.detail.elt.id === "title-page-results") {
+      // The list's own request. A photo's upload is answered into the
+      // list too, and goes ahead.
       e.preventDefault();
     }
   });

@@ -3,6 +3,7 @@
 import os
 import re
 import threading
+import time
 from contextlib import contextmanager
 from typing import ClassVar
 from unittest.mock import patch
@@ -156,6 +157,70 @@ class OCRPosts:
         return "; ".join(self._seen.values())
 
 
+class ListAnswers:
+    """What this page asked for that is answered into its list of
+    photos -- the list itself, and a photo's upload -- and what came
+    back.
+
+    A list that never shows a photo leaves no other trace, so put the
+    object in the message of the assertion that misses it. Each entry
+    says when the request was sent, counted from the first, how long
+    its answer took, and how many photos the answer listed.
+    """
+
+    def __init__(self, page):
+        self._page = page
+        self._asked = []
+        self._finished = set()
+        page.on("request", self._sent)
+        page.on("requestfinished", self._answered)
+
+    def _sent(self, request):
+        path = request.url.split("?")[0]
+        if path.endswith(("/scan-title/poll/", "/upload-title/")):
+            self._asked.append(request)
+
+    def _answered(self, request):
+        self._finished.add(request)
+
+    def __str__(self):
+        self._page.evaluate("0")
+        if not self._asked:
+            return "nothing was asked for"
+        first = self._asked[0].timing["startTime"]
+        return "; ".join(
+            self._describe(request, first) for request in self._asked
+        )
+
+    def _describe(self, request, first):
+        what = "the list" if request.method == "GET" else "an upload"
+        sent = (request.timing["startTime"] - first) / 1000
+        if request.failure:
+            outcome = f"failed, {request.failure}"
+        elif request not in self._finished:
+            outcome = "no answer yet"
+        else:
+            response = request.response()
+            took = request.timing["responseEnd"] / 1000
+            photos = response.text().count('id="title-page-card-')
+            listed = f"{photos} photo" + ("" if photos == 1 else "s")
+            outcome = f"{response.status} after {took:.1f}s, {listed}"
+        return f"{what} at +{sent:.1f}s: {outcome}"
+
+
+def expect_a_photo_listed(page, answers, timeout=5000):
+    """Wait for a photo on *page*'s list of photos. If none comes, say
+    what the page asked for that is answered into the list."""
+    try:
+        expect(page.locator("[id^='title-page-card-']")).to_be_visible(
+            timeout=timeout
+        )
+    except AssertionError as missing:
+        raise AssertionError(
+            f"{missing}\nAnswered into the list: {answers}"
+        ) from None
+
+
 @contextmanager
 def ocr_held_open(mock_ocr):
     """Block the mocked vision call for the body of the ``with``.
@@ -241,6 +306,7 @@ class TestTitlePageHandoff:
         # Desktop context — logged in via session form.
         desktop = browser.new_context()
         desktop_page = desktop.new_page()
+        desktop_lists = ListAnswers(desktop_page)
         login(desktop_page, live_server)
         desktop_page.goto(f"{live_server.url}/ingest/scan-title/")
 
@@ -250,6 +316,7 @@ class TestTitlePageHandoff:
         # Phone context — authenticates via QR token.
         phone = browser.new_context()
         phone_page = phone.new_page()
+        phone_lists = ListAnswers(phone_page)
         phone_page.goto(live_server.url + phone_path(staff_user, "title"))
         phone_page.wait_for_url("**/ingest/scan-title/")
 
@@ -257,12 +324,10 @@ class TestTitlePageHandoff:
         send_photo(phone_page, label="Take a photo")
 
         # Phone view shows the card.
-        expect(phone_page.locator("[id^='title-page-card-']")).to_be_visible()
+        expect_a_photo_listed(phone_page, phone_lists)
 
         # Desktop poll picks it up within the next cycle.
-        expect(desktop_page.locator("[id^='title-page-card-']")).to_be_visible(
-            timeout=10000
-        )
+        expect_a_photo_listed(desktop_page, desktop_lists, timeout=10000)
         expect(
             desktop_page.get_by_role("button", name="Read this photograph")
         ).to_be_visible()
@@ -292,6 +357,92 @@ class TestTitlePageHandoff:
 
         desktop.close()
         phone.close()
+
+    def test_a_list_asked_for_before_a_photo_is_sent_keeps_the_photo(
+        self, page, live_server, staff_user
+    ):
+        """The list can be asked for just before a photo is sent and
+        answered just after. That answer lists the photos as they were,
+        and must not replace the list the upload answered with, which
+        has the new one."""
+        page.goto(live_server.url + phone_path(staff_user, "title"))
+        page.wait_for_url("**/ingest/scan-title/")
+        expect(page.get_by_text("No photos to review")).to_be_visible()
+
+        early = []
+
+        def answer_after_the_photo(route):
+            if early:
+                # Every later ask changes nothing, so only the early
+                # answer can take the photo off the list.
+                route.fulfill(status=204, body="")
+            else:
+                # The server is asked now, before the photo is sent;
+                # the page is answered once the photo is in the list.
+                early.append((route, route.fetch()))
+
+        page.route(TITLE_PAGE_POLL, answer_after_the_photo)
+        page.evaluate("htmx.trigger('#title-page-results', 'refresh-list')")
+        deadline = time.monotonic() + 10
+        while not early and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert early, "the page did not ask for the list"
+
+        send_photo(page, label="Take a photo")
+        card = page.locator("[id^='title-page-card-']")
+        expect(card).to_be_visible()
+
+        route, answer = early[0]
+        # A page that has stopped waiting for the early answer is not
+        # given it.
+        if route.request.failure is None:
+            route.fulfill(response=answer)
+        htmx_idle(page, "title-page-results")
+        assert card.count() == 1, (
+            "the answer asked for before the photo was sent took it off "
+            "the list"
+        )
+
+    @patch("ingest.views.extract_metadata_from_image")
+    def test_a_photo_sent_while_another_is_read_is_listed(
+        self, mock_ocr, page, live_server, staff_user
+    ):
+        """A reading holds back the list's own requests until it is
+        over, and not the next photo's upload."""
+        with open(FIXTURE_IMAGE, "rb") as fh:
+            scan = ScanResult.objects.create(
+                scan_type="ocr",
+                status="awaiting_ocr",
+                scanned_by=staff_user,
+            )
+            scan.image.save("blank.jpg", ContentFile(fh.read()))
+
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/scan-title/")
+        card = page.locator(f"#title-page-card-{scan.pk}")
+        expect(card).to_be_visible(timeout=10000)
+
+        # From here the list's timer asks for nothing, so only the
+        # upload's answer can put the second photo on the list.
+        page.evaluate(TURN_AWAY_THE_LIST_TIMER)
+        htmx_idle(page, "title-page-results")
+
+        with ocr_held_open(mock_ocr) as reading:
+            card.get_by_role("button", name="Read this photograph").click()
+            assert reading.wait(timeout=15), (
+                "the reading never reached the vision call"
+            )
+            send_photo(page)
+            expect(page.locator("[id^='title-page-card-']")).to_have_count(2)
+
+            # The list the upload answered with has the photo being read
+            # as being read, not as one to read again.
+            reading_row = card.get_by_role("button", name="Reading…")
+            expect(reading_row).to_be_visible()
+            expect(reading_row).to_be_disabled()
+            expect(
+                card.get_by_role("button", name="Read this photograph")
+            ).to_have_count(0)
 
     @patch("ingest.views.extract_metadata_from_image")
     def test_run_ocr_from_desktop_shows_metadata(
