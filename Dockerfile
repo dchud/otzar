@@ -1,7 +1,7 @@
 # uv, pinned so that rebuilding the same commit gets the same tool. A
 # stage of its own, rather than a COPY --from naming the image, so that
 # Dependabot sees the tag.
-FROM ghcr.io/astral-sh/uv:0.12.18 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.13-slim
 
