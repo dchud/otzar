@@ -1,4 +1,5 @@
-{% comment %}One scan, as a row that opens to the records it found.
+{% comment %}One scan, as a row that opens to the records it found. A row
+that starts closed has no cards in it: it fetches them when it is opened.
 
 Context:
   scan       a ScanResult, from views._for_queue
@@ -10,8 +11,8 @@ Context:
     <summary>
       <svg viewBox="0 0 24 24" class="h-4 w-4 mt-1 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
       <h2 id="scan-{{ scan.pk }}-heading" class="font-semibold">{% if scan.heading %}{{ scan.heading|bdi }}{% elif scan.isbn %}ISBN {{ scan.isbn }}{% else %}Title page photograph{% endif %}</h2>
-      {% with count=scan.found.cards|length %}
-      <span class="text-sm text-muted">{% if count %}{{ count }} record{{ count|pluralize }}{% if scan.found.sources %} from {{ scan.found.sources }}{% endif %}{% else %}No records found{% endif %}</span>
+      {% with count=scan.record_count %}
+      <span class="text-sm text-muted">{% if count %}{{ count }} record{{ count|pluralize }}{% if scan.sources %} from {{ scan.sources }}{% endif %}{% else %}No records found{% endif %}</span>
       {% endwith %}
       <span class="text-sm text-muted">{% if scan.scan_type == "isbn" %}{% if scan.heading %}ISBN {{ scan.isbn }}{% else %}Barcode{% endif %}{% else %}Title page{% endif %} · {% if scan.scanned_by %}{{ scan.scanned_by.username }}, {% endif %}{{ scan.created_at|timesince }} ago{% if scan.is_long_pending %} <span class="badge badge-warning">Long pending</span>{% endif %}</span>
     </summary>
@@ -26,16 +27,24 @@ Context:
       </div>
     </details>
     {% endif %}
-    {% if scan.unanswered or not scan.found.cards %}
+    {% if scan.unanswered or not scan.record_count %}
     <div class="scan-problem">
       {% include "ingest/_unanswered.html" with unanswered=scan.unanswered_catalogs in_queue=True %}
-      {% if not scan.found.cards %}
+      {% if not scan.record_count %}
       <p>No catalog has a record for this. Search again, or <a href="{% url 'manual_entry' %}" class="text-link underline">enter the book by hand</a>.</p>
       {% endif %}
       {% include "ingest/_search_again.html" %}
     </div>
     {% endif %}
+    {% if scan.found %}
     {% include "ingest/_cards.html" with found=scan.found %}
+    {% elif scan.record_count %}
+    <div hx-get="{% url 'scan_records' scan.pk %}?from={{ came_from|urlencode }}"
+         hx-trigger="toggle once from:closest details"
+         hx-swap="outerHTML">
+      <p class="text-sm text-muted">Loading…</p>
+    </div>
+    {% endif %}
   </details>
   <form method="post" action="{% url 'discard_scan' scan.pk %}" class="scan-discard">
     {% csrf_token %}

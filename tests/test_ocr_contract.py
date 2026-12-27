@@ -175,11 +175,23 @@ def test_each_error_says_what_to_do(vision, status, kind, says):
 
 @pytest.mark.parametrize(
     "error,charged",
-    [(httpx2.ReadTimeout, True), (httpx2.ConnectError, False)],
+    [
+        (httpx2.ConnectError, False),
+        (httpx2.ConnectTimeout, False),
+        (httpx2.PoolTimeout, False),
+        (httpx2.WriteError, True),
+        (httpx2.WriteTimeout, True),
+        (httpx2.ReadError, True),
+        (httpx2.ReadTimeout, True),
+        (httpx2.RemoteProtocolError, True),
+    ],
 )
-def test_only_a_call_left_waiting_may_have_been_charged(
+def test_a_call_that_may_have_been_sent_may_have_been_charged(
     vision, error, charged
 ):
+    """Only a call that never had a connection to go out on is known
+    to have cost nothing. Once the request may have been sent, it may
+    have been answered and billed, however the connection ended."""
     calls = []
 
     def handler(request):

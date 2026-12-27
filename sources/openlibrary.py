@@ -31,7 +31,7 @@ from django.conf import settings
 from catalog.isbn import compact
 from catalog.relators import unique
 from sources.cache import ResponseCache, ttl_for_count
-from sources.marc import CENTURY, DECADE, YEAR
+from sources.marc import CENTURY, DECADE, YEAR, oclc_number
 from sources.sru import CONNECT_TIMEOUT, REQUEST_TIMEOUT, TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -189,6 +189,10 @@ def look_up(isbn: str) -> OpenLibraryResult:
     except Exception:
         logger.exception("Skipping an edition that cannot be read")
         return OpenLibraryResult(success=True)
+    # As a catalog's record with no title is.
+    if not record["title"]:
+        logger.warning("Skipping an edition with no title: %s", key[1])
+        return OpenLibraryResult(success=True)
     return OpenLibraryResult(success=True, records=[record])
 
 
@@ -338,7 +342,12 @@ def read_edition(book: dict, edition: dict) -> dict:
         "isbn": isbns[0] if isbns else None,
         "subjects": [],
         "lccn": next(iter(_texts(edition.get("lccn"))), None),
-        "oclc": next(iter(_texts(edition.get("oclc_numbers"))), None),
+        "oclc": next(
+            filter(
+                None, map(oclc_number, _texts(edition.get("oclc_numbers")))
+            ),
+            None,
+        ),
         "lc_classification": next(
             iter(_texts(edition.get("lc_classifications"))), None
         ),

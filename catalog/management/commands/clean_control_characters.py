@@ -1,11 +1,19 @@
-"""Management command to remove C1 control characters from stored text.
+"""Management command to remove control characters from stored text.
 
 MARC brackets the leading article of a heading between a non-sorting
 begin and end character so that sorting can skip it. Those convert to
 U+0098 and U+009C, which no renderer displays, so a stored heading that
-carries them reads as though it had stray whitespace in it.
+carries them reads as though it had stray whitespace in it. They are
+removed from every text field.
 
-The parser drops them on the way in. This repairs what was written
+Catalogs also put the invisible marks that steer text direction beside
+punctuation in Hebrew and Arabic fields, and sometimes leave one open
+at the end of a title. Those are removed from the fields of a record
+that the parser reads without them: its title statement and its
+description. Notes and what a person writes about their own copy keep
+any they have.
+
+The parser drops both on the way in. This repairs what was written
 before that, and anything another import route lets through.
 """
 
@@ -14,12 +22,29 @@ from django.db import models
 
 from catalog.models import Author, Publisher, Record, Subject
 from catalog.search import reindex_records
-from sources.marc import strip_control_characters
+from sources.marc import strip_control_characters, strip_direction_marks
 
 # Scanned in report order. Repairing any of them changes what the FTS
 # index holds for a record, because the index copies author, publisher
 # and subject text into the record's row.
 SCANNED_MODELS = (Record, Author, Publisher, Subject)
+
+# The fields of a record that ``sources.marc.parse_record`` reads
+# without direction marks.
+DIRECTION_MARK_FIELDS = {
+    Record: (
+        "title",
+        "title_romanized",
+        "subtitle",
+        "volume_part_number",
+        "volume_part_title",
+        "statement_of_responsibility",
+        "place_of_publication",
+        "publication_statement",
+        "edition",
+        "physical_description",
+    ),
+}
 
 
 def text_field_names(model):
@@ -50,11 +75,14 @@ def find_affected(model):
     value)`` triples, and is never empty.
     """
     field_names = text_field_names(model)
+    without_marks = DIRECTION_MARK_FIELDS.get(model, ())
     for instance in model.objects.all():
         changes = []
         for name in field_names:
             stored = getattr(instance, name)
             repaired = strip_control_characters(stored)
+            if name in without_marks:
+                repaired = strip_direction_marks(repaired)
             if repaired != stored:
                 changes.append((name, stored, repaired))
         if changes:
@@ -77,8 +105,9 @@ def _label(instance):
 class Command(BaseCommand):
     help = (
         "Remove MARC non-sorting delimiters and other C1 control "
-        "characters from stored catalog text. Reports what it would "
-        "change; pass --apply to write."
+        "characters from stored catalog text, and direction marks from "
+        "a record's title statement and description. Reports what it "
+        "would change; pass --apply to write."
     )
 
     def add_arguments(self, parser):

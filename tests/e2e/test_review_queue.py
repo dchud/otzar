@@ -107,6 +107,37 @@ class TestQueueRows:
         page.get_by_text("1 record from the National").nth(1).click()
         expect(cards).to_have_count(2)
 
+    def test_a_closed_row_brings_its_records_when_opened(
+        self, page, live_server, staff_user, old_scan, queued_scan
+    ):
+        """Only the open row's records are on the page at first. The
+        others are fetched when their row is opened, and are added from
+        as the first are."""
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        rows = page.get_by_role(
+            "article", name="Biblia Hebraica Stuttgartensia", exact=True
+        )
+        expect(rows).to_have_count(2)
+        expect(rows.nth(1)).to_contain_text("1 record from the National")
+        use = page.get_by_role(
+            "link", name="Use this record", include_hidden=True
+        )
+        expect(use).to_have_count(1)
+
+        rows.nth(1).get_by_text("1 record from the National").click()
+        expect(use).to_have_count(2)
+        rows.nth(1).get_by_role("link", name="Use this record").click()
+        page.get_by_role("button", name="Add to catalog").click()
+
+        expect(page.get_by_role("status")).to_contain_text("Added ")
+        old_scan.refresh_from_db()
+        queued_scan.refresh_from_db()
+        assert (old_scan.status, queued_scan.status) == (
+            "confirmed",
+            "pending",
+        )
+
     def test_a_row_closes_again(
         self, page, live_server, staff_user, queued_scan
     ):
@@ -137,6 +168,30 @@ class TestQueueRows:
         expect(fields.get_by_role("row")).to_have_count(2)
         expect(fields).to_contain_text("Prefatory matter in German.")
 
+    def test_a_title_is_shown_without_the_marks_a_catalog_left_in_it(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """Two embeddings were left open at its end, and a mark sits
+        beside the colon."""
+        queued_scan.candidate_records = [
+            {
+                **parse_record(
+                    marc_record(
+                        ("245", '$a2 ניגוני חב"ד :\u200f$bהקלטות\u202a\u202a')
+                    )
+                ),
+                "source_catalog": "NLI",
+            }
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        card = page.get_by_role(
+            "article", name="from the National Library of Israel"
+        )
+        expect(card).to_contain_text('2 ניגוני חב"ד : הקלטות')
+        assert not {"\u200f", "\u202a"} & set(card.text_content())
+
 
 @pytest.mark.django_db(transaction=True)
 class TestTwoRecordsForOneBook:
@@ -165,6 +220,25 @@ class TestTwoRecordsForOneBook:
         expect(page.get_by_text("Not given: ")).to_have_text(
             ["Not given: page count", "Not given: page count and subjects"]
         )
+
+    def test_two_records_of_an_early_book_are_put_together(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """A manuscript of 985 is dated as any book is."""
+        manuscript = {"title": "Mahzor", "date": "[985]"}
+        queued_scan.candidate_records = [
+            {**manuscript, "source_catalog": "NLI"},
+            {**manuscript, "date": "985.", "source_catalog": "LC"},
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        expect(
+            page.get_by_text("These 2 may be the same book.")
+        ).to_be_visible()
+        expect(
+            page.get_by_text("They agree on every fact they share.")
+        ).to_be_visible()
 
 
 # One book, as two catalogs give it: the first in Hebrew alone, the
@@ -461,6 +535,37 @@ class TestAlreadyInTheCatalog:
         page.get_by_role("button", name="Add to catalog").click()
         expect(page.get_by_role("status")).to_contain_text("Added ")
         assert Record.objects.count() == 2
+
+    def test_an_oclc_number_with_a_prefix_finds_the_copy_here(
+        self, page, live_server, staff_user, queued_scan
+    ):
+        """One catalog writes (OCoLC)on1291697920 and another
+        1291697920, and both are WorldCat's 1291697920."""
+        ensure_fts_table()
+        here = Record.objects.create(title="Biblia Hebraica, from LC")
+        here.external_identifiers.create(
+            identifier_type="OCLC", value="1291697920"
+        )
+        queued_scan.candidate_records = [
+            {
+                **parse_record(
+                    marc_record(
+                        ("245", "$aBiblia Hebraica."),
+                        ("035", "$a(OCoLC)on1291697920"),
+                    )
+                ),
+                "source_catalog": "NLI",
+            }
+        ]
+        queued_scan.save()
+        login(page, live_server)
+        page.goto(f"{live_server.url}/ingest/queue/")
+        card = page.get_by_role(
+            "article", name="from the National Library of Israel"
+        )
+        expect(card).to_contain_text("Already in the catalog")
+        expect(card).to_contain_text("OCLC 1291697920")
+        expect(card).not_to_contain_text("on1291697920")
 
     def test_a_book_not_here_has_no_notice(
         self, page, live_server, staff_user, queued_scan

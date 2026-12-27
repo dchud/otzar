@@ -55,6 +55,16 @@ class TestTheYearsOnAPage:
         assert page_years(written) == years
 
     @pytest.mark.parametrize(
+        "printed, years", [("985", {985}), ("[1350?]", {1350})]
+    )
+    def test_an_early_gregorian_year_is_the_year(self, printed, years):
+        assert page_years(printed) == years
+        assert in_gregorian(printed) == ""
+
+    def test_a_day_beside_the_year_is_not_a_year(self):
+        assert page_years("1 June 1999") == {1999}
+
+    @pytest.mark.parametrize(
         "printed", [None, "", "שנת", "לפ״ק", "ירושלים", "ד'ב'ר'"]
     )
     def test_a_word_is_not_a_year(self, printed):
