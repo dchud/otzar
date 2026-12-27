@@ -599,7 +599,10 @@ The prompt instructs the model to:
 The request carries a JSON schema for the nine fields, so the reply is valid
 JSON with every key present and needs no repair before it is parsed. A reply
 with every field null is a reading of a page nothing could be taken from. A
-refusal and a reply cut short return no reading, with the tokens they used.
+refusal, a reply cut short and one that broke the schema return no reading,
+with the tokens they used. The answer is read from the reply's last text block,
+and only when the model ended its turn: a model that thinks sends its thinking
+first.
 
 When the API gives no reply at all, `extract_metadata_from_image` raises
 `OCRUnavailable`, whose message is shown to the user and says whether the
@@ -613,7 +616,9 @@ JPEG within the API's limits (7.5 MB, 8000 pixels on a side) and names the
 stored file itself, since S3 serves a file as the type its name had when it was
 stored.
 
-The model is configurable via `CLAUDE_MODEL` (default: `claude-sonnet-5-5`).
+The model is configurable via `CLAUDE_MODEL` (default: `claude-sonnet-5-6`),
+and how much it thinks before it answers via `OCR_EFFORT` (default: `medium`).
+`OCR_EFFORT=none` sends no effort, for a model that takes none.
 
 Requires `ANTHROPIC_API_KEY` in the environment.
 

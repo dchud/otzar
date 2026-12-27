@@ -13,8 +13,8 @@
 # The values come from four places:
 #
 #   generated   SECRET_KEY
-#   fixed here  DEBUG, DATA_DIR, CLAUDE_MODEL, OCR_DAILY_CALL_CAP,
-#               RECORD_ID_PREFIX, FORWARDED_ALLOW_IPS,
+#   fixed here  DEBUG, DATA_DIR, CLAUDE_MODEL, OCR_EFFORT,
+#               OCR_DAILY_CALL_CAP, RECORD_ID_PREFIX, FORWARDED_ALLOW_IPS,
 #               STAGING_RETENTION_DAYS and LITESTREAM_REPLICA_PATH: the
 #               app's own settings, the same for every deployment
 #   asked for   on the instance: everything particular to the deployment,
@@ -169,7 +169,8 @@ trap 'rm -f "$dir/.env.new"' EXIT
         echo "# Inside the container; compose.yml mounts ./data here."
         echo "DATA_DIR=/data"
         env_line TIME_ZONE "$time_zone"
-        echo "CLAUDE_MODEL=claude-sonnet-5-5"
+        echo "CLAUDE_MODEL=claude-sonnet-5-6"
+        echo "OCR_EFFORT=medium"
         echo "OCR_DAILY_CALL_CAP=500"
         echo "RECORD_ID_PREFIX=otzar-"
         echo "# The gateway of the fixed subnet in compose.yml, which is where"
