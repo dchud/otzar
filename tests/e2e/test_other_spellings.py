@@ -143,6 +143,38 @@ class TestNothingFound:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestACharacterReadAsTwoWords:
+    """½ is read as two words, 1 and 2. The words after it are still
+    named as the record writes them."""
+
+    def test_the_line_names_the_spelling_found(self, page, live_server, db):
+        ensure_fts_table()
+        index_record(Record.objects.create(title="2½ Shabbos lider"))
+        SpellingGroup.objects.create(spellings="Shabbat\nShabbos")
+        page.goto(live_server.url)
+        search(page, "shabbat")
+        expect(
+            page.get_by_role(
+                "heading", name="Other spellings: Shabbos", exact=True
+            )
+        ).to_be_visible()
+        expect(
+            other_spellings(page).get_by_text("2½ Shabbos lider")
+        ).to_be_visible()
+
+    def test_the_nearest_word_is_offered(self, page, live_server, db):
+        ensure_fts_table()
+        index_record(Record.objects.create(title="2½ Zemirot"))
+        page.goto(live_server.url)
+        search(page, "zemirat")
+        expect(
+            page.get_by_role("heading", name="Nothing has “zemirat”")
+        ).to_be_visible()
+        page.get_by_role("link", name="Zemirot", exact=True).click()
+        expect(search_results(page).get_by_text("2½ Zemirot")).to_be_visible()
+
+
+@pytest.mark.django_db(transaction=True)
 class TestTheListInTheAdmin:
     @pytest.fixture(autouse=True)
     def owner(self, page, live_server, django_user_model):
