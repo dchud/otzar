@@ -46,6 +46,35 @@ set_env_value() {
     mv .env.update .env
 }
 
+# The settings that are secrets. configure.sh asks for these without
+# showing them, and env-set takes one only by asking: given as
+# KEY=VALUE, the value would be in shell history, in the process lists
+# and in sudo's log of the command it ran.
+SECRET_SETTINGS=(
+    SECRET_KEY
+    SITE_PASSWORD
+    ANTHROPIC_API_KEY
+    BACKUP_PING_URL
+    STAGING_SWEEP_PING_URL
+)
+
+# Refuse a secret among ARGS given as KEY=VALUE, saying which, with WHO
+# naming the script. Returns 1 for the first one found.
+refuse_secret_values() {
+    local who=$1 arg key secret
+    shift
+    for arg in "$@"; do
+        [[ $arg == *=* ]] || continue
+        key=${arg%%=*}
+        for secret in "${SECRET_SETTINGS[@]}"; do
+            if [[ $key == "$secret" ]]; then
+                echo "$who: $key is a secret; name it alone, as just env-set $key, and type it when asked" >&2
+                return 1
+            fi
+        done
+    done
+}
+
 # Ask for a value without showing it, into the variable NAME. It is asked
 # for twice, and again until the two answers match, since a mistyped
 # value that is not shown would otherwise be stored unseen. WHO names the

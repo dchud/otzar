@@ -625,7 +625,11 @@ To update Litestream:
 | `just rebuild ...` | Rebuilds the database from a backup |
 
 `just env-set` refuses `OTZAR_IMAGE`, which `deploy.sh` sets to the image it
-deploys.
+deploys. It takes a secret only by asking for it: `SECRET_KEY`,
+`SITE_PASSWORD`, `ANTHROPIC_API_KEY`, `BACKUP_PING_URL` and
+`STAGING_SWEEP_PING_URL` given as `KEY=value` are refused before anything is
+sent to the instance, since the value would be in the instance's log of the
+command, as well as in shell history.
 
 ## Scheduled jobs
 

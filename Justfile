@@ -141,10 +141,10 @@ deployed:
 manage *args:
     scripts/on-host.sh app.sh manage "$@"
 
-# Set KEY=value in the instance's .env and recreate the app; KEY alone asks for the value
+# Set KEY=value in the instance's .env and recreate the app; KEY alone asks for the value, and a secret only that way
 [positional-arguments]
 env-set *args:
-    scripts/on-host.sh app.sh env-set "$@"
+    scripts/env-set.sh "$@"
 
 # Follow the app's logs on the instance
 [positional-arguments]
