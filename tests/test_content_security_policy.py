@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from django.conf import settings
+from django.core.checks import Tags, run_checks
 from django.test import Client
 from storages.backends.s3 import S3Storage
 
@@ -81,6 +82,20 @@ class TestHeaders:
         body, header = _nonce(response)
         assert body is not None
         assert body == header
+
+
+def test_the_deployment_checks_find_the_nonce_reaches_templates():
+    """Django's deployment checks warn when the policy names a nonce
+    and no context processor hands it to templates. The processor puts
+    no nonce in the header of a page that renders none, as the policy
+    the login page is sent shows."""
+    found = [
+        message.id
+        for message in run_checks(
+            tags=[Tags.security], include_deployment_checks=True
+        )
+    ]
+    assert "security.W027" not in found
 
 
 @pytest.fixture
