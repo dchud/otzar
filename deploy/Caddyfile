@@ -9,6 +9,14 @@
 # to Caddy. For a .localhost name, as in the rehearsal, Caddy issues the
 # certificate from its own local authority.
 {$SITE_ADDRESS} {
+	# HSTS on every response, Caddy's own included: a 502 while the
+	# application restarts, a 413 for an upload that is too large, the
+	# maintenance page. The value is SECURE_HSTS_SECONDS in
+	# otzar/settings.py, and a test keeps the two the same. Django sends
+	# the header too; reverse_proxy below drops Django's, so that a page
+	# carries it once.
+	header Strict-Transport-Security "max-age=31536000"
+
 	# Django streams an upload to temporary disk with no size limit of
 	# its own. The browser resizes a photograph to 1500 px before
 	# sending it, so 15 MB is far above any legitimate upload.
@@ -20,5 +28,7 @@
 	# maintenance-on.caddy, and every request but /health/ gets a 503.
 	import /opt/otzar/maintenance.caddy
 
-	reverse_proxy 127.0.0.1:8000
+	reverse_proxy 127.0.0.1:8000 {
+		header_down -Strict-Transport-Security
+	}
 }

@@ -2,6 +2,8 @@
   One value of a facet: a link that adds it to the search, or takes it
   out once chosen. The bar shows its count against the largest in its
   group, so the column of filters also shows how the records divide.
+  The bar is an <svg> so that its width can be an attribute: the
+  Content-Security-Policy refuses a style attribute.
 {% endcomment %}
 <li>
   <a href="{{ value.url }}" class="facet-value"{% if value.selected %} aria-current="true"{% endif %}>
@@ -9,6 +11,6 @@
     <span class="facet-label"{{ value.label|text_attrs }}>{{ value.label }}</span>
     <span class="facet-count">{{ value.count|intcomma }}</span>
     {% if value.selected %}<span class="sr-only">, chosen; remove</span>{% endif %}
-    <span class="facet-bar" style="width: {{ value.share|stringformat:'.1f' }}%" aria-hidden="true"></span>
+    <svg class="facet-bar" width="{{ value.share|stringformat:'.1f' }}%" aria-hidden="true" focusable="false"></svg>
   </a>
 </li>

@@ -25,7 +25,13 @@
     inert, with nothing a user can see or retry. The version is in the
     filename, so an upgrade changes the URL; static/vendor/SOURCES.md
     records where each file came from.
+
+    htmx would add a <style> of its own for .htmx-indicator, which the
+    Content-Security-Policy refuses; assets/input.css styles the
+    indicators instead. Nothing here uses htmx's eval features (hx-on,
+    js: values, trigger filters), so they are off too.
   {% endcomment %}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
   <script src="{% static 'vendor/htmx-2.0.4.min.js' %}" defer></script>
   <script src="{% static 'vendor/alpine-3.14.8.min.js' %}" defer></script>
   {% if user.is_authenticated %}<script src="{% versioned_static 'js/search-progress.js' %}" data-address="{% url 'search_progress' %}" defer></script>{% endif %}

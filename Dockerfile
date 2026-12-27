@@ -1,3 +1,8 @@
+# uv, pinned so that rebuilding the same commit gets the same tool. A
+# stage of its own, rather than a COPY --from naming the image, so that
+# Dependabot sees the tag.
+FROM ghcr.io/astral-sh/uv:0.12.18 AS uv
+
 FROM python:3.13-slim
 
 # Set by BuildKit to the architecture being built for: arm64 on Apple
@@ -38,8 +43,7 @@ RUN set -eu; \
     rm /tmp/litestream.tar.gz; \
     litestream version
 
-# Pinned so that rebuilding the same commit gets the same tool.
-COPY --from=ghcr.io/astral-sh/uv:0.12.18 /uv /usr/local/bin/uv
+COPY --from=uv /uv /usr/local/bin/uv
 
 # Install Python dependencies
 COPY pyproject.toml uv.lock ./
@@ -56,10 +60,15 @@ COPY . .
 # each container a different file timestamp -- which is what the
 # stylesheet URL's cache-busting stamp is read from, so browsers would
 # refetch unchanged CSS after every restart.
-RUN python manage.py tailwind build --force
+#
+# DEBUG=true on these two steps only lets Django start without the
+# production SECRET_KEY, which the image never holds; neither the
+# stylesheet nor the collected files depend on it. It is not set in the
+# image, and the entrypoint refuses to serve with it.
+RUN DEBUG=true python manage.py tailwind build --force
 
 # Collect static files (uses whitenoise, no volume needed)
-RUN python manage.py collectstatic --noinput
+RUN DEBUG=true python manage.py collectstatic --noinput
 
 COPY entrypoint.sh /entrypoint.sh
 COPY litestream-config.sh /usr/local/bin/litestream-config

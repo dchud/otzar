@@ -629,6 +629,8 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* An <svg> whose width attribute, a share of the column, sets its
+     width; this rule sets no width of its own. */
   .facet-bar {
     grid-column: 2 / 4;
     height: 4px;

@@ -214,6 +214,27 @@ class TestFilters:
         assert bar_width(english) > 0
         assert bar_width(english) == bar_width(german)
 
+    def test_a_bar_is_as_long_as_its_share_of_the_largest(
+        self, page, live_server, sample_record, german_record
+    ):
+        """Two English records to one German: the German bar is half the
+        English one, which spans the column."""
+        index_record(Record.objects.create(title="Second", language="eng"))
+        page.set_viewport_size(DESK)
+        page.goto(live_server.url)
+        language = filters(page).get_by_role("region", name="Language")
+
+        def bar_width(name):
+            link = language.get_by_role("link", name=re.compile(f"^{name}"))
+            return link.evaluate(
+                "el => el.querySelector('[aria-hidden=\"true\"]:last-child')"
+                ".getBoundingClientRect().width"
+            )
+
+        english = bar_width("English")
+        assert english > 0
+        assert abs(english - 2 * bar_width("German")) <= 1
+
     @pytest.mark.parametrize("viewport", [DESK, PHONE], ids=["desk", "phone"])
     def test_a_long_value_is_shown_in_full_beside_its_count(
         self, page, live_server, sample_record, viewport

@@ -3,6 +3,7 @@ import hmac
 from django.conf import settings
 from django.core.cache import caches
 from django.http import HttpResponse, HttpResponseRedirect
+from django.middleware.csp import get_nonce
 from django.middleware.csrf import get_token
 from django.utils.http import escape_leading_slashes
 
@@ -19,6 +20,27 @@ WRONG_PASSWORD_WAIT = 60 * 60  # seconds
 
 # The cache that holds the counts: one of settings.CACHES.
 TRIES_CACHE = "gate"
+
+
+class PermissionsPolicyMiddleware:
+    """Let this site's own pages ask for the camera, which reads
+    barcodes and photographs title pages, and let no page ask for the
+    microphone, the location or a capture of the screen, none of which
+    the site uses.
+
+    Only Chromium-based browsers read the header; the others keep their
+    own defaults.
+    """
+
+    POLICY = "camera=(self), microphone=(), geolocation=(), display-capture=()"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        response["Permissions-Policy"] = self.POLICY
+        return response
 
 
 class RobotsTagMiddleware:
@@ -82,6 +104,7 @@ class SitePasswordMiddleware:
         tries = counts.get(tries_key, 0)
         if tries >= MAX_WRONG_PASSWORDS:
             return self._page(
+                request,
                 "<p>Too many wrong passwords have been entered from this "
                 "address. Try again in an hour.</p>\n",
                 status=429,
@@ -107,6 +130,7 @@ class SitePasswordMiddleware:
             counts.set(tries_key, tries + 1, WRONG_PASSWORD_WAIT)
             problem = '<p role="alert">That password is not right.</p>\n'
         return self._page(
+            request,
             '<form method="post">\n'
             "<p>This site requires a password.</p>\n"
             f"{problem}"
@@ -116,17 +140,24 @@ class SitePasswordMiddleware:
             'placeholder="Password" '
             'aria-label="Site password" required autofocus>\n'
             '<button type="submit">Enter</button>\n'
-            "</form>\n"
+            "</form>\n",
         )
 
-    def _page(self, body, status=200):
+    def _page(self, request, body, status=200):
+        # The page carries its style with it rather than linking the
+        # stylesheet. The Content-Security-Policy admits an inline
+        # <style> only with the response's nonce, which the CSP
+        # middleware above this one adds to the header once it is used.
+        nonce = get_nonce(request)
+        nonce_attr = f' nonce="{nonce}"' if nonce is not None else ""
         return HttpResponse(
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'
             '<head><meta charset="utf-8"><meta name="viewport" '
             'content="width=device-width, initial-scale=1">\n'
             "<title>otzar</title>\n"
-            "<style>body{font-family:system-ui;display:flex;justify-content:center;"
+            f"<style{nonce_attr}>"
+            "body{font-family:system-ui;display:flex;justify-content:center;"
             "align-items:center;min-height:100vh;margin:0;background:#f9fafb;"
             "color:#111827}"
             "form{text-align:center}"
