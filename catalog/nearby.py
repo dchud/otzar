@@ -65,12 +65,13 @@ def _nearest(keys, by_outline):
 
 
 def _written(key):
-    """The spelling of *key* that most records have."""
+    """The spelling of *key* that most records have, or None when the
+    index has no spelling beside it."""
     met = search.Spellings()
     for _, words in search.words_heard(f'sounds : "{key}"', {key}):
         for word, written in words.items():
             met.add(word, written)
-    return met.commonest()[0]
+    return next(iter(met.commonest()), None)
 
 
 def _count(text):
@@ -82,12 +83,13 @@ def offers(text):
     """The searches to offer when *text* finds nothing: for each word no
     record has, the search with a word near it instead. One that would
     find nothing either is left out."""
-    runs = [run for run, _ in letters.as_written(text)]
+    typed = letters.runs(text)
+    runs = [run for run, _ in typed]
     unmet = {}
-    for at, run in enumerate(runs[: search.MAX_QUERY_WORDS]):
+    for at, (run, words) in enumerate(typed[: search.MAX_QUERY_WORDS]):
         if _count(run):
             continue
-        stems = search.hebrew_stems("".join(letters.words(run)))
+        stems = search.hebrew_stems("".join(word for word, _ in words))
         keys = [
             place
             for place in map(sounds.place, [run, *stems])
@@ -105,7 +107,10 @@ def offers(text):
     found = []
     for at, keys in unmet.items():
         for key in _nearest(keys, by_outline):
-            query = " ".join([*runs[:at], _written(key), *runs[at + 1 :]])
+            written = _written(key)
+            if written is None:
+                continue
+            query = " ".join([*runs[:at], written, *runs[at + 1 :]])
             count = _count(query)
             if count:
                 found.append(Offer(query, count))

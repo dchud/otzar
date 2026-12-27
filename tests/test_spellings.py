@@ -300,6 +300,32 @@ class TestWhatIsIndexed:
         reindex_records([record.record_id])
         assert _titles("Yitzchak") == (set(), {"Essays"})
 
+    def test_every_word_keeps_its_place_beside_it_as_written(self):
+        record = _add("Ḥayim of 1923, ha-Leṿi")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT sounds, written FROM {FTS_TABLE} "
+                "WHERE record_id = %s",
+                [record.record_id],
+            )
+            heard, written = cursor.fetchone()
+        assert heard.split(" ") == [
+            sounds.place("Chaim"),
+            "0of",
+            "01923",
+            "0ha",
+            sounds.place("Levi"),
+            sounds.place("Halevi"),
+        ]
+        assert written.split(" ") == [
+            "Ḥayim",
+            "of",
+            "1923",
+            "ha",
+            "Leṿi",
+            "ha-Leṿi",
+        ]
+
     def test_an_index_from_before_there_were_sounds_is_rebuilt(self, only):
         only()
         Record.objects.create(title="Ḥayim")
@@ -345,6 +371,11 @@ class TestNamingTheSpellings:
         _add("The Dybbuk, by An-ski")
         assert _others("Ansky") == ["An-ski"]
 
+    def test_a_character_read_as_two_words_names_the_word_found(self, only):
+        only("Shabbat Shabbos")
+        _add("2½ Shabbos lider")
+        assert _others("shabbat") == ["Shabbos"]
+
 
 def _offers(text):
     return [(offer.query, offer.count) for offer in nearby.offers(text)]
@@ -381,3 +412,18 @@ class TestTheNearestWords:
 
     def test_words_the_catalog_has_get_no_offer(self):
         assert _offers("Bialystok Vilna") == []
+
+    def test_a_word_after_a_character_read_as_two_words_is_offered(self):
+        _add("2½ Zemirot")
+        assert _offers("zemirat") == [("Zemirot", 1)]
+
+    def test_a_word_with_no_spelling_in_the_index_is_not_offered(self):
+        record = _add("Shire zemirot")
+        # The sounds column has a word that the written column has not.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"UPDATE {FTS_TABLE} SET written = 'Shire' "
+                "WHERE record_id = %s",
+                [record.record_id],
+            )
+        assert _offers("zemirat") == []

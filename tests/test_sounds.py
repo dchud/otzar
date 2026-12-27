@@ -5,7 +5,7 @@ from itertools import combinations
 import pytest
 
 from catalog import sounds
-from catalog.sounds import place, places, readings
+from catalog.sounds import place, readings
 
 
 @pytest.mark.parametrize(
@@ -72,16 +72,6 @@ def test_a_word_without_a_key_stands_for_itself():
 @pytest.mark.parametrize("text", ["", "?!", "two words", None])
 def test_what_is_not_one_word_has_no_place(text):
     assert place(text) == ""
-
-
-def test_every_word_of_a_text_keeps_its_place():
-    assert places("Ḥayim of 1923, ha-Leṿi") == [
-        place("Chaim"),
-        "0of",
-        "01923",
-        "0ha",
-        place("Levi"),
-    ]
 
 
 def test_a_text_is_read_only_where_something_in_it_has_a_key():
