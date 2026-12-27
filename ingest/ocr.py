@@ -7,6 +7,7 @@ import os
 
 import anthropic
 import httpx2
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,15 @@ OCR_PROMPT = (
 )
 
 
+def _output_config():
+    """The response format, and the effort unless ``OCR_EFFORT`` is
+    ``none``."""
+    config = {"format": {"type": "json_schema", "schema": OCR_RESPONSE_SCHEMA}}
+    if settings.OCR_EFFORT != "none":
+        config["effort"] = settings.OCR_EFFORT
+    return config
+
+
 def extract_metadata_from_image(image_bytes):
     """Read a title page image and return its bibliographic metadata.
 
@@ -149,8 +159,8 @@ def extract_metadata_from_image(image_bytes):
         comes back with every value None: that is a reading, and what to
         do with an empty one is the caller's decision. None is returned
         when the model answered without a reading \u2014 a refusal, a reply
-        cut short, or a reply with no text in it \u2014 and the log names
-        which.
+        cut short, one that broke the schema, or one with no text in it
+        \u2014 and the log names which.
 
         ``usage`` is a dict with ``model``, ``input_tokens`` and
         ``output_tokens``. Logging it is the caller's job, not this
@@ -166,7 +176,7 @@ def extract_metadata_from_image(image_bytes):
         logger.error("ANTHROPIC_API_KEY not set")
         raise OCRUnavailable(NOT_SET_UP)
 
-    model = os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-5"
+    model = os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-6"
     image_data = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     try:
@@ -178,12 +188,7 @@ def extract_metadata_from_image(image_bytes):
         message = client.messages.create(
             model=model,
             max_tokens=8192,
-            output_config={
-                "format": {
-                    "type": "json_schema",
-                    "schema": OCR_RESPONSE_SCHEMA,
-                }
-            },
+            output_config=_output_config(),
             messages=[
                 {
                     "role": "user",
@@ -217,8 +222,10 @@ def extract_metadata_from_image(image_bytes):
         "output_tokens": message.usage.output_tokens,
     }
 
-    # The schema binds the answer, not the turn: a reply the model never
-    # finished, or declined to give, is outside it.
+    # The schema binds a finished answer only. A reply the model never
+    # finished, declined to give, or could not hold to the schema
+    # (``schema_enforcement_failed``) is outside it, and so is one that
+    # stopped for any other reason.
     if message.stop_reason == "max_tokens":
         logger.error("OCR response was truncated at the token limit")
         return None, usage
@@ -227,11 +234,17 @@ def extract_metadata_from_image(image_bytes):
             "The OCR call refused the image: %s", message.stop_details
         )
         return None, usage
+    if message.stop_reason != "end_turn":
+        logger.error(
+            "The OCR call ended without a reading (stop_reason=%s)",
+            message.stop_reason,
+        )
+        return None, usage
 
-    text = next(
-        (block.text for block in message.content if block.type == "text"),
-        "",
-    ).strip()
+    # The answer is the last text block: a thinking model's reasoning,
+    # and any text it writes on the way, comes before it.
+    texts = [block.text for block in message.content if block.type == "text"]
+    text = texts[-1].strip() if texts else ""
     if not text:
         logger.error(
             "No text block in OCR response (stop_reason=%s)",

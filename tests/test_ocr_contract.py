@@ -51,7 +51,7 @@ def _message(content, stop_reason="end_turn", **extra):
         "id": "msg_contract",
         "type": "message",
         "role": "assistant",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "content": content,
         "stop_reason": stop_reason,
         "stop_sequence": None,
@@ -88,7 +88,7 @@ def test_schema_reaches_the_wire_under_output_config(vision):
 
     assert metadata == SAMPLE
     assert usage == {
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "input_tokens": 1,
         "output_tokens": 1,
     }
@@ -97,6 +97,24 @@ def test_schema_reaches_the_wire_under_output_config(vision):
     assert body["output_config"]["format"]["schema"] == OCR_RESPONSE_SCHEMA
     # The deprecated spelling must not reappear alongside it.
     assert "output_format" not in body
+
+
+def test_model_and_effort_reach_the_wire(vision, monkeypatch, settings):
+    """The default model, and the effort beside the format, where the
+    SDK puts them in the request body."""
+    monkeypatch.delenv("CLAUDE_MODEL", raising=False)
+    settings.OCR_EFFORT = "medium"
+    transport, seen = _reply(
+        _message([{"type": "text", "text": json.dumps(SAMPLE)}])
+    )
+    vision(transport)
+
+    extract_metadata_from_image(b"jpeg bytes")
+
+    body = seen["body"]
+    assert body["model"] == "claude-sonnet-5-6"
+    assert body["output_config"]["effort"] == "medium"
+    assert "thinking" not in body
 
 
 def test_reads_past_a_thinking_block(vision):
@@ -127,6 +145,38 @@ def test_truncated_reply_is_not_treated_as_a_reading(vision):
     metadata, usage = extract_metadata_from_image(b"jpeg bytes")
     assert metadata is None
     # The reply was billed even though it was cut short.
+    assert usage is not None
+
+
+def test_the_answer_is_the_last_text_block(vision):
+    transport, _ = _reply(
+        _message(
+            [
+                {"type": "thinking", "thinking": "", "signature": "s"},
+                {"type": "text", "text": "Reading the page."},
+                {"type": "text", "text": json.dumps(SAMPLE)},
+            ]
+        )
+    )
+    vision(transport)
+
+    metadata, _usage = extract_metadata_from_image(b"jpeg bytes")
+    assert metadata == SAMPLE
+
+
+def test_a_reply_that_broke_the_schema_is_not_a_reading(vision):
+    """The stop reason parses whether or not the SDK's types name it,
+    and reaches the check."""
+    transport, _ = _reply(
+        _message(
+            [{"type": "text", "text": json.dumps(SAMPLE)}],
+            stop_reason="schema_enforcement_failed",
+        )
+    )
+    vision(transport)
+
+    metadata, usage = extract_metadata_from_image(b"jpeg bytes")
+    assert metadata is None
     assert usage is not None
 
 
