@@ -473,6 +473,12 @@ TAILWIND_CLI_DIST_CSS = "css/tailwind.css"
 # and compare the stylesheet built before and after. CI caches the CLI
 # under a key taken from this file.
 TAILWIND_CLI_VERSION = "4.3.5"
+# The server `manage.py tailwind runserver` starts beside the watcher.
+# Left unset, it picks runserver_plus whenever django_extensions is
+# installed, and says so in a system check on every command. runserver
+# is what `just dev` starts; `just lan` runs runserver_plus itself,
+# for its certificate.
+TAILWIND_CLI_SERVER_COMMAND = "runserver"
 
 AUTHENTICATION_BACKENDS = [
     # First, so a locked-out username and address are refused before
